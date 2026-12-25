@@ -1,0 +1,13 @@
+// Cloudflare Worker that serves this app as static files (no build step).
+// Production: https://sandbox-1.<subdomain>.workers.dev from main.
+// Each pull request gets a preview at
+// https://pr-<number>-sandbox-1.<subdomain>.workers.dev (see .github/workflows/ci.yml).
+{
+  "$schema": "https://unpkg.com/wrangler@4.172.1/config-schema.json",
+  "name": "sandbox-1",
+  "compatibility_date": "2026-12-09",
+  "assets": { "directory": "." },
+  "workers_dev": true,
+  "preview_urls": true,
+  "previews": {}
+}

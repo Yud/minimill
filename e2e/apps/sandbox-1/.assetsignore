@@ -1,0 +1,9 @@
+# Not served: only index.html and style.css are the app.
+test
+package.json
+README.md
+wrangler.jsonc
+.github
+.git
+node_modules
+.wrangler

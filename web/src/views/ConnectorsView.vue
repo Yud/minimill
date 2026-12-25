@@ -1,0 +1,247 @@
+<script setup lang="ts">
+// Connectors: two tabs. Enabled:
+// each connector the project you're working on gets, from its settings or a
+// folder config; whether its login works, how polling goes, and its
+// triggers and events. Available: the others Minimill has. Each row says
+// its type (built-in or custom) and which projects can use it, and a new or
+// changed custom connector waits for approval. A connector's page sets it up.
+import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import PageHeader from '../components/PageHeader.vue'
+import StatusBadge from '../components/StatusBadge.vue'
+import Tip from '../components/Tip.vue'
+import { api, type ConnectorSummary, type Credential, type Project, type ProjectConnector } from '../api'
+import { availabilityWords, availableConnectors, byName, notFound, typeWords, waitsForApproval } from '../connectorOrigin'
+import { abilityWords, connectorLabel, hasEvents, kindOf, useKinds } from '../kinds'
+import { currentProject, includesProject, pickProject, projectName, setCurrentProject } from '../project'
+import { credentialWords, needsLogin } from '../settings'
+import { loginSource, relative } from '../triggers'
+
+const route = useRoute()
+const router = useRouter()
+const kinds = useKinds()
+/** A connector known to report no events: no triggers, no polling. */
+const eventless = (name: string) => {
+  const k = kindOf(kinds.value, name)
+  return !!k && !hasEvents(k)
+}
+const projects = ref<Project[]>([])
+const project = ref(String(route.query.project ?? ''))
+const all = ref<ConnectorSummary[]>([])
+/** The credentials the project's settings resolve to, by connector. */
+const credentials = ref<Record<string, Credential | undefined>>({})
+/** The project's connectors; a login shared through a folder config also names the other projects. */
+const list = computed(() => all.value.filter((c) => includesProject(c.projects, project.value, projects.value)))
+/** The project's folder: a login whose scope it is comes from the project's own settings. */
+const projectPath = computed(() => projects.value.find((p) => p.id === project.value)?.path)
+/** Where each connector the project can use comes from, by name. */
+const origins = ref<Record<string, ProjectConnector>>({})
+/** The connectors Minimill has that the project doesn't get. */
+const available = computed(() =>
+  availableConnectors(kinds.value?.connectors ?? [], Object.values(origins.value), list.value.map((c) => c.name)),
+)
+const tab = ref<'enabled' | 'available'>('enabled')
+const others = (c: ConnectorSummary) => c.projects.filter((r) => !includesProject([r], project.value, projects.value))
+const health = ref<Record<string, { ok: boolean; error?: string } | undefined>>({})
+const error = ref<string>()
+const loaded = ref(false)
+const now = ref(Date.now())
+
+const key = (c: ConnectorSummary) => `${c.scope}|${c.name}`
+const to = (c: { name: string }) => ({ path: `/connectors/${encodeURIComponent(c.name)}`, query: { project: project.value } })
+const open = (c: { name: string }) => router.push(to(c))
+
+async function load() {
+  try {
+    all.value = (await api.connectors()).data.connectors
+    error.value = undefined
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e)
+  }
+  try {
+    if (project.value) origins.value = byName((await api.projectConnectors(project.value)).data.connectors)
+  } catch {
+    // the rows leave out the type and availability
+  }
+  loaded.value = true
+  now.value = Date.now()
+}
+
+// The login check Settings has, once per connector, for this project. For
+// a connector that needs no login, it's its Test.
+async function checkHealth() {
+  const p = project.value
+  if (!p) return
+  await Promise.all(
+    list.value.map(async (c) => {
+      try {
+        health.value[key(c)] = (await api.testConnector(p, c.name)).data
+      } catch (e) {
+        health.value[key(c)] = { ok: false, error: e instanceof Error ? e.message : String(e) }
+      }
+    }),
+  )
+}
+
+async function loadCredentials() {
+  if (!project.value) return
+  try {
+    const eff = (await api.projectSettings(project.value)).data.effective?.connectors ?? {}
+    credentials.value = Object.fromEntries(Object.entries(eff).map(([n, c]) => [n, c.credential]))
+  } catch {
+    // the row says No login set; Settings shows the error
+  }
+}
+
+let timer: ReturnType<typeof setInterval> | undefined
+const onFocus = () => void load()
+onMounted(async () => {
+  try {
+    projects.value = (await api.projects()).data
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e)
+  }
+  // The project the link names, else the one you're working on.
+  project.value = pickProject(project.value, currentProject.value, projects.value)
+  setCurrentProject(project.value)
+  if (project.value && route.query.project !== project.value) void router.replace({ query: { project: project.value } })
+  await load()
+  // A project with no connectors yet starts on the ones it can turn on.
+  if (project.value && !list.value.length) tab.value = 'available'
+  void checkHealth()
+  void loadCredentials()
+  window.addEventListener('focus', onFocus)
+  timer = setInterval(load, 30_000)
+})
+onUnmounted(() => {
+  window.removeEventListener('focus', onFocus)
+  clearInterval(timer)
+})
+</script>
+
+<template>
+  <div class="page">
+    <PageHeader title="Connectors" :project="project ? projectName(project, projects) : undefined">
+      <template v-if="project" #actions>
+        <RouterLink class="button positive" :to="{ path: '/start', query: { project, workflow: 'build-connector' } }">New connector</RouterLink>
+      </template>
+    </PageHeader>
+
+    <p v-if="error" class="banner bad">{{ error }}</p>
+
+    <div v-if="loaded && !projects.length" class="card list">
+      <p class="empty">
+        No projects yet. <RouterLink class="button positive" to="/projects">Add your first project</RouterLink>
+      </p>
+    </div>
+
+    <TabsRoot v-else v-model="tab" class="tabs-root">
+      <TabsList class="tabs" aria-label="Connectors">
+        <TabsTrigger value="enabled" class="tab">Enabled <span class="count">{{ list.length }}</span></TabsTrigger>
+        <TabsTrigger value="available" class="tab">Available <span class="count">{{ available.length }}</span></TabsTrigger>
+      </TabsList>
+      <TabsContent value="enabled">
+        <div class="card list">
+          <p v-if="loaded && !list.length" class="empty">This project has no connectors yet.</p>
+          <div v-for="c in list" :key="key(c)" class="row conn row-link" @click="open(c)">
+            <div class="main">
+              <div class="title">
+                <RouterLink class="name" :to="to(c)" @click.stop>{{ connectorLabel(kinds, c.name) }}</RouterLink>
+                <StatusBadge v-if="waitsForApproval(origins[c.name])" status="waiting" label="Waiting for approval" />
+                <Tip v-if="notFound(origins, c.name)" :text="`Connector ${c.name} isn't found. Its settings stay until you remove them.`">
+                  <span><StatusBadge status="failed" label="Not found" /></span>
+                </Tip>
+                <StatusBadge v-else-if="health[key(c)]?.ok" status="succeeded" :label="needsLogin(kindOf(kinds, c.name)) ? 'Connected' : 'Working'" />
+                <Tip v-else-if="health[key(c)]" :text="health[key(c)]?.error">
+                  <span><StatusBadge status="failed" :label="needsLogin(kindOf(kinds, c.name)) ? `Can't log in` : 'Test failed'" /></span>
+                </Tip>
+                <template v-if="!eventless(c.name)">
+                  <StatusBadge v-if="!c.poll" status="cancelled" label="Not polled" />
+                  <Tip v-else-if="c.poll.last_error" :text="c.poll.last_error">
+                    <span><StatusBadge status="failed" :label="`Poll failed ${c.poll.failures ?? 1}×`" /></span>
+                  </Tip>
+                </template>
+              </div>
+              <p v-if="origins[c.name]" class="faint">
+                Type: {{ typeWords(origins[c.name]!) }} · Availability: {{ availabilityWords(origins[c.name]!) }}
+              </p>
+              <p class="faint">
+                Login: {{ credentialWords(credentials[c.name], kindOf(kinds, c.name)) }}<template v-if="loginSource(c.scope, projectPath)">
+                  · {{ loginSource(c.scope, projectPath) }}</template><template v-if="others(c).length">
+                  · shared with {{ others(c).map((r) => projectName(r, projects)).join(', ') }}</template>
+              </p>
+              <p v-if="eventless(c.name)" class="faint stats">
+                <span>Agents can: {{ abilityWords(kindOf(kinds, c.name)) }}</span>
+              </p>
+              <p v-else class="faint stats">
+                <RouterLink :to="to(c)" @click.stop>{{ c.triggers }} {{ c.triggers === 1 ? 'trigger' : 'triggers' }}</RouterLink>
+                <span>Events today: <span class="tnum">{{ c.events_last_day }}</span></span>
+                <span v-if="!c.poll">Polling: no trigger needs it</span>
+                <span v-else-if="c.poll.last_error">Next poll {{ relative(c.poll.next_poll, now) }}</span>
+                <span v-else-if="c.poll.last_poll">Polled {{ relative(c.poll.last_poll, now) }}</span>
+                <span v-else>First poll {{ relative(c.poll.next_poll, now) }}</span>
+              </p>
+            </div>
+          </div>
+        </div>
+      </TabsContent>
+      <TabsContent value="available">
+        <div class="card list">
+          <p v-if="kinds && !available.length" class="empty">This project gets every connector.</p>
+          <div v-for="k in available" :key="k.name" class="row conn row-link" @click="open(k)">
+            <div class="main">
+              <div class="title">
+                <RouterLink class="name" :to="to(k)" @click.stop>{{ k.label }}</RouterLink>
+                <StatusBadge v-if="waitsForApproval(origins[k.name])" status="waiting" label="Waiting for approval" />
+              </div>
+              <p v-if="origins[k.name]" class="faint">
+                Type: {{ typeWords(origins[k.name]!) }} · Availability: {{ availabilityWords(origins[k.name]!) }}
+              </p>
+              <p class="faint">Login: Not set up</p>
+            </div>
+          </div>
+        </div>
+      </TabsContent>
+    </TabsRoot>
+  </div>
+</template>
+
+<style scoped>
+.tabs-root {
+  margin-top: var(--space-4);
+}
+.tabs {
+  margin-bottom: var(--space-4);
+}
+.conn {
+  display: flex;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-5);
+}
+.main {
+  flex: 1;
+  min-width: 0;
+}
+.main p {
+  margin: var(--space-1) 0 0;
+}
+.title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.name {
+  font-weight: 500;
+  color: var(--text);
+  text-decoration: none;
+}
+.small {
+  font-size: var(--text-sm);
+}
+.stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+}
+</style>

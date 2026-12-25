@@ -1,0 +1,157 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Yud/minimill/schemas/folder_config.json",
+  "title": "Minimill folder config (.minimill.yaml) and your settings (~/.minimill/config.yaml)",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "runtime": { "$ref": "#/$defs/name", "description": "The runtime agents use when their own file doesn't name one (claude-code, codex, cursor). Default: claude-code." },
+    "connectors": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/name" },
+      "additionalProperties": { "$ref": "#/$defs/connector" }
+    },
+    "runtimes": {
+      "type": "object",
+      "description": "Settings for agent runtimes, by runtime name.",
+      "propertyNames": { "$ref": "#/$defs/name" },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "login": {
+            "type": "object",
+            "description": "The runtime's model login, used only in strict mode, through Minimill's credential proxy: the agent never holds it. Claude Code only, for now.",
+            "additionalProperties": false,
+            "required": ["kind", "ref"],
+            "properties": {
+              "kind": { "enum": ["oauth_token", "api_key"], "description": "oauth_token: from `claude setup-token`. api_key: an Anthropic API key." },
+              "ref": { "type": "string", "pattern": "^[a-z0-9]+://.+$" }
+            }
+          }
+        }
+      }
+    },
+    "interfaces": {
+      "type": "object",
+      "description": "Which connector serves an interface (tracker, code_host) when more than one configured connector implements it: { tracker: jira }.",
+      "propertyNames": { "$ref": "#/$defs/name" },
+      "additionalProperties": { "$ref": "#/$defs/name" }
+    },
+    "git": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "user_name": { "type": "string", "minLength": 1 },
+        "user_email": { "type": "string", "minLength": 1 }
+      }
+    },
+    "env": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "pass": { "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*\\*?$" } }
+      }
+    },
+    "agents": {
+      "type": "object",
+      "description": "Overrides of agent definitions for everything beneath this folder: the runtime, model or permissions, never the instructions.",
+      "propertyNames": { "$ref": "#/$defs/name" },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "runtime": { "$ref": "#/$defs/name" },
+          "model": { "type": "string", "minLength": 1 },
+          "permissions": { "type": "object" }
+        }
+      }
+    },
+    "workflows": {
+      "type": "object",
+      "description": "Settings for workflows run beneath this folder, by workflow name.",
+      "propertyNames": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "vars": { "type": "object", "propertyNames": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" } }
+        }
+      }
+    },
+    "limits": {
+      "type": "object",
+      "description": "Limits for everything beneath this folder (in your settings: for everything). Each limit applies along with those set further out.",
+      "additionalProperties": false,
+      "properties": {
+        "agents": { "type": "integer", "minimum": 1, "description": "How many agents may run at once." }
+      }
+    },
+    "base": { "$ref": "#/$defs/repo/properties/base" },
+    "commands": { "$ref": "#/$defs/repo/properties/commands" },
+    "setup": { "$ref": "#/$defs/repo/properties/setup" },
+    "base_from_ticket": {
+      "type": "object",
+      "description": "In a project's settings only: where its tickets name their base branch. The regex (Go syntax) is matched against the ticket's field, or the first item of a list that matches; the branch is its first group, the whole match, or the branch template with $1, $2… for the groups.",
+      "additionalProperties": false,
+      "required": ["field", "regex"],
+      "properties": {
+        "field": { "type": "string", "minLength": 1, "description": "A text field or list of text in the tracker's tickets: labels, status, project…" },
+        "regex": { "type": "string", "minLength": 1 },
+        "branch": { "type": "string", "minLength": 1, "description": "A template such as release/$1. Default: the first group, or the whole match." }
+      }
+    },
+    "strict": {
+      "type": "boolean",
+      "description": "In a project's settings only: run the project's runs in strict mode. A run reads it when it starts. Default: false."
+    },
+    "strict_off": {
+      "type": "array",
+      "items": { "type": "string", "pattern": "^wf_[a-z2-7]+$" },
+      "uniqueItems": true,
+      "description": "In a project's settings only: ids of workflows that don't run in strict mode when the project's strict mode is on. A run reads it when it starts. Default: none."
+    },
+    "repos": {
+      "type": "object",
+      "description": "Settings for repos beneath this folder, keyed by their path relative to it (backend or services/backend).",
+      "propertyNames": { "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.@+-]*(/[A-Za-z0-9_][A-Za-z0-9_.@+-]*)*$" },
+      "additionalProperties": { "$ref": "#/$defs/repo" }
+    }
+  },
+  "$defs": {
+    "name": { "type": "string", "pattern": "^[a-z][a-z0-9_-]*$" },
+    "connector": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "config": { "type": "object" },
+        "credential": { "$ref": "#/$defs/credential" },
+        "poll_every": {
+          "type": "string", "minLength": 2, "pattern": "^([0-9]+h)?([0-9]+m)?([0-9]+s)?$",
+          "description": "how often to poll for triggers' events, such as 5m; default 1m, at least 30s"
+        }
+      }
+    },
+    "credential": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "ref"],
+      "properties": {
+        "kind": { "enum": ["token", "basic"] },
+        "username": { "type": "string", "minLength": 1 },
+        "ref": { "type": "string", "pattern": "^[a-z0-9]+://.+$" }
+      },
+      "if": { "properties": { "kind": { "const": "basic" } } },
+      "then": { "required": ["username"] }
+    },
+    "repo": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "base": { "type": "string", "minLength": 1 },
+        "commands": { "type": "object", "additionalProperties": { "type": "string", "minLength": 1 } },
+        "setup": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

@@ -1,0 +1,22 @@
+name: security-review-and-fix
+id: wf_g2tmmq6sfo7u5lxo
+description: One round of security review; from the second round, the implementer fixes the last findings first.
+
+inputs:
+  previous: { type: object, default: null }
+
+output:
+  approved: "{{ steps.review.output.approved }}"
+  findings: "{{ steps.review.output.findings }}"
+
+steps:
+  - id: fix
+    branch:
+      - when: inputs.previous and not inputs.previous.approved
+        agent: implementer
+        prompt_file: prompts/fix-findings.md
+
+  - id: review
+    agent: security-expert
+    prompt_file: prompts/review.md
+    output_schema: schemas/review.json

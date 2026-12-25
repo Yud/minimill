@@ -1,0 +1,21 @@
+name: check-go
+id: wf_h6mngk5n77dqoxqf
+description: One check that Go is installed, to build connectors; from the second round, asks you to install it first.
+
+inputs:
+  previous: { type: object, default: null }
+
+output:
+  found: "{{ steps.go.output.exit_code == 0 }}"
+
+steps:
+  - id: install
+    branch:
+      - when: inputs.previous and not inputs.previous.found
+        ask_human:
+          message: "Minimill needs Go to build the connector, and can't find it. Install it with `brew install go` on macOS, or from https://go.dev/dl/, then choose done to check again. If Go is installed, the PATH Minimill runs with may not include it: start Minimill from a shell that finds `go`."
+          choices: [done]
+
+  - id: go
+    shell: "go version"
+    allow_failure: true

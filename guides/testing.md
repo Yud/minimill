@@ -1,0 +1,21 @@
+# Testing
+
+## What to run
+
+- `go test ./internal/<module>/...` for the area you changed.
+- `cd web && npx vitest run src/<file>.test.ts` and `cd web && npx vue-tsc --noEmit` for the GUI.
+- `make ci` is the full check (a secret scan of the commits, gofmt, go vet, `go test -race ./...`, web typecheck, vitest, build). In a Minimill run, the workflow runs it after you.
+- `e2e/` holds the Playwright end-to-end tests. They install a fresh Minimill in Docker and drive it through the GUI, from setup to a ticket's PR. Don't run them in a Minimill run: they need Docker and real tokens.
+  - `make e2e-smoke` (needs Docker) builds the image and runs the tests with the fake agent (`internal/agents/testdata/fakeagent`, an ACP agent that follows a script), so it's free and gives the same result every run. It takes about a minute once the image is built.
+  - Tokens come from `e2e/.env`, the environment, or on macOS the Keychain (service `minimill-e2e`, accounts `github`, `gitlab`, `asana`). See `e2e/run.sh`.
+  - `E2E_GITHUB_OWNER` and `E2E_GITLAB_OWNER` name the accounts that own the test apps. `E2E_CF_SUBDOMAIN` is the `workers.dev` subdomain of the Cloudflare previews; without it, previews aren't checked. Set them in `e2e/.env` or the environment. `E2E_LOCAL_APPS=1` makes the test apps from `e2e/apps/` with local repos as origin.
+  - Output goes to `e2e/out/` (git-ignored): the report, traces, screenshots of a failed stage, Minimill's log and a copy of its home.
+  - `make ci` only typechecks `e2e/` and runs its unit tests.
+
+## Writing tests
+
+- New logic gets a test next to it (`_test.go`, or `.test.ts` for GUI logic).
+- Tests use temp dirs, never `~/.minimill`.
+- Fakes and fixtures come from real responses where possible: bugs live at the seams.
+- No real personal data: no real emails, names or accounts. Use placeholders like `you@example.com`.
+- `make secrets` scans the commits for secrets with [gitleaks](https://github.com/gitleaks/gitleaks). If it stops on a made-up value, add that value to `.gitleaks.toml`.

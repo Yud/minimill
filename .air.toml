@@ -1,0 +1,34 @@
+# `make dev`: air (github.com/air-verse/air) rebuilds the daemon and starts
+# it again when a Go file, or a file the binary embeds, changes. The GUI
+# isn't watched here: Vite serves it with hot reload (web/vite.config.ts).
+root = "."
+tmp_dir = "bin/air"
+
+[build]
+cmd = "go build -o bin/minimill-dev ./cmd/minimill"
+# --replace: stops a Minimill that's already running (yours, from
+# `minimill start`) instead of asking. --no-ui: Vite's page is the GUI.
+entrypoint = ["bin/minimill-dev", "start", "--no-ui", "--replace"]
+# go, plus what go:embed takes in: schemas, migrations, shipped workflows.
+include_ext = ["go", "json", "sql", "yaml", "yml", "md"]
+# Only what the binary is built from: docs elsewhere don't restart it. web
+# is left out: its one Go file embeds the built GUI, which dev doesn't use.
+include_dir = ["cmd", "internal", "shipped"]
+include_file = ["go.mod", "go.sum"]
+exclude_regex = ["_test\\.go$"]
+exclude_unchanged = true
+delay = 300
+# Stops the daemon with Ctrl-C's signal, so it removes daemon.json and
+# lets runs pause, before the new one starts.
+send_interrupt = true
+kill_delay = 12000 # ms: the daemon takes up to 10s to stop
+stop_on_error = true
+
+[log]
+main_only = false
+
+[misc]
+clean_on_exit = true
+
+[screen]
+clear_on_rebuild = false

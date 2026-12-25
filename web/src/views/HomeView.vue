@@ -1,0 +1,435 @@
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
+import { api, type InboxItem, type Project, type Run, type WorkItem } from '../api'
+import { Clock, Inbox, XCircle } from 'lucide-vue-next'
+import Created from '../components/ResourcesCreated.vue'
+import EmptyState from '../components/EmptyState.vue'
+import HomeHistory from '../components/HomeHistory.vue'
+import Kbd from '../components/Kbd.vue'
+import RowActions from '../components/RowActions.vue'
+import Tip from '../components/Tip.vue'
+import When from '../components/When.vue'
+import PageHeader from '../components/PageHeader.vue'
+import StatusBadge from '../components/StatusBadge.vue'
+import SelectBox from '../components/SelectBox.vue'
+import { errorWords, fullDate, readable, runLabel, stamp, took } from '../format'
+import MarkdownText from '../components/MarkdownText.vue'
+import { homeWaitText } from '../waitWords'
+import { groupHome, kindLabel } from '../home'
+import { uniqueResources } from '../resources'
+import { useLive } from '../live'
+import { toast } from '../toast'
+
+// A link in the agent's sentence opens its page, not the run.
+const keepLinkClick = (e: MouseEvent) => {
+  if ((e.target as HTMLElement).closest('a')) e.stopPropagation()
+}
+
+const route = useRoute()
+const router = useRouter()
+// The tab is in the address, so Back from a run returns to it.
+const tab = computed({
+  get: () => (route.query.tab === 'history' ? 'history' : 'now'),
+  set: (t: string) => void router.replace({ query: t === 'history' ? { tab: t } : {} }),
+})
+const runs = ref<Run[]>([])
+const open = ref<InboxItem[]>([])
+const projects = ref<Project[]>([])
+const project = ref('')
+const now = ref(new Date())
+
+const loaded = ref(false)
+const { error } = useLive(async () => {
+  const [r, i] = await Promise.all([api.runs({ limit: 200 }), api.inbox({ status: 'open' })])
+  runs.value = r.data
+  open.value = i.data
+  loaded.value = true
+  return Math.min(r.lastEvent, i.lastEvent)
+})
+
+const groups = computed(() => groupHome(runs.value, open.value, now.value, project.value))
+// Nothing in any section: one empty state for the page, not a box each.
+const allEmpty = computed(() => {
+  const g = groups.value
+  return !g.needsYou.length && !g.waiting.length && !g.running.length && !g.queued.length && !g.done.length && !shownItems.value.length
+})
+
+// Open work items no run owns, such as PRs people opened that a trigger
+// ran on: they stay open until you close them.
+const workItems = ref<(WorkItem & { project: string; projectName: string })[]>([])
+async function loadWorkItems() {
+  const all = await Promise.all(
+    projects.value.map(async (p) => (await api.workItems(p.id)).data.map((w) => ({ ...w, project: p.id, projectName: p.name }))),
+  )
+  workItems.value = all.flat().filter((w) => !w.owner_run)
+}
+const shownItems = computed(() => workItems.value.filter((w) => !project.value || w.project === project.value))
+const closeError = ref('')
+async function closeItem(key: string) {
+  closeError.value = ''
+  try {
+    await api.closeWorkItem(key)
+    await loadWorkItems()
+  } catch (e) {
+    closeError.value = e instanceof Error ? e.message : String(e)
+  }
+}
+
+const action: Record<InboxItem['kind'], string> = {
+  question: 'Answer',
+  decision: 'Decide',
+  interrupted: 'Decide',
+  failed: 'Open',
+  notice: 'Open',
+}
+
+// A notice needs no answer: it stays until you dismiss it, even after its
+// run ends. Only its buttons act, not its row.
+async function dismissNotice(id: number) {
+  try {
+    await api.dismiss(id)
+    open.value = open.value.filter((i) => i.id !== id)
+  } catch (e) {
+    toast(`Couldn't dismiss: ${e instanceof Error ? e.message : String(e)}`, 'bad')
+  }
+}
+
+const goTo = (run: string) => router.push(`/runs/${encodeURIComponent(run)}`)
+function next() {
+  const first = groups.value.needsYou[0]
+  if (first) goTo(first.item.run)
+}
+
+// ⌥N (Alt+N) jumps to the next thing that needs you, from anywhere on Home.
+function onKey(e: KeyboardEvent) {
+  if (e.altKey && e.code === 'KeyN') {
+    e.preventDefault()
+    next()
+  }
+}
+let tick: ReturnType<typeof setInterval>
+onMounted(async () => {
+  window.addEventListener('keydown', onKey)
+  tick = setInterval(() => (now.value = new Date()), 30_000)
+  projects.value = (await api.projects()).data
+  await loadWorkItems()
+})
+onUnmounted(() => {
+  window.removeEventListener('keydown', onKey)
+  clearInterval(tick)
+})
+</script>
+
+<template>
+  <div class="page">
+    <PageHeader title="Home">
+      <template #actions>
+        <SelectBox v-model="project" aria-label="Project" :options="[{ value: '', label: 'All projects' }, ...projects.map((p) => ({ value: p.id, label: p.name }))]" />
+        <button v-if="groups.needsYou.length" class="you" aria-keyshortcuts="Alt+N" @click="next">
+          Next that needs you <span class="count-chip">{{ groups.needsYou.length }}</span> <Kbd>⌥N</Kbd>
+        </button>
+        <RouterLink v-if="!(loaded && allEmpty && tab === 'now')" class="button positive" to="/start">Start a run</RouterLink>
+      </template>
+    </PageHeader>
+
+    <p v-if="error" class="banner bad">Couldn't load: {{ error }}</p>
+
+    <TabsRoot v-model="tab">
+    <TabsList class="tabs" aria-label="Home">
+      <TabsTrigger value="now" class="tab">Now</TabsTrigger>
+      <TabsTrigger value="history" class="tab">History</TabsTrigger>
+    </TabsList>
+    <TabsContent value="history" class="tab-body">
+      <HomeHistory :project="project" />
+    </TabsContent>
+    <TabsContent value="now" class="tab-body">
+    <div v-if="loaded && allEmpty" class="card">
+      <EmptyState :icon="Inbox" :text="runs.length ? 'Nothing needs you, and nothing ran today' : 'No runs yet'" big>
+        <RouterLink class="button positive" to="/start">Start a run</RouterLink>
+        <RouterLink v-if="runs.length" class="button quiet" to="/runs">All runs</RouterLink>
+      </EmptyState>
+    </div>
+
+    <template v-else-if="loaded">
+    <h2 class="you-title">Needs you <span v-if="groups.needsYou.length" class="count">{{ groups.needsYou.length }}</span><span v-else class="none">Nothing</span></h2>
+    <div v-if="groups.needsYou.length" class="card you">
+      <div v-for="{ item, run } in groups.needsYou" :key="item.id" class="row item" :class="{ 'row-link': item.kind !== 'notice' }" @click="item.kind !== 'notice' && goTo(item.run)">
+        <StatusBadge :status="item.kind === 'failed' ? 'failed' : 'waiting'" :label="kindLabel[item.kind]" />
+        <div class="main">
+          <div class="title">
+            <span class="mono">{{ run ? runLabel(run) : item.run }}</span>
+          </div>
+          <div class="what">{{ item.body?.question ?? item.title }}</div>
+          <div class="faint">
+            {{ run?.workflow }} · {{ run?.project_name || run?.project }} · <When :at="item.created_at" :now="now" />
+          </div>
+          <Created :resources="run?.resources" :files="run?.files" />
+        </div>
+        <button v-if="item.kind === 'notice'" class="negative" @click.stop="dismissNotice(item.id)">Dismiss</button>
+        <a
+          v-if="item.kind === 'notice' && item.body?.link"
+          class="button you"
+          :href="item.body.link"
+          target="_blank"
+          rel="noopener noreferrer"
+          @click.stop
+          >Open ↗</a
+        >
+        <button v-else class="you" @click.stop="goTo(item.run)">{{ action[item.kind] }}</button>
+      </div>
+    </div>
+
+    <template v-if="groups.waiting.length">
+      <h2>Waiting for events <span class="count">{{ groups.waiting.length }}</span></h2>
+      <div class="card">
+        <div v-for="r in groups.waiting" :key="r.id" class="row item row-link" @click="goTo(r.id)">
+          <Clock :size="14" class="clock" aria-hidden="true" />
+          <div class="main">
+            <div class="title mono">{{ runLabel(r) }}</div>
+            <div class="what" @click="keepLinkClick">
+              <MarkdownText v-if="homeWaitText(r.route_wait).markdown" :text="homeWaitText(r.route_wait).text" inline />
+              <template v-else>{{ homeWaitText(r.route_wait).text }}</template>
+            </div>
+            <div class="faint">{{ r.workflow }} · {{ r.project_name || r.project }}<template v-if="r.current_step"> · step {{ r.current_step }}</template></div>
+            <Created :resources="r.resources" :files="r.files" />
+          </div>
+          <Tip :text="fullDate(r.route_wait?.since)">
+            <span class="faint tnum">Waiting since {{ stamp(r.route_wait?.since, now) }}</span>
+          </Tip>
+          <button @click.stop="goTo(r.id)">Open</button>
+        </div>
+      </div>
+    </template>
+
+    <h2 class="live-title">Running <span v-if="groups.running.length" class="count">{{ groups.running.length }}</span><span v-else class="none">Nothing</span></h2>
+    <div v-if="groups.running.length" class="card">
+      <div v-for="r in groups.running" :key="r.id" class="row item">
+        <span class="live-dot" aria-hidden="true" />
+        <div class="main">
+          <div class="title mono">{{ runLabel(r) }}</div>
+          <div class="faint where">
+            <span class="project-name">{{ r.project_name || r.project }}</span>
+            <span aria-hidden="true">·</span>
+            <span>{{ r.workflow }}</span>
+            <span v-if="r.current_step" aria-hidden="true">·</span>
+            <!-- Always there, so a step also slides in after a moment between steps. -->
+            <Transition name="step" mode="out-in">
+              <span v-if="r.current_step" :key="r.current_step" class="step">step {{ r.current_step }}</span>
+            </Transition>
+          </div>
+          <Created :resources="r.resources" :files="r.files" />
+        </div>
+        <Tip :text="fullDate(r.started_at)">
+          <span class="faint tnum">Started {{ stamp(r.started_at, now) }}</span>
+        </Tip>
+        <button @click="goTo(r.id)">Open</button>
+      </div>
+    </div>
+
+    <template v-if="groups.queued.length">
+      <h2>Queued <span class="count">{{ groups.queued.length }}</span></h2>
+      <div class="card dashed">
+        <div v-for="r in groups.queued" :key="r.id" class="row item row-link" @click="goTo(r.id)">
+          <Clock :size="14" class="clock" aria-hidden="true" />
+          <div class="main">
+            <div class="title mono">{{ runLabel(r) }}</div>
+            <div class="faint">
+              {{ r.workflow }} · {{ r.project_name || r.project }} · queued <When :at="r.created_at" :now="now" /><template v-if="r.waiting_for">
+                · waits for {{ r.waiting_for.workflow }} ({{ readable(r.waiting_for.status).toLowerCase() }}) on the same work item</template
+              >
+            </div>
+          </div>
+          <RowActions :label="runLabel(r)" :items="[{ label: 'Cancel run', icon: XCircle, danger: true, onSelect: () => api.cancel(r.id, 'cancelled from Home') }]" />
+        </div>
+      </div>
+    </template>
+
+    <template v-if="shownItems.length">
+      <h2>Open work items <span class="count">{{ shownItems.length }}</span></h2>
+      <p v-if="closeError" class="banner bad">{{ closeError }}</p>
+      <div class="card">
+        <div v-for="w in shownItems" :key="w.key" class="row work-item">
+          <div class="main">
+            <div class="title">
+              <a v-if="w.links?.[0]" :href="w.links[0]" target="_blank" rel="noopener noreferrer" class="mono">{{ w.key }}</a>
+              <span v-else class="mono">{{ w.key }}</span>
+            </div>
+            <div class="faint">
+              Project {{ w.projectName }}<template v-if="w.branch"> · branch <code>{{ w.branch }}</code></template
+              ><template v-if="w.created_at"> · opened <When :at="w.created_at" :now="now" /></template>
+            </div>
+            <Created :resources="uniqueResources(w.resources)" />
+          </div>
+          <Tip text="Triggers stop running on it">
+            <button @click="closeItem(w.key)">Close</button>
+          </Tip>
+        </div>
+      </div>
+    </template>
+
+    <h2 class="done-title">
+      <span>Done in the last 24 hours <span v-if="groups.done.length" class="count">{{ groups.done.length }}</span><span v-else class="none">Nothing</span></span>
+      <RouterLink to="/runs" class="all-runs">All runs</RouterLink>
+    </h2>
+    <div v-if="groups.done.length" class="card table-scroll">
+      <table class="done">
+        <thead>
+          <tr><th>Status</th><th>Work</th><th>Workflow · project</th><th>Result</th><th class="num">Took</th></tr>
+        </thead>
+        <tbody>
+          <tr v-for="r in groups.done" :key="r.id" @click="goTo(r.id)">
+            <td><StatusBadge :status="r.status" /></td>
+            <td class="mono">{{ runLabel(r) }}</td>
+            <td>{{ r.workflow }} · {{ r.project_name || r.project }}</td>
+            <td>
+              {{ r.outcome ? readable(r.outcome) : r.error ? errorWords(r.error) : '' }}
+              <Created :resources="r.resources" :files="r.files" />
+            </td>
+            <td class="num tnum">{{ took(r.started_at ?? r.created_at, r.ended_at) }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    </template>
+    </TabsContent>
+    </TabsRoot>
+  </div>
+</template>
+
+<style scoped>
+.tab-body {
+  margin-top: var(--space-4);
+}
+.done-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+.all-runs {
+  font-size: var(--text-base);
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 400;
+}
+.you-title {
+  color: var(--you-strong);
+}
+.live-title {
+  color: var(--live);
+}
+.item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-5);
+}
+.item > :first-child {
+  flex: 0 0 auto;
+  min-width: 92px;
+  text-align: center;
+}
+.item > .live-dot,
+.item > .clock {
+  min-width: 0;
+  margin: 0 var(--space-1);
+}
+.work-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-5);
+}
+.main {
+  flex: 1;
+  min-width: 0;
+}
+.title {
+  font-weight: 600;
+}
+.what {
+  margin: 2px 0;
+}
+.where {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  margin: 2px 0;
+}
+.project-name {
+  color: var(--project);
+}
+/* A new step slides in, in the running colour, and settles to plain text. */
+.step {
+  margin: 0 -2px;
+  padding: 0 2px;
+  border-radius: var(--radius-sm);
+}
+.step-enter-active {
+  animation: step-in 1.6s ease-out;
+}
+.step-leave-active {
+  transition:
+    opacity 0.15s ease-in,
+    transform 0.15s ease-in;
+}
+.step-leave-to {
+  opacity: 0;
+  transform: translateY(-6px);
+}
+@keyframes step-in {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+    color: var(--live);
+    background: var(--live-bg);
+  }
+  15%,
+  60% {
+    opacity: 1;
+    transform: none;
+    color: var(--live);
+    background: var(--live-bg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .step-enter-active {
+    animation: none;
+  }
+  .step-leave-active {
+    transition: none;
+  }
+}
+.clock {
+  color: var(--muted);
+}
+.done {
+  width: 100%;
+  border-collapse: collapse;
+}
+.done th {
+  text-align: left;
+  font-weight: 500;
+  color: var(--text-2);
+  padding: var(--space-3) var(--space-5);
+  border-bottom: 1px solid var(--border);
+}
+.done td {
+  padding: var(--space-3) var(--space-5);
+  border-top: 1px solid var(--border);
+}
+.done tr:hover td {
+  background: var(--hover);
+  cursor: pointer;
+}
+.none {
+  margin-left: var(--space-2);
+  font-weight: 400;
+  color: var(--muted);
+}
+.num {
+  text-align: right;
+}
+</style>

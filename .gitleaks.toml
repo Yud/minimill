@@ -1,0 +1,11 @@
+# Settings for the secret scan (`make secrets`): gitleaks' own rules, minus
+# the made-up values our tests use.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Made-up values in tests"
+regexes = [
+  '''mm-secret-x''',
+  '''^0123456789abcdef0123456789abcdef$''',
+]

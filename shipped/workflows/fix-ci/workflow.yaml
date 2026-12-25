@@ -1,0 +1,70 @@
+name: fix-ci
+id: wf_thsuticyrf2g7tnz
+description: Fix a failed CI run on a PR, and push the fix to the PR. Ends at once, with not_needed, when CI no longer fails there.
+
+# Run by ticket-to-pr's route step when CI fails on its PR, or by a trigger
+# on code_host.checks.completed for a PR a person opened. The event says
+# what was true when it happened: an earlier fix may have pushed since, so
+# it checks the PR first.
+inputs:
+  pr: { type: string, required: true, description: "The PR's page" }
+  repo: { type: string, required: true, description: "The repo's path on its host, such as acme/billing" }
+  number: { type: number, required: true, description: "The PR's number" }
+  sha: { type: string, required: true, description: "The commit CI failed on" }
+
+vars:
+  test_rounds: 2
+
+# Continues the PR's branch.
+workspace: { source: work_item }
+outcomes:
+  fixed: succeeded
+  not_needed: succeeded
+  gave_up: failed
+  rejected: failed
+
+steps:
+  - id: now
+    action: code_host.pr.get
+    with: { repo: "{{ inputs.repo }}", number: "{{ inputs.number }}" }
+
+  - id: still_broken
+    branch:
+      - when: steps.now.output.state != 'open'
+        end: not_needed # merged or closed meanwhile
+      - when: steps.now.output.head_sha != inputs.sha
+        end: not_needed # a newer commit is on the branch; its CI result comes as its own event
+      - when: steps.now.output.checks != 'failure'
+        end: not_needed # run again and passed, or running again
+
+  - id: logs
+    action: code_host.checks.logs
+    with: { repo: "{{ inputs.repo }}", sha: "{{ inputs.sha }}" }
+
+  - id: fix
+    agent: implementer
+    prompt_file: prompts/fix-ci.md
+    output_schema: schemas/fix.json
+
+  - id: fixed
+    branch:
+      - when: not steps.fix.output.fixed
+        end: gave_up
+
+  - id: tests
+    uses: test-and-fix
+    repeat: { until: "output.passed", max: "{{ vars.test_rounds }}" }
+    with: { previous: "{{ repeat.previous }}" }
+
+  - id: approve
+    ask_human:
+      message: "Push the CI fix to {{ inputs.pr }}?"
+      show: [diff, "{{ steps.fix.output.summary }}"]
+      choices:
+        - push
+        - reject: { end: rejected }
+
+  - id: push
+    action: git.push
+    with: { message: "Fix CI on {{ inputs.sha[:7] }}\n\n{{ steps.fix.output.summary }}" }
+    end: fixed

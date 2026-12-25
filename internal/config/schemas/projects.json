@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Yud/minimill/schemas/projects.json",
+  "title": "Minimill projects (~/.minimill/projects.yaml)",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["path"],
+    "properties": {
+      "id": { "type": "string", "pattern": "^prj_[a-z2-7]{16}$", "description": "Stable id, written by Minimill; names the project's folder in ~/.minimill/projects." },
+      "name": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$" },
+      "path": { "type": "string", "minLength": 1 }
+    }
+  }
+}

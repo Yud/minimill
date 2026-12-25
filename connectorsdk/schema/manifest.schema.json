@@ -1,0 +1,181 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "manifest.schema.json",
+  "title": "Minimill connector manifest",
+  "description": "What a connector's describe method returns: its name, what it watches, reads and does, the credential it needs and the hosts it reaches.",
+  "type": "object",
+  "required": ["name", "version", "protocol", "display", "match"],
+  "properties": {
+    "name": {"type": "string", "description": "The connector's name, as folder configs refer to it.", "pattern": "^[a-z][a-z0-9_-]*$"},
+    "version": {"type": "string", "description": "The connector's own version, such as 1.0.0.", "minLength": 1},
+    "protocol": {"type": "integer", "description": "The protocol version it speaks.", "const": 1},
+    "resources": {
+      "type": "object",
+      "description": "Kinds of things its events and actions refer to, by type name (pr, issue).",
+      "additionalProperties": {"$ref": "#/$defs/resource"}
+    },
+    "events": {
+      "type": "object",
+      "description": "The event types it can report, by type (github.pr.merged).",
+      "additionalProperties": {"$ref": "#/$defs/event_def"}
+    },
+    "queries": {
+      "type": "object",
+      "description": "Queries a watch can poll, by name.",
+      "propertyNames": {"pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$"},
+      "additionalProperties": {"$ref": "#/$defs/operation"}
+    },
+    "actions": {
+      "type": "object",
+      "description": "Actions: operations with effects, called with an idempotency key.",
+      "propertyNames": {"pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$"},
+      "additionalProperties": {"$ref": "#/$defs/operation"}
+    },
+    "reads": {
+      "type": "object",
+      "description": "Reads: operations with no side effects.",
+      "propertyNames": {"pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$"},
+      "additionalProperties": {"$ref": "#/$defs/operation"}
+    },
+    "auth": {
+      "type": "array",
+      "description": "The credential kinds it accepts.",
+      "items": {"$ref": "#/$defs/credential_kind"}
+    },
+    "auth_mode": {
+      "type": "string",
+      "description": "direct: the connector receives the token. proxy: Minimill's proxy injects it. Empty means direct.",
+      "enum": ["", "direct", "proxy"]
+    },
+    "hosts": {
+      "type": "array",
+      "description": "The hosts it reaches. In proxy mode, the proxy forwards only to these.",
+      "items": {"type": "string"}
+    },
+    "capabilities": {
+      "type": "array",
+      "description": "What it can do beyond reads and actions: poll.",
+      "items": {"type": "string"}
+    },
+    "implements": {
+      "type": "object",
+      "description": "The interfaces it implements (tracker, code_host), mapped to its own operations and events.",
+      "additionalProperties": {"$ref": "#/$defs/implementation"}
+    },
+    "display": {"$ref": "#/$defs/display"},
+    "match": {"$ref": "#/$defs/match"},
+    "git": {"$ref": "#/$defs/git"}
+  },
+  "$defs": {
+    "credential_kind": {
+      "type": "string",
+      "description": "token: a bearer token. basic: a username and a token, sent as HTTP basic auth.",
+      "enum": ["token", "basic"]
+    },
+    "resource": {
+      "type": "object",
+      "required": ["ref"],
+      "properties": {
+        "ref": {"type": "string", "description": "The pattern of its references: github:{owner}/{repo}#{number}. {name} is one part without / # or :; {name...} may have slashes."},
+        "noun": {"type": "string", "description": "What the service calls one, for people: PR, task."},
+        "noun_plural": {"type": "string"},
+        "title": {"type": "string", "description": "How the GUI labels one an action created, filled from the action's output: PR #{number}."},
+        "resolve": {"type": "string", "description": "A read of the connector that finds one from a web address or a key: it takes {\"key\": ...} and returns the fields ref needs, and its url if it has one. An agent waiting on a resource names it that way."}
+      }
+    },
+    "event_def": {
+      "type": "object",
+      "properties": {
+        "resource": {"type": "string", "description": "The resource type the event is about."},
+        "query": {"type": "string", "description": "The query whose watch reports the event. Empty for events reported only by resource watches."},
+        "payload_schema": {"description": "A JSON Schema for the event's payload."},
+        "description": {"type": "string", "description": "When the event happens, in a sentence."},
+        "example": {"description": "An example payload."}
+      }
+    },
+    "operation": {
+      "type": "object",
+      "properties": {
+        "description": {"type": "string"},
+        "input_schema": {"description": "A JSON Schema for the input."},
+        "output_schema": {"description": "A JSON Schema for the output."},
+        "outward": {"type": "boolean", "description": "The action has effects outside the laptop."},
+        "creates": {"type": "string", "description": "On an action, the resource type it creates. The type must have a title."},
+        "agent": {"type": "boolean", "description": "Offer it to agents as a tool."}
+      }
+    },
+    "implementation": {
+      "type": "object",
+      "required": ["version"],
+      "properties": {
+        "version": {"type": "integer", "description": "The interface's version."},
+        "actions": {"type": "object", "description": "The interface's action names mapped to the connector's.", "additionalProperties": {"type": "string"}},
+        "reads": {"type": "object", "description": "The interface's read names mapped to the connector's.", "additionalProperties": {"type": "string"}},
+        "events": {"type": "object", "description": "The interface's event names mapped to the connector's event types.", "additionalProperties": {"type": "string"}}
+      }
+    },
+    "display": {
+      "type": "object",
+      "description": "How the GUI shows the connector and asks for its settings.",
+      "required": ["label", "credential"],
+      "properties": {
+        "label": {"type": "string", "description": "Its name for people: GitHub, Jira."},
+        "config": {"type": "array", "description": "The settings form's fields, in order.", "items": {"$ref": "#/$defs/config_field"}},
+        "credential": {"$ref": "#/$defs/credential_help"}
+      }
+    },
+    "config_field": {
+      "type": "object",
+      "required": ["key", "label"],
+      "properties": {
+        "key": {"type": "string", "description": "Its key in the connector's config."},
+        "label": {"type": "string"},
+        "help": {"type": "string"},
+        "required": {"type": "boolean"},
+        "advanced": {"type": "boolean", "description": "Folded away under More options."}
+      }
+    },
+    "credential_help": {
+      "type": "object",
+      "description": "How to get the credential, for someone who has never made a token.",
+      "required": ["help"],
+      "properties": {
+        "help": {"type": "string", "description": "What kind of token it is, in one line."},
+        "token_url": {"type": "string", "description": "The page where you make one."},
+        "steps": {"type": "array", "description": "Exactly how, in order. URLs in them become links.", "items": {"type": "string"}},
+        "env_name": {"type": "string", "description": "The variable a pasted token is kept under in the project's .env file. Default: <CONNECTOR>_TOKEN."},
+        "login": {"$ref": "#/$defs/credential_login"},
+        "ref_hint": {"type": "string", "description": "An example reference, for those who keep tokens elsewhere."},
+        "username": {"$ref": "#/$defs/config_field", "description": "Asks for a username with the token (basic auth)."}
+      }
+    },
+    "credential_login": {
+      "type": "object",
+      "description": "A login to use instead of a token, such as a CLI's: the reference is prefix followed by the account.",
+      "required": ["label", "prefix", "account"],
+      "properties": {
+        "label": {"type": "string"},
+        "help": {"type": "string"},
+        "prefix": {"type": "string", "description": "Starts the reference: gh://."},
+        "account": {"$ref": "#/$defs/config_field"}
+      }
+    },
+    "match": {
+      "type": "object",
+      "description": "Which URLs are the connector's own: a ticket's or a PR's link.",
+      "properties": {
+        "urls": {"type": "array", "description": "Prefixes of its links: https://app.asana.com/.", "items": {"type": "string"}},
+        "config_url": {"type": "string", "description": "A config field holding a URL whose host is also its own."}
+      }
+    },
+    "git": {
+      "type": "object",
+      "description": "For a code host: which git remotes it serves, and how git logs in to them.",
+      "required": ["username"],
+      "properties": {
+        "hosts": {"type": "array", "items": {"type": "string"}},
+        "username": {"type": "string", "description": "The git username to send with the token over HTTPS, unless the credential names one."}
+      }
+    }
+  }
+}

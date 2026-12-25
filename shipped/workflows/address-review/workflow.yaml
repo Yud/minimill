@@ -1,0 +1,71 @@
+name: address-review
+id: wf_vfekrieve36lfktn
+description: Make the changes a reviewer asked for on a PR, and push them to the PR. Ends at once, with not_needed, when the PR is no longer open or the reviewer no longer asks for changes.
+
+# Run by ticket-to-pr's route step when a reviewer asks for changes on its
+# PR, or by a trigger on code_host.review.submitted for a PR a person
+# opened. It checks the PR first.
+inputs:
+  pr: { type: string, required: true, description: "The PR's page" }
+  repo: { type: string, required: true, description: "The repo's path on its host, such as acme/billing" }
+  number: { type: number, required: true, description: "The PR's number" }
+  reviewer: { type: string, default: "", description: "Who asked for changes, such as the event's author. Given, the run ends with not_needed when they no longer ask, such as when they approved since" }
+
+vars:
+  test_rounds: 2
+
+# Continues the PR's branch.
+workspace: { source: work_item }
+outcomes:
+  addressed: succeeded
+  not_needed: succeeded
+  nothing_to_do: succeeded
+  rejected: failed
+
+steps:
+  - id: now
+    action: code_host.pr.get
+    with: { repo: "{{ inputs.repo }}", number: "{{ inputs.number }}" }
+
+  - id: still_open
+    branch:
+      - when: steps.now.output.state != 'open'
+        end: not_needed # merged or closed meanwhile
+      # The reviewer approved or was dismissed since. A newer request for
+      # changes from them comes as its own event; this run still answers
+      # it, since review comments are read as they are now. The PR's author
+      # can't ask for changes on it, so their comments count as asking.
+      - when: "inputs.reviewer and inputs.reviewer in steps.now.output.reviews and steps.now.output.reviews[inputs.reviewer] != 'changes_requested' and not (steps.now.output.reviews[inputs.reviewer] == 'commented' and inputs.reviewer == steps.now.output.author)"
+        end: not_needed
+
+  - id: review
+    action: code_host.pr.review_comments
+    with: { repo: "{{ inputs.repo }}", number: "{{ inputs.number }}" }
+
+  - id: address
+    agent: implementer
+    prompt_file: prompts/address.md
+    output_schema: schemas/address.json
+
+  - id: changed
+    branch:
+      - when: not steps.address.output.changed
+        end: nothing_to_do
+
+  - id: tests
+    uses: test-and-fix
+    repeat: { until: "output.passed", max: "{{ vars.test_rounds }}" }
+    with: { previous: "{{ repeat.previous }}" }
+
+  - id: approve
+    ask_human:
+      message: "Push the review changes to {{ inputs.pr }}?"
+      show: [diff, "{{ steps.address.output.summary }}"]
+      choices:
+        - push
+        - reject: { end: rejected }
+
+  - id: push
+    action: git.push
+    with: { message: "Address review on #{{ inputs.number }}\n\n{{ steps.address.output.summary }}" }
+    end: addressed

@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Yud/minimill/schemas/shared_step.json",
+  "title": "Minimill shared step (steps/<name>.yaml)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["step"],
+  "properties": {
+    "description": { "type": "string" },
+    "inputs": { "$ref": "workflow.json#/$defs/inputs" },
+    "step": { "$ref": "workflow.json#/$defs/step" }
+  }
+}

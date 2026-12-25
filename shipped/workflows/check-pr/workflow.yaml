@@ -1,0 +1,26 @@
+name: check-pr
+id: wf_ch3ckprn2vu7lsoe
+description: "Reads a PR as it is now, and ends ticket-to-pr's follow step if it was merged or closed: for an event that was missed."
+
+inputs:
+  repo: { type: string, required: true, description: "The repo's path on its host, such as acme/billing" }
+  number: { type: number, required: true, description: "The PR's number" }
+
+outcomes:
+  merged: succeeded
+  closed: succeeded
+  open: succeeded
+
+steps:
+  - id: now
+    action: code_host.pr.get
+    with: { repo: "{{ inputs.repo }}", number: "{{ inputs.number }}" }
+
+  - id: state
+    branch:
+      - when: steps.now.output.state == 'merged'
+        end: merged
+      - when: steps.now.output.state == 'closed'
+        end: closed
+      - else: true
+        end: open

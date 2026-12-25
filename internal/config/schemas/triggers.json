@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Yud/minimill/schemas/triggers.json",
+  "title": "Minimill triggers (~/.minimill/triggers.yaml)",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["workflow", "project", "on"],
+    "properties": {
+      "id": { "type": "string", "pattern": "^trg_[a-z0-9]+$" },
+      "enabled": { "type": "boolean" },
+      "workflow": { "type": "string", "pattern": "^([a-z0-9]+(-[a-z0-9]+)*|wf_[a-z0-9]+)$", "description": "the workflow's id (wf_…), or its name" },
+      "project": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$", "description": "the project's id (prj_…), or its name" },
+      "on": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["event"],
+        "properties": {
+          "event": { "type": "string", "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z0-9_]+)+$" },
+          "with": { "type": "object", "description": "the parameters of the query that reports the event, checked against its input schema" },
+          "if": { "type": "string", "minLength": 1 }
+        }
+      },
+      "work_item": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "key": { "type": "string", "minLength": 1 },
+          "create": { "type": "boolean", "description": "create the work item when none has the key; true when left out" },
+          "match": { "enum": ["key", "links"] }
+        },
+        "if": { "not": { "properties": { "match": { "const": "links" } }, "required": ["match"] } },
+        "then": { "required": ["key"] }
+      },
+      "inputs": {
+        "type": "object",
+        "additionalProperties": { "type": ["string", "number", "boolean"] }
+      },
+      "repeat": { "enum": ["never", "after_failure", "always"] },
+      "when": { "type": "string", "minLength": 1 }
+    }
+  }
+}

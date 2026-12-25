@@ -1,0 +1,21 @@
+name: test-and-fix
+id: wf_xxisci74ni7bzqfn
+description: One round of tests; from the second round, the implementer fixes the last failures first.
+
+inputs:
+  previous: { type: object, default: null }
+
+output:
+  passed: "{{ steps.test.output.exit_code == 0 }}"
+  log: "{{ steps.test.output.log }}"
+
+steps:
+  - id: fix
+    branch:
+      - when: inputs.previous and not inputs.previous.passed
+        agent: implementer
+        prompt_file: prompts/fix-tests.md
+
+  - id: test
+    shell: "{{ repo.commands.test }}"
+    allow_failure: true

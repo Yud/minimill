@@ -1,0 +1,71 @@
+name: ticket-to-pr
+description: Implement a Jira ticket in this repo and open a draft PR.
+
+inputs:
+  ticket: { type: string, required: true, description: "Jira key or URL" }
+
+vars:
+  test_rounds: 3
+  security_rounds: 3
+
+workspace: { source: new_branch }
+outcomes:
+  pr_opened: succeeded
+  nothing_to_do: succeeded
+  rejected: failed
+
+steps:
+  - id: ticket
+    action: jira.issue.get
+    with: { key: "{{ inputs.ticket }}" }
+
+  - id: implement
+    agent: implementer
+    prompt_file: prompts/implement.md
+    output_schema: schemas/implement.json    # { changed: bool }, plus summary
+
+  - id: changed
+    branch:
+      - when: not steps.implement.output.changed
+        end: nothing_to_do
+
+  - id: tests
+    uses: test-and-fix
+    repeat: { until: "output.passed", max: "{{ vars.test_rounds }}" }
+    with: { previous: "{{ repeat.previous }}" }
+
+  - id: tests_result
+    branch:
+      - when: not steps.tests.skipped and not steps.tests.output.passed
+        ask_human:
+          message: "Tests still fail after {{ steps.tests.rounds }} rounds."
+          show: [diff, "{{ data(steps.tests.output.log) }}"]
+          choices: [continue]         # abort is always offered
+
+  - id: security
+    uses: security-review-and-fix
+    repeat: { until: "output.approved", max: "{{ vars.security_rounds }}" }
+    with: { previous: "{{ repeat.previous }}" }
+
+  - id: security_result
+    branch:
+      - when: not steps.security.skipped and not steps.security.output.approved
+        ask_human:
+          message: "The security expert still has concerns after {{ steps.security.rounds }} rounds."
+          show: [diff, "{{ data(steps.security.output.findings) }}"]
+          choices: [continue]
+
+  - id: approve
+    step: ask-before-push
+    with: { summary: "{{ steps.implement.output.summary }}" }
+
+  - id: push
+    action: git.push
+
+  - id: pr
+    action: github.pr.open
+    with:
+      title: "{{ steps.ticket.output.key }}: {{ steps.ticket.output.summary }}"
+      body: "{{ steps.implement.output.summary }}"
+      draft: true
+    end: pr_opened

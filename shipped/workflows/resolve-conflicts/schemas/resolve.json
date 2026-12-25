@@ -1,0 +1,8 @@
+{
+  "type": "object",
+  "required": ["resolved", "summary"],
+  "properties": {
+    "resolved": { "type": "boolean", "description": "false when the conflicts can't be fixed without a person" },
+    "summary": { "type": "string", "description": "how you fixed each conflicted file, or why you didn't" }
+  }
+}

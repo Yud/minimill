@@ -1,0 +1,354 @@
+package github
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"github.com/Yud/minimill/connectorsdk"
+	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Watching PRs. Each poll fetches the current state of
+// every watched PR in one GraphQL query, compares it with the snapshot in
+// the cursor, and reports what changed: CI finishing on the head commit, a
+// new review, the PR merged or closed. The cursor is that snapshot, so the
+// connector keeps no state of its own.
+
+// Event types.
+const (
+	EventChecks     = "github.checks.completed"
+	EventReview     = "github.review.submitted"
+	EventMerged     = "github.pr.merged"
+	EventClosed     = "github.pr.closed"
+	EventConflicted = "github.pr.conflicted"
+)
+
+// prRef is a PR's reference: github:{owner}/{repo}#{number}.
+var prRef = regexp.MustCompile(`^github:([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)#([0-9]+)$`)
+
+// prsPerQuery caps one GraphQL query's PRs; more are fetched in several.
+const prsPerQuery = 50
+
+// prSnapshot is what the cursor keeps of a PR.
+type prSnapshot struct {
+	// SHA is the head commit, and CI its checks' state: pending,
+	// success, failure, or none.
+	SHA string `json:"sha"`
+	CI  string `json:"ci"`
+	// Review is the newest review's id, so newer ones are reported.
+	Review int64 `json:"review,omitempty"`
+	// State is open, merged or closed.
+	State string `json:"state"`
+	// Mergeable is mergeable or conflicting, the last known: GitHub's
+	// UNKNOWN (not worked out yet) leaves it as it was. Conflict is the
+	// "sha:base_sha" of the conflict last seen, empty when there is none,
+	// so a conflict is reported once.
+	Mergeable string `json:"mergeable,omitempty"`
+	Conflict  string `json:"conflict,omitempty"`
+}
+
+// cursor is the poll's cursor: each watched PR's snapshot, by reference.
+type cursor struct {
+	PRs map[string]prSnapshot `json:"prs"`
+}
+
+// pr is a PR as the GraphQL query returns it.
+type pr struct {
+	Number      int    `json:"number"`
+	URL         string `json:"url"`
+	Title       string `json:"title"`
+	State       string `json:"state"` // OPEN, CLOSED, MERGED
+	HeadRefName string `json:"headRefName"`
+	BaseRefName string `json:"baseRefName"`
+	HeadRefOid  string `json:"headRefOid"`
+	BaseRefOid  string `json:"baseRefOid"`
+	Mergeable   string `json:"mergeable"` // MERGEABLE, CONFLICTING, UNKNOWN
+	Author      *actor `json:"author"`
+	Reviews     struct {
+		Nodes []struct {
+			DatabaseID  int64  `json:"databaseId"`
+			State       string `json:"state"`
+			Body        string `json:"body"`
+			URL         string `json:"url"`
+			Author      *actor `json:"author"`
+			SubmittedAt string `json:"submittedAt"`
+		} `json:"nodes"`
+	} `json:"reviews"`
+	Commits struct {
+		Nodes []struct {
+			Commit struct {
+				Oid    string `json:"oid"`
+				Rollup *struct {
+					State    string `json:"state"`
+					Contexts struct {
+						Nodes []struct {
+							Typename   string `json:"__typename"`
+							Name       string `json:"name"`
+							Conclusion string `json:"conclusion"`
+							Context    string `json:"context"`
+							State      string `json:"state"`
+						} `json:"nodes"`
+					} `json:"contexts"`
+				} `json:"statusCheckRollup"`
+			} `json:"commit"`
+		} `json:"nodes"`
+	} `json:"commits"`
+}
+
+// actor is a GitHub account; nil when it was deleted.
+type actor struct {
+	Login string `json:"login"`
+}
+
+func (a *actor) login() string {
+	if a == nil {
+		return ""
+	}
+	return a.Login
+}
+
+const prFields = `number url title state headRefName baseRefName headRefOid baseRefOid mergeable author { login }
+reviews(last: 20) { nodes { databaseId state body url author { login } submittedAt } }
+commits(last: 1) { nodes { commit { oid statusCheckRollup { state contexts(first: 50) { nodes { __typename ... on CheckRun { name conclusion } ... on StatusContext { context state } } } } } } }`
+
+// Poll reports what changed on the watched PRs.
+func (c *Connector) Poll(ctx context.Context, watches []connectorsdk.Watch, raw json.RawMessage) (connectorsdk.PollResult, error) {
+	var last cursor
+	if len(raw) > 0 && string(raw) != "null" {
+		if err := json.Unmarshal(raw, &last); err != nil {
+			return connectorsdk.PollResult{}, connectorsdk.Errorf(connectorsdk.ErrInvalidInput, "github: cursor: %v", err)
+		}
+	}
+	type watched struct {
+		ref         string
+		owner, repo string
+		number      int
+		wanted      map[string]bool
+		since       time.Time
+	}
+	var ws []watched
+	for _, w := range watches {
+		m := prRef.FindStringSubmatch(w.Resource)
+		if m == nil {
+			continue // only PRs can be watched, for now
+		}
+		n, _ := strconv.Atoi(m[3])
+		wanted := map[string]bool{}
+		for _, e := range w.Events {
+			wanted[e] = true
+		}
+		ws = append(ws, watched{ref: w.Resource, owner: m[1], repo: m[2], number: n, wanted: wanted, since: w.Since})
+	}
+
+	next := cursor{PRs: map[string]prSnapshot{}}
+	events := []connectorsdk.Event{}
+	for start := 0; start < len(ws); start += prsPerQuery {
+		chunk := ws[start:min(start+prsPerQuery, len(ws))]
+		var q strings.Builder
+		q.WriteString("query(")
+		vars := map[string]any{}
+		for i := range chunk {
+			if i > 0 {
+				q.WriteString(", ")
+			}
+			fmt.Fprintf(&q, "$o%d: String!, $r%d: String!, $n%d: Int!", i, i, i)
+			vars[fmt.Sprintf("o%d", i)], vars[fmt.Sprintf("r%d", i)], vars[fmt.Sprintf("n%d", i)] = chunk[i].owner, chunk[i].repo, chunk[i].number
+		}
+		q.WriteString(") {\n")
+		for i := range chunk {
+			fmt.Fprintf(&q, "p%d: repository(owner: $o%d, name: $r%d) { pullRequest(number: $n%d) { %s } }\n", i, i, i, i, prFields)
+		}
+		q.WriteString("}")
+		got, err := c.graphql(ctx, q.String(), vars)
+		if err != nil {
+			return connectorsdk.PollResult{}, err
+		}
+		for i, w := range chunk {
+			p := got[fmt.Sprintf("p%d", i)]
+			if p == nil {
+				// Gone, or no longer visible: forget it.
+				continue
+			}
+			prev, seen := last.PRs[w.ref]
+			snap, evs := compare(w.ref, w.owner+"/"+w.repo, *p, prev, seen, w.since)
+			next.PRs[w.ref] = snap
+			for _, e := range evs {
+				if w.wanted[e.Type] {
+					events = append(events, e)
+				}
+			}
+		}
+	}
+	b, err := json.Marshal(next)
+	if err != nil {
+		return connectorsdk.PollResult{}, err
+	}
+	return connectorsdk.PollResult{Events: events, Cursor: b}, nil
+}
+
+// compare returns a PR's snapshot and the events since the last one.
+// The first time a PR is seen, the reviews submitted after since (when
+// it was linked to a work item) are reported and older ones only
+// recorded, so a review in the minute before the first poll isn't lost
+// and a PR linked late doesn't replay old ones. With no since, every
+// review is only recorded. CI that already finished, a conflict and a PR
+// already merged or closed are reported: fast CI can finish before the
+// first poll.
+func compare(ref, repo string, p pr, prev prSnapshot, seen bool, since time.Time) (prSnapshot, []connectorsdk.Event) {
+	snap := prSnapshot{SHA: p.HeadRefOid, CI: "none", State: strings.ToLower(p.State), Review: prev.Review, Mergeable: prev.Mergeable, Conflict: prev.Conflict}
+	base := map[string]any{"key": ref, "repo": repo, "number": p.Number, "url": p.URL, "title": p.Title, "branch": p.HeadRefName, "base": p.BaseRefName}
+	event := func(id, typ string, extra map[string]any) connectorsdk.Event {
+		payload := map[string]any{}
+		for k, v := range base {
+			payload[k] = v
+		}
+		for k, v := range extra {
+			payload[k] = v
+		}
+		b, _ := json.Marshal(payload)
+		return connectorsdk.Event{ID: ref + ":" + id, Type: typ, Resource: ref, Links: []string{ref}, Payload: b}
+	}
+	var out []connectorsdk.Event
+
+	var failed []string
+	snap.CI, failed = checksOf(p)
+	if (snap.CI == "success" || snap.CI == "failure") && (!seen || prev.SHA != snap.SHA || prev.CI != snap.CI) {
+		if failed == nil {
+			failed = []string{}
+		}
+		out = append(out, event(fmt.Sprintf("checks:%s:%s", snap.SHA, snap.CI), EventChecks,
+			map[string]any{"sha": snap.SHA, "conclusion": snap.CI, "failed_checks": failed}))
+	}
+
+	for _, r := range p.Reviews.Nodes {
+		// A pending review already has the id it keeps once submitted, and
+		// its author sees it (here, the account Minimill polls with). It
+		// mustn't move the mark, or submitting it would look old.
+		if r.State == "PENDING" {
+			continue
+		}
+		if r.DatabaseID <= snap.Review && seen {
+			continue
+		}
+		if r.DatabaseID > snap.Review {
+			snap.Review = r.DatabaseID
+		}
+		if !seen && !submittedAfter(r.SubmittedAt, since) {
+			continue
+		}
+		out = append(out, event(fmt.Sprintf("review:%d", r.DatabaseID), EventReview,
+			map[string]any{"state": strings.ToLower(r.State), "author": r.Author.login(), "pr_author": p.Author.login(), "body": r.Body, "review_url": r.URL}))
+	}
+
+	switch p.Mergeable {
+	case "MERGEABLE":
+		snap.Mergeable, snap.Conflict = "mergeable", ""
+	case "CONFLICTING":
+		snap.Mergeable = "conflicting"
+		snap.Conflict = p.HeadRefOid + ":" + p.BaseRefOid
+		if snap.Conflict != prev.Conflict {
+			out = append(out, event("conflict:"+snap.Conflict, EventConflicted,
+				map[string]any{"sha": p.HeadRefOid, "base_sha": p.BaseRefOid}))
+		}
+	}
+
+	if snap.State != prev.State || !seen {
+		switch snap.State {
+		case "merged":
+			out = append(out, event("merged", EventMerged, nil))
+		case "closed":
+			out = append(out, event("closed", EventClosed, nil))
+		}
+	}
+	return snap, out
+}
+
+// submittedAfter says a review's submittedAt is after since; false when
+// since is unknown or the time doesn't parse.
+func submittedAfter(at string, since time.Time) bool {
+	if since.IsZero() {
+		return false
+	}
+	t, err := time.Parse(time.RFC3339, at)
+	return err == nil && t.After(since)
+}
+
+// checksOf is how CI went on a PR's newest commit: success, failure,
+// pending or none, and the checks that failed.
+func checksOf(p pr) (string, []string) {
+	n := p.Commits.Nodes
+	if len(n) == 0 || n[0].Commit.Rollup == nil {
+		return "none", nil
+	}
+	r := n[0].Commit.Rollup
+	ci := "pending"
+	switch r.State {
+	case "SUCCESS":
+		ci = "success"
+	case "FAILURE", "ERROR":
+		ci = "failure"
+	}
+	var failed []string
+	for _, x := range r.Contexts.Nodes {
+		switch {
+		case x.Typename == "CheckRun" && isFailedConclusion(x.Conclusion):
+			failed = append(failed, x.Name)
+		case x.Typename == "StatusContext" && (x.State == "FAILURE" || x.State == "ERROR"):
+			failed = append(failed, x.Context)
+		}
+	}
+	return ci, failed
+}
+
+func isFailedConclusion(c string) bool {
+	switch c {
+	case "FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE":
+		return true
+	}
+	return false
+}
+
+// graphql runs a query of aliased repositories and returns each alias's
+// pull request, nil where GitHub found none.
+func (c *Connector) graphql(ctx context.Context, query string, vars map[string]any) (map[string]*pr, error) {
+	var res struct {
+		Data map[string]*struct {
+			PullRequest *pr `json:"pullRequest"`
+		} `json:"data"`
+		Errors []struct {
+			Type    string `json:"type"`
+			Message string `json:"message"`
+		} `json:"errors"`
+	}
+	if err := c.gqlClient().Do(ctx, http.MethodPost, "", map[string]any{"query": query, "variables": vars}, &res); err != nil {
+		return nil, err
+	}
+	for _, e := range res.Errors {
+		// A PR or repo that's gone is null in data; anything else fails
+		// the poll.
+		if e.Type != "NOT_FOUND" {
+			return nil, connectorsdk.Errorf(connectorsdk.ErrUnavailable, "github: %s", e.Message)
+		}
+	}
+	out := map[string]*pr{}
+	for alias, repo := range res.Data {
+		if repo != nil {
+			out[alias] = repo.PullRequest
+		}
+	}
+	return out, nil
+}
+
+// graphqlURL is the GraphQL endpoint for a REST API root: api.github.com's
+// /graphql, or a GitHub Enterprise Server's /api/graphql.
+func graphqlURL(api string) string {
+	api = strings.TrimRight(api, "/")
+	if root, ok := strings.CutSuffix(api, "/api/v3"); ok {
+		return root + "/api/graphql"
+	}
+	return api + "/graphql"
+}

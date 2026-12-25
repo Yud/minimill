@@ -1,0 +1,7 @@
+{
+  "type": "object",
+  "required": ["changed"],
+  "properties": {
+    "changed": { "type": "boolean", "description": "false when the ticket needed no change to this repo" }
+  }
+}

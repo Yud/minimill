@@ -1,0 +1,1 @@
+{ "type": "object", "required": ["changed"], "properties": { "changed": { "type": "boolean" } } }

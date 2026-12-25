@@ -1,0 +1,244 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Yud/minimill/schemas/workflow.json",
+  "title": "Minimill workflow (workflows/<name>/workflow.yaml)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "steps"],
+  "properties": {
+    "name": { "$ref": "#/$defs/name" },
+    "id": { "type": "string", "pattern": "^wf_[a-z0-9]{6,40}$", "description": "The workflow's identity, which renaming it doesn't change. Minimill sets it when it saves a workflow without one." },
+    "description": { "type": "string" },
+    "inputs": { "$ref": "#/$defs/inputs" },
+    "vars": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/id" }
+    },
+    "workspace": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source"],
+      "properties": {
+        "source": { "enum": ["new_branch", "work_item"] },
+        "base": { "type": "string", "description": "The branch the run starts from, as an expression such as \"{{ inputs.base or repo.base }}\". Without it, the repo's base." },
+        "branch": { "type": "string", "description": "The name of the branch a new_branch run creates, as an expression such as \"minimill/{{ steps.ticket.output.key }}\". Without it, or when it isn't a valid branch name, minimill/<run id>. A name already on the remote fails the run." }
+      }
+    },
+    "outcomes": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/id" },
+      "additionalProperties": { "enum": ["succeeded", "failed"] }
+    },
+    "output": { "type": "object" },
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/step" }
+    }
+  },
+  "$defs": {
+    "name": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+    "duration": { "type": "string", "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$" },
+    "long_duration": { "type": "string", "pattern": "^([0-9]+d)?([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))*$", "minLength": 2 },
+    "inputs": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/id" },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type"],
+        "properties": {
+          "type": { "enum": ["string", "number", "boolean", "enum", "object"] },
+          "required": { "type": "boolean" },
+          "description": { "type": "string" },
+          "values": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+          "default": {}
+        }
+      }
+    },
+    "with": { "type": "object", "propertyNames": { "$ref": "#/$defs/id" } },
+    "retry": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "attempts": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "backoff": { "$ref": "#/$defs/duration" },
+        "factor": { "type": "number", "minimum": 1 },
+        "max_backoff": { "$ref": "#/$defs/duration" },
+        "within": { "$ref": "#/$defs/duration" }
+      }
+    },
+    "ask_human": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["message"],
+      "properties": {
+        "message": { "type": "string", "minLength": 1 },
+        "show": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "choices": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              { "$ref": "#/$defs/id" },
+              {
+                "type": "object",
+                "minProperties": 1,
+                "maxProperties": 1,
+                "propertyNames": { "$ref": "#/$defs/id" },
+                "additionalProperties": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": { "end": { "$ref": "#/$defs/id" } }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "repeat": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["until", "max"],
+      "properties": {
+        "until": { "type": "string", "minLength": 1 },
+        "max": { "oneOf": [{ "type": "integer", "minimum": 1 }, { "type": "string", "minLength": 1 }] }
+      }
+    },
+    "route": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["on", "done_when"],
+      "properties": {
+        "on": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/route_case" } },
+        "done_when": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/id" } },
+        "timeout": { "$ref": "#/$defs/long_duration" }
+      }
+    },
+    "route_case": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["run"],
+      "oneOf": [{ "required": ["event"] }, { "required": ["every"] }],
+      "properties": {
+        "event": { "type": "string", "pattern": "^[a-z][a-z0-9_-]*\\.[a-z][a-z0-9_.]*$" },
+        "if": { "type": "string", "minLength": 1 },
+        "every": { "$ref": "#/$defs/long_duration" },
+        "run": { "$ref": "#/$defs/name" },
+        "with": { "$ref": "#/$defs/with" }
+      }
+    },
+    "kindFields": {
+      "agent": { "$ref": "#/$defs/name" },
+      "prompt": { "type": "string", "minLength": 1 },
+      "prompt_file": { "type": "string", "minLength": 1 },
+      "output_schema": { "type": "string", "minLength": 1 },
+      "permissions": { "type": "object" },
+      "tools": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "^[a-z][a-z0-9_-]*\\.[a-z][a-z0-9_.]*$" }, "description": "The only connector tools it gets, as <connector>.<read> or <interface>.<read>. Leave it out for all." },
+      "shell": { "type": "string", "minLength": 1 },
+      "env": {
+        "type": "object",
+        "propertyNames": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+        "additionalProperties": { "type": ["string", "number", "boolean"] }
+      },
+      "allow_failure": { "type": "boolean" },
+      "action": { "type": "string", "pattern": "^[a-z][a-z0-9_-]*\\.[a-z][a-z0-9_.]*$" },
+      "with": { "$ref": "#/$defs/with" },
+      "uses": { "$ref": "#/$defs/name" },
+      "repeat": { "$ref": "#/$defs/repeat" },
+      "ask_human": { "$ref": "#/$defs/ask_human" }
+    },
+    "step": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "name": { "type": "string" },
+        "agent": { "$ref": "#/$defs/kindFields/agent" },
+        "prompt": { "$ref": "#/$defs/kindFields/prompt" },
+        "prompt_file": { "$ref": "#/$defs/kindFields/prompt_file" },
+        "output_schema": { "$ref": "#/$defs/kindFields/output_schema" },
+        "permissions": { "$ref": "#/$defs/kindFields/permissions" },
+        "tools": { "$ref": "#/$defs/kindFields/tools" },
+        "shell": { "$ref": "#/$defs/kindFields/shell" },
+        "env": { "$ref": "#/$defs/kindFields/env" },
+        "allow_failure": { "$ref": "#/$defs/kindFields/allow_failure" },
+        "action": { "$ref": "#/$defs/kindFields/action" },
+        "with": { "$ref": "#/$defs/kindFields/with" },
+        "uses": { "$ref": "#/$defs/kindFields/uses" },
+        "repeat": { "$ref": "#/$defs/kindFields/repeat" },
+        "ask_human": { "$ref": "#/$defs/kindFields/ask_human" },
+        "branch": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/case" }
+        },
+        "route": { "$ref": "#/$defs/route" },
+        "step": { "$ref": "#/$defs/name" },
+        "end": { "$ref": "#/$defs/id" },
+        "retry": { "$ref": "#/$defs/retry" },
+        "timeout": { "$ref": "#/$defs/duration" },
+        "stall_timeout": { "$ref": "#/$defs/duration" },
+        "creates": { "$ref": "#/$defs/creates" },
+        "notify": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["title"],
+          "properties": {
+            "title": { "type": "string", "minLength": 1 },
+            "body": { "type": "string" },
+            "link": { "type": "string", "minLength": 1 }
+          }
+        }
+      }
+    },
+    "case": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": { "$ref": "#/$defs/id" },
+        "when": { "type": "string", "minLength": 1 },
+        "else": { "const": true },
+        "agent": { "$ref": "#/$defs/kindFields/agent" },
+        "prompt": { "$ref": "#/$defs/kindFields/prompt" },
+        "prompt_file": { "$ref": "#/$defs/kindFields/prompt_file" },
+        "output_schema": { "$ref": "#/$defs/kindFields/output_schema" },
+        "permissions": { "$ref": "#/$defs/kindFields/permissions" },
+        "tools": { "$ref": "#/$defs/kindFields/tools" },
+        "shell": { "$ref": "#/$defs/kindFields/shell" },
+        "env": { "$ref": "#/$defs/kindFields/env" },
+        "allow_failure": { "$ref": "#/$defs/kindFields/allow_failure" },
+        "action": { "$ref": "#/$defs/kindFields/action" },
+        "with": { "$ref": "#/$defs/kindFields/with" },
+        "uses": { "$ref": "#/$defs/kindFields/uses" },
+        "repeat": { "$ref": "#/$defs/kindFields/repeat" },
+        "ask_human": { "$ref": "#/$defs/kindFields/ask_human" },
+        "end": { "$ref": "#/$defs/id" },
+        "retry": { "$ref": "#/$defs/retry" },
+        "timeout": { "$ref": "#/$defs/duration" },
+        "stall_timeout": { "$ref": "#/$defs/duration" },
+        "creates": { "$ref": "#/$defs/creates" }
+      }
+    },
+    "creates": {
+      "oneOf": [
+        {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["title"],
+            "properties": {
+              "title": { "type": "string", "minLength": 1 },
+              "url": { "type": "string", "minLength": 1 },
+              "file": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
+        { "type": "string", "pattern": "^\\s*\\{\\{[\\s\\S]*\\}\\}\\s*$" }
+      ]
+    }
+  }
+}

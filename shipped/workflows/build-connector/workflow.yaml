@@ -1,0 +1,152 @@
+name: build-connector
+id: wf_lqlstpgmmpnlxpft
+description: Build a custom connector for this project from an API's schema or docs, test it with the conformance suite, and install it in your checkout once you approve.
+
+# "New connector" on the Connectors page starts it. The connector is written in the run's clone,
+# and copied to your checkout only after you approve it.
+inputs:
+  name: { type: string, required: true, description: "The connector's name: lowercase letters, digits and -, such as bitbucket" }
+  api: { type: string, required: true, description: "The API's schema or docs: a URL, or a file's path" }
+  interface: { type: enum, values: [none, tracker, code_host], default: none, description: "An interface for it to implement, so workflows such as ticket-to-pr work with it" }
+
+vars:
+  go_checks: 5
+  test_rounds: 3
+
+workspace: { source: new_branch }
+outcomes:
+  installed: succeeded
+  no_go: failed
+  gave_up: failed
+  rejected: failed
+
+steps:
+  - id: go
+    uses: check-go
+    repeat: { until: "output.found", max: "{{ vars.go_checks }}" }
+    with: { previous: "{{ repeat.previous }}" }
+
+  - id: go_result
+    branch:
+      - when: not steps.go.output.found
+        end: no_go
+
+  # The starting point `minimill connector new` makes, unless a retry
+  # already made it. The name is checked first, as `connector new` checks
+  # it, since it is used in paths and a retry skips `connector new`.
+  # A project may keep .minimill/ out of git. Then the run's commits, the
+  # approval's diff and the install step wouldn't see the connector, so
+  # in this run's clone only (it is never pushed, and only the connector's
+  # folder is installed) .gitignore stops ignoring .minimill/connectors/.
+  # Git can't re-include a file whose parent folder is ignored, hence the
+  # three lines.
+  - id: scaffold
+    shell: |
+      set -e
+      case "$NAME" in
+        ''|[!abcdefghijklmnopqrstuvwxyz]*|*[!abcdefghijklmnopqrstuvwxyz0123456789_-]*)
+          echo "bad connector name: $NAME" >&2; exit 1 ;;
+      esac
+      probe=".minimill/connectors/$NAME/main.go"
+      if git check-ignore -q --no-index "$probe"; then
+        [ ! -s .gitignore ] || [ -z "$(tail -c 1 .gitignore)" ] || echo >> .gitignore
+        printf '%s\n' '# Added by build-connector, in its own clone only.' '!/.minimill/' '/.minimill/*' '!/.minimill/connectors/' >> .gitignore
+        if git check-ignore -q --no-index "$probe"; then
+          echo "the connector's folder is still gitignored: $(git check-ignore -v --no-index "$probe")" >&2
+          exit 1
+        fi
+      fi
+      [ -d ".minimill/connectors/$NAME" ] || minimill connector new "$NAME"
+    env: { NAME: "{{ inputs.name }}" }
+
+  - id: build
+    agent: connector-builder
+    prompt_file: prompts/build.md
+
+  - id: tests
+    uses: connector-test-and-fix
+    repeat: { until: "output.passed", max: "{{ vars.test_rounds }}" }
+    with: { name: "{{ inputs.name }}", previous: "{{ repeat.previous }}" }
+
+  - id: tests_result
+    branch:
+      - when: not steps.tests.skipped and not steps.tests.output.passed
+        ask_human:
+          message: "The connector still fails the conformance suite after {{ steps.tests.rounds }} rounds."
+          show: ["```\n{{ data(steps.tests.output.log) }}\n```"]
+          choices:
+            - continue
+            - stop: { end: gave_up }
+
+  # The suite's output ends with what the manifest says the connector
+  # reaches: its hosts, credential, reads and actions.
+  - id: approve
+    ask_human:
+      message: "Install the connector {{ inputs.name }} into your checkout's .minimill/connectors/{{ inputs.name }}/, replacing any connector there with that name, and accept it?"
+      show: ["{{ steps.build.output.summary }}", "```\n{{ data(steps.tests.output.log) }}\n```", diff]
+      choices:
+        - install
+        - reject: { end: rejected }
+
+  # Copies the connector to your checkout and accepts it as it is, so it
+  # runs at once. Accepting an unchanged folder again isn't an error.
+  # It copies only what the approval's diff showed: the folder as git sees
+  # it, built in a throwaway index the way the diff is, so gitignored files
+  # are left out. It refuses what the diff can't show as code: symlinks,
+  # nested repos (shown as a commit id), binary files, and a .gitattributes
+  # in the folder (which can mark code as binary).
+  - id: install
+    shell: |
+      set -e
+      case "$NAME" in
+        ''|[!abcdefghijklmnopqrstuvwxyz]*|*[!abcdefghijklmnopqrstuvwxyz0123456789_-]*)
+          echo "bad connector name: $NAME" >&2; exit 1 ;;
+      esac
+      case "$CHECKOUT" in
+        /*) ;;
+        *) echo "your checkout isn't an absolute path: $CHECKOUT" >&2; exit 1 ;;
+      esac
+      if [ ! -e "$CHECKOUT/.git" ]; then
+        echo "your checkout isn't a git checkout: $CHECKOUT" >&2; exit 1
+      fi
+      src=".minimill/connectors/$NAME"
+      tmp=$(mktemp -d "${TMPDIR:-/tmp}/minimill.XXXXXX") # plain -d ignores TMPDIR on macOS
+      trap 'rm -rf "$tmp"' EXIT
+      GIT_INDEX_FILE="$tmp/index" git read-tree HEAD
+      GIT_INDEX_FILE="$tmp/index" git add --all
+      tree=$(GIT_INDEX_FILE="$tmp/index" git write-tree)
+      refuse() {
+        if [ -n "$2" ]; then
+          echo "the connector has $1, which the diff didn't show as code:" >&2
+          echo "$2" >&2
+          exit 1
+        fi
+      }
+      refuse "symlinks or nested repos" "$(git ls-tree -r "$tree" -- "$src" | grep -E '^(120000|160000) ' | cut -f2)"
+      refuse "a .gitattributes file" "$(git ls-tree -r --name-only "$tree" -- "$src" | grep -E '(^|/)[.]gitattributes$' || true)"
+      empty=$(git hash-object -t tree /dev/null)
+      refuse "binary files" "$(git diff --numstat --no-textconv "$empty" "$tree" -- "$src" | awk -F '\t' '$1 == "-" { print $3 }')"
+      if [ -z "$(git ls-tree -r --name-only "$tree" -- "$src")" ]; then
+        echo "the approval's diff didn't show the connector: git sees no files in $src" >&2
+        exit 1
+      fi
+      mkdir "$tmp/out"
+      git archive -o "$tmp/connector.tar" "$tree" -- "$src"
+      tar -x -C "$tmp/out" -f "$tmp/connector.tar"
+      dest="$CHECKOUT/.minimill/connectors/$NAME"
+      mkdir -p "$(dirname "$dest")"
+      rm -rf "$dest"
+      cp -R "$tmp/out/$src" "$dest"
+      if out=$(minimill connector accept "$PROJECT" "$NAME" 2>&1); then
+        echo "$out"
+      else
+        case "$out" in
+          *"accepted as it is"*) echo "$out" ;;
+          *) echo "$out" >&2; exit 1 ;;
+        esac
+      fi
+    env: { NAME: "{{ inputs.name }}", CHECKOUT: "{{ repo.checkout }}", PROJECT: "{{ repo.name }}" }
+    notify:
+      title: "The connector {{ inputs.name }} is installed"
+      body: "Set up its login on its page under Connectors, then press Test there."
+    end: installed

@@ -1,0 +1,69 @@
+name: resolve-conflicts
+id: wf_r3solvecnflcts23
+description: Merge a PR's base branch into the PR branch, fix the conflicts, and push the merge to the PR. Ends at once, with not_needed, when the PR is no longer open or no longer conflicted.
+
+# Run by ticket-to-pr's route step when its PR gets conflicts, or by a
+# trigger on code_host.pr.conflicted for a PR a person opened. The event
+# says what was true when it happened, so it checks the PR first.
+inputs:
+  pr: { type: string, required: true, description: "The PR's page" }
+  repo: { type: string, required: true, description: "The repo's path on its host, such as acme/billing" }
+  number: { type: number, required: true, description: "The PR's number" }
+
+vars:
+  test_rounds: 2
+
+# Continues the PR's branch.
+workspace: { source: work_item }
+outcomes:
+  resolved: succeeded
+  not_needed: succeeded
+  gave_up: failed
+  rejected: failed
+
+steps:
+  - id: now
+    action: code_host.pr.get
+    with: { repo: "{{ inputs.repo }}", number: "{{ inputs.number }}" }
+
+  - id: still_conflicted
+    branch:
+      - when: steps.now.output.state != 'open'
+        end: not_needed # merged or closed meanwhile
+      - when: steps.now.output.mergeable != 'conflicting'
+        end: not_needed # fixed meanwhile, or the host is still working it out
+
+  # A clean merge is committed by the step; conflicts stay in the files.
+  - id: merge
+    action: git.merge
+
+  # Skipped when the merge was clean.
+  - id: resolve
+    branch:
+      - when: not steps.merge.output.clean
+        agent: implementer
+        prompt_file: prompts/resolve.md
+        output_schema: schemas/resolve.json
+
+  - id: resolved
+    branch:
+      - when: "not steps.merge.output.clean and not steps.resolve.output.resolved"
+        end: gave_up
+
+  - id: tests
+    uses: test-and-fix
+    repeat: { until: "output.passed", max: "{{ vars.test_rounds }}" }
+    with: { previous: "{{ repeat.previous }}" }
+
+  - id: approve
+    ask_human:
+      message: "Push the merge of the base into {{ inputs.pr }}?"
+      show: [diff]
+      choices:
+        - push
+        - reject: { end: rejected }
+
+  - id: push
+    action: git.push
+    with: { message: "Merge the base into the branch of #{{ inputs.number }}" }
+    end: resolved

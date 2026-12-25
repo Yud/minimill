@@ -1,0 +1,120 @@
+name: ticket-to-pr
+id: wf_45xq3zggugwwibwo
+description: Implement a ticket in this repo, open a draft PR, and follow it until it's merged or closed, fixing CI and addressing reviews on the way.
+
+inputs:
+  ticket: { type: string, required: true, description: "The ticket: its URL, or its key in your tracker" }
+  base: { type: string, description: "The branch to start from and open the PR into. Empty for the branch the project's rule finds in the ticket, else the repo's base" }
+
+vars:
+  # The tracker comes from the project's connectors: the one whose link the
+  # ticket is, else interfaces.tracker in a folder config, else the only one.
+  test_rounds: 3
+  security_rounds: 2
+
+workspace:
+  source: new_branch
+  base: "{{ inputs.base or base_from_ticket(steps.ticket.output) or repo.base }}"
+  branch: "minimill/{{ steps.ticket.output.key }}"
+outcomes:
+  merged: succeeded
+  closed: failed
+  stopped_following: succeeded
+  nothing_to_do: succeeded
+  rejected: failed
+
+steps:
+  - id: ticket
+    action: tracker.ticket.get
+    with: { key: "{{ inputs.ticket }}" }
+
+  - id: implement
+    agent: implementer
+    prompt_file: prompts/implement.md
+    output_schema: schemas/implement.json
+
+  - id: changed
+    branch:
+      - when: not steps.implement.output.changed
+        end: nothing_to_do
+
+  - id: tests
+    uses: test-and-fix
+    repeat: { until: "output.passed", max: "{{ vars.test_rounds }}" }
+    with: { previous: "{{ repeat.previous }}" }
+
+  - id: tests_result
+    branch:
+      - when: not steps.tests.skipped and not steps.tests.output.passed
+        ask_human:
+          message: "Tests still fail after {{ steps.tests.rounds }} rounds."
+          show: [diff, "{{ data(steps.tests.output.log) }}"]
+          choices: [continue]
+
+  - id: security
+    uses: security-review-and-fix
+    repeat: { until: "output.approved", max: "{{ vars.security_rounds }}" }
+    with: { previous: "{{ repeat.previous }}" }
+
+  - id: security_result
+    branch:
+      - when: not steps.security.skipped and not steps.security.output.approved
+        ask_human:
+          message: "The security expert still has concerns after {{ steps.security.rounds }} rounds."
+          show: [diff, "{{ data(steps.security.output.findings) }}"]
+          choices: [continue]
+
+  - id: approve
+    step: ask-before-push
+    with: { summary: "{{ steps.implement.output.summary }}" }
+
+  - id: push
+    action: git.push
+    with: { message: "{{ steps.ticket.output.summary }}" }
+
+  - id: pr
+    action: code_host.pr.open
+    with:
+      repo: "{{ repo.slug }}"
+      head: "{{ steps.push.output.branch }}"
+      base: "{{ inputs.base or base_from_ticket(steps.ticket.output) or repo.base }}"
+      title: "{{ steps.ticket.output.summary }}"
+      body: "{{ steps.implement.output.summary }}{% if steps.tests.skipped %}\n\n**Tests weren't run** on this change.{% endif %}\n\nTicket: {{ steps.ticket.output.url }}"
+      draft: true
+
+  # Follow the PR: each event on it runs a child, one
+  # at a time; the children decide when it's done.
+  - id: follow
+    route:
+      on:
+        - event: code_host.checks.completed
+          if: "event.payload.conclusion == 'failure'"
+          run: fix-ci
+          with: { pr: "{{ event.payload.url }}", repo: "{{ event.payload.repo }}", number: "{{ event.payload.number }}", sha: "{{ event.payload.sha }}" }
+        - event: code_host.pr.conflicted
+          run: resolve-conflicts
+          with: { pr: "{{ event.payload.url }}", repo: "{{ event.payload.repo }}", number: "{{ event.payload.number }}" }
+        - event: code_host.review.submitted
+          # Hosts don't let you ask for changes on your own PR, so a comment
+          # review from the PR's author asks for them too.
+          if: "event.payload.state == 'changes_requested' or (event.payload.state == 'commented' and event.payload.author and event.payload.author == event.payload.pr_author)"
+          run: address-review
+          with: { pr: "{{ event.payload.url }}", repo: "{{ event.payload.repo }}", number: "{{ event.payload.number }}", reviewer: "{{ event.payload.author }}" }
+        - event: code_host.pr.merged
+          run: after-merge
+        - event: code_host.pr.closed
+          run: after-close
+        # In case an event was missed: reads the PR itself.
+        - every: 1h
+          run: check-pr
+          with: { repo: "{{ repo.slug }}", number: "{{ steps.pr.output.number }}" }
+      done_when: [merged, closed]
+
+  - id: wrap_up
+    branch:
+      - when: steps.follow.outcome == 'merged'
+        end: merged
+      - when: steps.follow.outcome == 'closed'
+        end: closed
+      - else: true
+        end: stopped_following # you marked it done, or it timed out

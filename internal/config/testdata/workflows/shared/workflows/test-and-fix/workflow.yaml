@@ -1,0 +1,17 @@
+name: test-and-fix
+inputs:
+  previous: { type: object, default: null }     # the previous round's output
+output:
+  passed: "{{ steps.test.output.exit_code == 0 }}"
+  log: "{{ steps.test.output.log }}"
+
+steps:
+  - id: fix
+    branch:
+      - when: inputs.previous and not inputs.previous.passed
+        agent: implementer                       # one step, in place; it can ask you (Docker down)
+        prompt_file: prompts/fix-tests.md        # sees inputs.previous.log, the failing output
+
+  - id: test
+    shell: "{{ repo.commands.test }}"
+    allow_failure: true

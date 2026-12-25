@@ -1,0 +1,682 @@
+/* The palette, light and dark (data-theme on <html>, set by index.html and
+   src/theme.ts), and the design tokens of the style guide, guides/gui.md.
+   Components use these, never raw sizes or colours. System fonts:
+   the GUI works offline. */
+:root {
+  color-scheme: light;
+  --bg: #f6f6f4;
+  --surface: #ffffff;
+  /* Nested panels, table headers, code blocks. */
+  --surface-2: #f3f3f0;
+  --sidebar: #fbfbfa;
+  --hover: #f0f0ec;
+  --selected: #e9e9e4;
+  --text: #1b1b1a;
+  --text-2: #3a3a37;
+  --muted: #5f5f5a;
+  --border: #e4e4e0;
+  --border-strong: #d6d6d1;
+  --link: #2457c5;
+  --link-hover: #1a3f8f;
+  /* Interactive: focus ring, selected tab. */
+  --accent: #2457c5;
+  --accent-ring: rgb(36 87 197 / 0.22);
+  --accent-bg: #eaf0fc;
+
+  --you: #7a3b00;
+  --you-strong: #a34f00;
+  --you-bg: #fcf1e4;
+  --you-bg-hover: #f7e2c8;
+  --you-border: #ebd5bc;
+  --on-you: #ffffff;
+  --ok: #2d7048;
+  --ok-bg: #e7f3eb;
+  --ok-border: #9cc5ac;
+  --bad: #9a1f14;
+  --bad-bg: #fdecea;
+  --bad-border: #e8b4ae;
+  --live: #0f7a6e;
+  --live-bg: #e3f3f0;
+  --project: #8a6500;
+  --info: #1d3f80;
+  --info-bg: #eef3fc;
+  --info-border: #c4d4f0;
+
+  /* Filled marks: the diagram's start, the stepper's current step. */
+  --strong: #1b1b1a;
+  --on-strong: #ffffff;
+  /* Primary (positive) buttons use the product accent, indigo, so a
+     primary button never looks like a green Succeeded badge. Buttons that do the thing (save, apply, yes) and that throw away or
+     stop (discard, delete, cancel run): the same everywhere. */
+  --positive: #4338ca;
+  --positive-hover: #3730a3;
+  --on-positive: #ffffff;
+  --negative: #9a1f14;
+  --negative-bg: #fdecea;
+  --negative-bg-hover: #f9dcd8;
+  --negative-border: #e8b4ae;
+  /* A button that can't be pressed now: neutral, whatever its role. */
+  --disabled-bg: #ecece8;
+  --disabled-border: #e0e0db;
+  --disabled-text: #8f8f89;
+  /* The diagram's step kinds. */
+  --kind-agent: #7c5cc4;
+  --kind-shell: #56697a;
+  --kind-action: #4f5bb8;
+  --kind-branch: #8a8a84;
+  --kind-uses: #9a4f86;
+  --kind-uses-border: #d9b7cf;
+  --group-bg: rgb(154 79 134 / 0.05);
+  --ask-bg: #fffcf7;
+  --overlay: rgb(27 27 26 / 0.35);
+  /* Command output: dark in both themes. */
+  --log-bg: #1f1f1d;
+  --log-text: #e9e9e4;
+
+  /* Elevation: menus and popovers, drawers, dialogs. */
+  --shadow-sm: 0 4px 14px rgb(27 27 26 / 0.12);
+  --shadow-md: 0 8px 24px rgb(27 27 26 / 0.16);
+  --shadow-lg: 0 12px 40px rgb(27 27 26 / 0.18);
+
+  --sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+
+  /* Type scale. */
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-base: 14px;
+  --text-md: 16px;
+  --text-lg: 20px;
+  --text-xl: 24px;
+  --leading-xs: 16px;
+  --leading-sm: 18px;
+  --leading-base: 20px;
+  --leading-md: 24px;
+  --leading-lg: 28px;
+  --leading-xl: 32px;
+
+  /* Spacing scale (4 px base). */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+
+  /* Radius: badges and chips, controls, cards and dialogs. Pills use 999px. */
+  --radius-sm: 4px;
+  --radius: 6px;
+  --radius-lg: 10px;
+
+  /* Control heights: a row's buttons, inputs and selects share one. */
+  --control-sm: 28px;
+  --control: 32px;
+  --control-lg: 40px;
+
+  /* Layout. */
+  --sidebar-w: 220px;
+  /* The top bar that holds the menu button on narrow windows. */
+  --mobile-bar-h: 0px;
+  --page-narrow: 720px;
+  --page: 1120px;
+
+  font-family: var(--sans);
+  font-size: var(--text-base);
+  line-height: var(--leading-base);
+  color: var(--text);
+  background: var(--bg);
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #161615;
+  --surface: #1f1f1d;
+  --surface-2: #262624;
+  --sidebar: #1a1a19;
+  --hover: #2a2a27;
+  --selected: #33332f;
+  --text: #ecece8;
+  --text-2: #d2d2cc;
+  --muted: #a8a8a1;
+  --border: #2e2e2b;
+  --border-strong: #3e3e3a;
+  --link: #7ea6f6;
+  --link-hover: #a9c3fa;
+  --accent: #7ea6f6;
+  --accent-ring: rgb(126 166 246 / 0.3);
+  --accent-bg: #1b2740;
+
+  --you: #f2b77c;
+  --you-strong: #c8741f;
+  --you-bg: #33261a;
+  --you-bg-hover: #493520;
+  --you-border: #5c4328;
+  --on-you: #ffffff;
+  --ok: #72c693;
+  --ok-bg: #18301f;
+  --ok-border: #2f5c3f;
+  --bad: #f2948b;
+  --bad-bg: #3a1e1b;
+  --bad-border: #6e3029;
+  --live: #5cc8b8;
+  --live-bg: #14302c;
+  --project: #f0cf65;
+  --info: #b9cdf5;
+  --info-bg: #19223a;
+  --info-border: #33466e;
+
+  --strong: #ecece8;
+  --on-strong: #161615;
+  --positive: #5550d8;
+  --positive-hover: #6763e3;
+  --on-positive: #ffffff;
+  --negative: #f2948b;
+  --negative-bg: #3a1e1b;
+  --negative-bg-hover: #4a2521;
+  --negative-border: #6e3029;
+  --disabled-bg: #262624;
+  --disabled-border: #33332f;
+  --disabled-text: #77776f;
+  --kind-agent: #a58cf0;
+  --kind-shell: #93a7b9;
+  --kind-action: #9ba3f2;
+  --kind-branch: #94948d;
+  --kind-uses: #d790c5;
+  --kind-uses-border: #5a3550;
+  --group-bg: rgb(215 144 197 / 0.06);
+  --ask-bg: #26211a;
+  --overlay: rgb(0 0 0 / 0.6);
+  --log-bg: #262624;
+  --log-text: #e9e9e4;
+
+  /* Dark: a lighter surface and a border carry elevation, not a heavy shadow. */
+  --shadow-sm: 0 4px 14px rgb(0 0 0 / 0.3);
+  --shadow-md: 0 8px 24px rgb(0 0 0 / 0.35);
+  --shadow-lg: 0 12px 40px rgb(0 0 0 / 0.4);
+}
+
+body {
+  margin: 0;
+}
+a {
+  color: var(--link);
+}
+a:hover {
+  color: var(--link-hover);
+}
+code,
+.mono {
+  font-family: var(--mono);
+  font-size: 0.92em;
+}
+h1 {
+  font-size: var(--text-lg);
+  line-height: var(--leading-lg);
+  font-weight: 600;
+  margin: 0;
+}
+/* The project a page is about, next to its title: chosen in the sidebar. */
+.project-tag {
+  margin-left: var(--space-2);
+  padding: 2px var(--space-2);
+  border-radius: 999px;
+  background: var(--selected);
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  vertical-align: 3px;
+}
+/* Section headings: small, sentence case. */
+h2 {
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-weight: 600;
+  margin: var(--space-8) 0 var(--space-2);
+  color: var(--text-2);
+}
+/* The heading of a long form's section, above its card. */
+.sec-head {
+  margin: var(--space-8) 0 var(--space-2);
+}
+.sec-head h2 {
+  margin: 0;
+  font-size: var(--text-md);
+  color: var(--text);
+}
+.sec-head p {
+  margin: var(--space-1) 0 0;
+  color: var(--muted);
+}
+h2 .count {
+  margin-left: var(--space-1);
+}
+.tnum,
+time,
+td.num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* One focus ring, everywhere. Inputs get a border and a soft ring instead. */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+button,
+.button {
+  font: inherit;
+  font-size: var(--text-base);
+  font-weight: 500;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  border-radius: var(--radius);
+  min-height: var(--control);
+  padding: 0 var(--space-3);
+  box-sizing: border-box;
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  white-space: nowrap;
+  vertical-align: middle;
+}
+button:hover:not(:disabled),
+.button:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+button.small,
+.button.small {
+  min-height: var(--control-sm);
+  padding: 0 var(--space-2);
+  font-size: var(--text-sm);
+}
+/* Disabled: keeps its shape, drops to neutral grey, whatever its role. */
+button:disabled,
+button.positive:disabled,
+button.negative:disabled,
+button.you:disabled {
+  background: var(--disabled-bg);
+  border-color: var(--disabled-border);
+  color: var(--disabled-text);
+  cursor: not-allowed;
+}
+/* Positive: does the thing (save, apply, create, start, send, yes). */
+button.positive,
+.button.positive {
+  background: var(--positive);
+  border-color: var(--positive);
+  color: var(--on-positive);
+}
+button.positive:hover:not(:disabled),
+.button.positive:hover {
+  background: var(--positive-hover);
+  border-color: var(--positive-hover);
+  color: var(--on-positive);
+}
+/* Negative: throws away or stops (discard, delete, cancel run, abort).
+   Closing a dialog without doing anything is neutral. */
+button.negative,
+.button.negative {
+  background: var(--negative-bg);
+  border-color: var(--negative-border);
+  color: var(--negative);
+}
+button.negative:hover:not(:disabled),
+.button.negative:hover {
+  background: var(--negative-bg-hover);
+  color: var(--negative);
+}
+/* Needs you: goes to what waits for you. */
+button.you,
+.button.you {
+  background: var(--you-bg);
+  border-color: var(--you-border);
+  color: var(--you);
+}
+button.you:hover:not(:disabled),
+.button.you:hover {
+  background: var(--you-bg-hover);
+  color: var(--you);
+}
+/* Quiet: text only, a background on hover (toolbars, row actions). */
+button.quiet,
+.button.quiet {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-2);
+}
+button.quiet:hover:not(:disabled),
+.button.quiet:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+/* Icon only: square, quiet, with a tooltip and an aria-label. */
+button.icon,
+.button.icon {
+  justify-content: center;
+  width: var(--control);
+  padding: 0;
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+}
+button.icon.small,
+.button.icon.small {
+  width: var(--control-sm);
+}
+button.icon:hover:not(:disabled),
+.button.icon:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+input,
+textarea,
+select {
+  font: inherit;
+  font-size: var(--text-base);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  padding: var(--space-1) var(--space-2);
+  background: var(--surface);
+  color: var(--text);
+  box-sizing: border-box;
+}
+input:not([type='checkbox']):not([type='radio']),
+select {
+  min-height: var(--control);
+}
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-ring);
+}
+textarea {
+  width: 100%;
+  resize: vertical;
+}
+/* Placeholders are prompts, not values: italic, in the UI font even in
+   .mono fields, and muted, so an empty field never looks filled in. */
+input::placeholder,
+textarea::placeholder {
+  font-style: italic;
+  font-family: var(--sans);
+  color: var(--muted);
+  opacity: 1;
+}
+
+/* Page widths: forms, lists, and full (run view, workflow editor). */
+.page {
+  max-width: var(--page);
+  padding: var(--space-6) var(--space-8) var(--space-10);
+}
+.page.narrow {
+  max-width: var(--page-narrow);
+}
+.page.full {
+  max-width: none;
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+.card.you {
+  border-color: var(--you-border);
+}
+.card.dashed {
+  border-style: dashed;
+}
+.row + .row {
+  border-top: 1px solid var(--border);
+}
+.muted {
+  color: var(--muted);
+}
+.faint {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.error {
+  color: var(--bad);
+}
+.banner {
+  border-radius: var(--radius);
+  padding: var(--space-3) var(--space-4);
+  margin: var(--space-3) 0;
+}
+.banner.bad {
+  background: var(--bad-bg);
+  border: 1px solid var(--bad-border);
+  color: var(--bad);
+}
+.banner.you {
+  background: var(--you-bg);
+  border: 1px solid var(--you-border);
+  color: var(--you);
+}
+/* Instructions to follow, like making a token: informs, asks nothing. */
+.banner.info {
+  background: var(--info-bg);
+  border: 1px solid var(--info-border);
+  color: var(--info);
+}
+.banner.info a {
+  color: inherit;
+  text-decoration: underline;
+}
+.empty {
+  padding: var(--space-5);
+  color: var(--muted);
+}
+
+/* Tabs, one style: underlined, for a page's sections (Reka UI TabsList and
+   TabsTrigger). A segmented control (Reka ToggleGroup) switches a view of
+   the same thing, like Write / Preview. */
+.tabs {
+  display: flex;
+  gap: var(--space-1);
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+}
+.tab {
+  all: unset;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  margin-bottom: -1px;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.tab:hover {
+  color: var(--text);
+}
+.tab[data-state='active'],
+.tab[aria-current='page'] {
+  color: var(--text);
+  border-bottom-color: var(--accent);
+}
+.tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.segmented {
+  display: inline-flex;
+  padding: 2px;
+  gap: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+.segmented > button {
+  min-height: calc(var(--control-sm) - 4px);
+  padding: 0 var(--space-3);
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.segmented > button[data-state='on'] {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 0 0 1px var(--border-strong);
+}
+
+/* A count next to a heading or tab: a small grey pill. */
+.count-chip,
+h2 .count,
+.tab .count {
+  display: inline-block;
+  min-width: 18px;
+  padding: 0 var(--space-1);
+  border-radius: 999px;
+  background: var(--hover);
+  color: var(--muted);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+  font-weight: 500;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A list row that opens its item's page: hover background and a pointer. */
+.row-link {
+  cursor: pointer;
+  color: inherit;
+  text-decoration: none;
+}
+.row-link:hover {
+  background: var(--hover);
+}
+
+/* The running pulse, still for those who ask for less motion. */
+.live-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--live);
+  animation: live-pulse 1.6s ease-in-out infinite;
+}
+@keyframes live-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 var(--live-bg);
+    opacity: 1;
+  }
+  50% {
+    box-shadow: 0 0 0 4px var(--live-bg);
+    opacity: 0.7;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .live-dot {
+    animation: none;
+  }
+}
+
+/* Carries a tooltip for a disabled button, which gets no hover. */
+.tip-wrap {
+  display: inline-flex;
+}
+
+/* A button that reads as a link, in running text or a toolbar. */
+button.link {
+  display: inline;
+  min-height: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--link);
+  font-weight: 400;
+}
+button.link:hover:not(:disabled) {
+  background: none;
+  color: var(--link-hover);
+  text-decoration: underline;
+}
+
+/* Menus (Reka DropdownMenu): row actions, the theme menu. */
+.menu {
+  z-index: 50;
+  min-width: 180px;
+  padding: var(--space-1);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+}
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-sm);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-base);
+  color: var(--text);
+  cursor: pointer;
+  outline: none;
+  user-select: none;
+}
+.menu-item[data-highlighted] {
+  background: var(--hover);
+}
+.menu-item[data-disabled] {
+  color: var(--disabled-text);
+  cursor: not-allowed;
+}
+.menu-item.danger:not([data-disabled]) {
+  color: var(--negative);
+}
+.menu-item.danger[data-highlighted] {
+  background: var(--negative-bg);
+}
+.menu-reason {
+  margin-left: auto;
+  padding-left: var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+.menu-check {
+  margin-left: auto;
+  display: inline-flex;
+  color: var(--accent);
+}
+.menu-sep {
+  height: 1px;
+  margin: var(--space-1) 0;
+  background: var(--border);
+}
+
+/* A table wider than its card scrolls inside it. */
+.table-scroll {
+  overflow-x: auto;
+}
+.table-scroll > table {
+  min-width: 640px;
+}
+
+/* Narrow windows: smaller page gutters. */
+@media (max-width: 767px) {
+  .page {
+    padding: var(--space-4) var(--space-4) var(--space-8);
+  }
+}
+@media (max-width: 1023px) {
+  :root {
+    --mobile-bar-h: 49px;
+  }
+}

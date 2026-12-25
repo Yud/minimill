@@ -1,0 +1,60 @@
+<script setup lang="ts">
+// A list row's actions (guides/gui.md): at most one visible
+// secondary button (the default slot), the rest in a "More" menu on Reka
+// UI's DropdownMenu. Destructive actions live in the menu.
+import { MoreHorizontal } from 'lucide-vue-next'
+import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuSeparator, DropdownMenuTrigger } from 'reka-ui'
+import type { Component } from 'vue'
+import Tip from './Tip.vue'
+
+export interface RowAction {
+  label: string
+  icon?: Component
+  danger?: boolean
+  disabled?: boolean
+  /** Why it's disabled, shown after the label. */
+  reason?: string
+  onSelect: () => void
+}
+
+const props = defineProps<{ items: RowAction[]; label: string }>()
+const safe = () => props.items.filter((a) => !a.danger)
+const risky = () => props.items.filter((a) => a.danger)
+</script>
+
+<template>
+  <div class="row-actions" @click.stop>
+    <slot />
+    <DropdownMenuRoot v-if="items.length">
+      <Tip text="More actions">
+        <DropdownMenuTrigger class="icon" :aria-label="`More actions for ${label}`">
+          <MoreHorizontal :size="16" aria-hidden="true" />
+        </DropdownMenuTrigger>
+      </Tip>
+      <DropdownMenuPortal>
+        <DropdownMenuContent class="menu" align="end" :side-offset="4">
+          <DropdownMenuItem v-for="a in safe()" :key="a.label" class="menu-item" :disabled="a.disabled" @select="a.onSelect">
+            <component :is="a.icon" v-if="a.icon" :size="14" aria-hidden="true" />
+            <span>{{ a.label }}</span>
+            <span v-if="a.disabled && a.reason" class="menu-reason">{{ a.reason }}</span>
+          </DropdownMenuItem>
+          <DropdownMenuSeparator v-if="safe().length && risky().length" class="menu-sep" />
+          <DropdownMenuItem v-for="a in risky()" :key="a.label" class="menu-item danger" :disabled="a.disabled" @select="a.onSelect">
+            <component :is="a.icon" v-if="a.icon" :size="14" aria-hidden="true" />
+            <span>{{ a.label }}</span>
+            <span v-if="a.disabled && a.reason" class="menu-reason">{{ a.reason }}</span>
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenuPortal>
+    </DropdownMenuRoot>
+  </div>
+</template>
+
+<style>
+.row-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: none;
+}
+</style>

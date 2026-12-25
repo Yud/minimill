@@ -1,0 +1,165 @@
+{
+  "openrpc": "1.3.2",
+  "info": {
+    "title": "Minimill connector protocol",
+    "version": "1",
+    "description": "How Minimill talks to a connector: JSON-RPC 2.0 over the connector's stdin and stdout, one message per line. Minimill starts the process, calls describe, then initialize, then any number of check, read, act and poll calls. On a 401 the connector returns an unauthorized error, and Minimill may send auth.update with a new credential. Minimill calls shutdown, or closes stdin, to stop it. The connector writes nothing else to stdout; logs go to stderr. Every method takes its params by name, as one object."
+  },
+  "methods": [
+    {
+      "name": "describe",
+      "summary": "Return the connector's manifest. It may be called before initialize.",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {"name": "manifest", "schema": {"$ref": "manifest.schema.json"}}
+    },
+    {
+      "name": "initialize",
+      "summary": "Start the connector with its settings and credential. Called once, before any method but describe. A protocol it doesn't speak is an unsupported error.",
+      "paramStructure": "by-name",
+      "params": [
+        {"name": "protocol", "required": true, "description": "The protocol version Minimill speaks.", "schema": {"type": "integer"}},
+        {"name": "config", "description": "The connector's settings from the folder config, such as {\"base_url\": \"https://example.atlassian.net\"}."},
+        {"name": "credential", "description": "The credential, if the connector declares one. In proxy mode its token is a placeholder the proxy swaps for the real one.", "schema": {"$ref": "#/components/schemas/credential"}},
+        {"name": "proxy_base_url", "description": "Set in proxy mode: send every API call to this URL followed by the upstream host and path, such as http://127.0.0.1:5000/api.github.com/graphql for https://api.github.com/graphql.", "schema": {"type": "string"}}
+      ],
+      "result": {"name": "ok", "schema": {"$ref": "#/components/schemas/empty"}},
+      "errors": [{"$ref": "#/components/errors/unauthorized"}, {"$ref": "#/components/errors/invalid_input"}, {"$ref": "#/components/errors/unsupported"}]
+    },
+    {
+      "name": "check",
+      "summary": "Report whether the credential works and the service is reachable, and the account it logs in as.",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {"name": "check", "schema": {"$ref": "#/components/schemas/check_result"}},
+      "errors": [{"$ref": "#/components/errors/unauthorized"}, {"$ref": "#/components/errors/rate_limited"}, {"$ref": "#/components/errors/unavailable"}]
+    },
+    {
+      "name": "read",
+      "summary": "Fetch data, with no side effects. The input fits the read's input_schema in the manifest; the result fits its output_schema.",
+      "paramStructure": "by-name",
+      "params": [
+        {"name": "name", "required": true, "description": "The read's name in the manifest.", "schema": {"type": "string"}},
+        {"name": "input", "required": true, "description": "The read's input."}
+      ],
+      "result": {"name": "output", "description": "The read's output.", "schema": {}},
+      "errors": [{"$ref": "#/components/errors/unauthorized"}, {"$ref": "#/components/errors/not_found"}, {"$ref": "#/components/errors/rate_limited"}, {"$ref": "#/components/errors/invalid_input"}, {"$ref": "#/components/errors/unavailable"}, {"$ref": "#/components/errors/unsupported"}]
+    },
+    {
+      "name": "act",
+      "summary": "Perform an action. Acting twice with the same idempotency key has the effect of acting once: check before you act.",
+      "paramStructure": "by-name",
+      "params": [
+        {"name": "name", "required": true, "description": "The action's name in the manifest.", "schema": {"type": "string"}},
+        {"name": "input", "required": true, "description": "The action's input."},
+        {"name": "idempotency_key", "required": true, "schema": {"type": "string"}}
+      ],
+      "result": {"name": "output", "description": "The action's output.", "schema": {}},
+      "errors": [{"$ref": "#/components/errors/unauthorized"}, {"$ref": "#/components/errors/not_found"}, {"$ref": "#/components/errors/rate_limited"}, {"$ref": "#/components/errors/invalid_input"}, {"$ref": "#/components/errors/unavailable"}, {"$ref": "#/components/errors/unsupported"}]
+    },
+    {
+      "name": "poll",
+      "summary": "Report what happened on the watches since the cursor. Only for connectors with the poll capability. Minimill stores the cursor and passes it back, so the connector keeps no state.",
+      "paramStructure": "by-name",
+      "params": [
+        {"name": "watches", "required": true, "schema": {"type": "array", "items": {"$ref": "#/components/schemas/watch"}}},
+        {"name": "cursor", "description": "The cursor the last poll returned; absent on the first."}
+      ],
+      "result": {"name": "poll", "schema": {"$ref": "#/components/schemas/poll_result"}},
+      "errors": [{"$ref": "#/components/errors/unauthorized"}, {"$ref": "#/components/errors/rate_limited"}, {"$ref": "#/components/errors/unavailable"}, {"$ref": "#/components/errors/unsupported"}]
+    },
+    {
+      "name": "auth.update",
+      "summary": "Replace the credential after the old one was rejected.",
+      "paramStructure": "by-name",
+      "params": [
+        {"name": "credential", "required": true, "schema": {"$ref": "#/components/schemas/credential"}}
+      ],
+      "result": {"name": "ok", "schema": {"$ref": "#/components/schemas/empty"}}
+    },
+    {
+      "name": "shutdown",
+      "summary": "Stop. The connector answers, then exits.",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {"name": "ok", "schema": {"$ref": "#/components/schemas/empty"}}
+    }
+  ],
+  "components": {
+    "schemas": {
+      "empty": {"type": "object", "properties": {}},
+      "credential": {
+        "type": "object",
+        "description": "A resolved credential. It is sent only over stdin, never in an environment variable, argument or file.",
+        "required": ["kind", "token"],
+        "properties": {
+          "kind": {"$ref": "manifest.schema.json#/$defs/credential_kind"},
+          "username": {"type": "string", "description": "For basic auth."},
+          "token": {"type": "string"}
+        }
+      },
+      "check_result": {
+        "type": "object",
+        "properties": {
+          "account": {"type": "string", "description": "Who the credential logs in as, in words, such as a login or a name and email."}
+        }
+      },
+      "watch": {
+        "type": "object",
+        "description": "Something to watch: a resource (resource is set) or a query (query and input are set).",
+        "required": ["id", "events"],
+        "properties": {
+          "id": {"type": "string"},
+          "resource": {"type": "string", "description": "A resource watch's resource, such as github:acme/billing#481."},
+          "since": {"type": "string", "format": "date-time", "description": "On a resource watch, when the resource became of interest. The first poll reports what happened after it and only records what came before. Absent means unknown: the first poll only records."},
+          "query": {"type": "string", "description": "A query watch's query, by name in the manifest."},
+          "input": {"description": "A query watch's input."},
+          "events": {"type": "array", "description": "The event types to report.", "items": {"type": "string"}},
+          "current": {"type": "boolean", "description": "Ask a query watch for what matches now, not what changed: report every item it lists, with ids of their own, and pass the cursor back as it was."}
+        }
+      },
+      "event": {
+        "type": "object",
+        "description": "A normalized fact from a service. Its payload is untrusted data.",
+        "required": ["id", "type", "resource", "occurred_at"],
+        "properties": {
+          "id": {"type": "string", "description": "Stable: the same fact always has the same id, so Minimill drops repeats."},
+          "type": {"type": "string", "description": "One of the manifest's event types."},
+          "resource": {"type": "string"},
+          "occurred_at": {"type": "string", "format": "date-time"},
+          "links": {"type": "array", "description": "Other resources it refers to, such as a ticket key found in a PR.", "items": {"type": "string"}},
+          "payload": {"description": "Fits the event type's payload_schema."},
+          "watches": {"type": "array", "description": "The ids of the watches that reported it.", "items": {"type": "string"}}
+        }
+      },
+      "poll_result": {
+        "type": "object",
+        "required": ["events", "cursor"],
+        "properties": {
+          "events": {"type": ["array", "null"], "items": {"$ref": "#/components/schemas/event"}},
+          "cursor": {"description": "Opaque to Minimill: it stores it and passes it to the next poll."},
+          "retry_after_seconds": {"type": "number", "description": "Poll again no sooner than this."}
+        }
+      },
+      "error_data": {
+        "type": "object",
+        "properties": {
+          "retry_after_seconds": {"type": "number", "description": "On rate_limited: retry no sooner than this."}
+        }
+      }
+    },
+    "errors": {
+      "unauthorized": {"code": -32001, "message": "unauthorized", "data": "The credential is missing, expired or revoked."},
+      "not_found": {"code": -32002, "message": "not_found", "data": "The resource doesn't exist or isn't visible."},
+      "rate_limited": {"code": -32003, "message": "rate_limited", "data": "Retry later. The error's data may hold retry_after_seconds (components.schemas.error_data)."},
+      "invalid_input": {"code": -32004, "message": "invalid_input", "data": "The input is wrong."},
+      "unavailable": {"code": -32005, "message": "unavailable", "data": "Transient: the service is down."},
+      "unsupported": {"code": -32006, "message": "unsupported", "data": "The connector doesn't have this capability or operation, or doesn't speak the protocol version."},
+      "parse_error": {"code": -32700, "message": "parse_error", "data": "JSON-RPC: the message isn't JSON."},
+      "invalid_request": {"code": -32600, "message": "invalid_request", "data": "JSON-RPC: not a valid request, or a method called before initialize."},
+      "method_not_found": {"code": -32601, "message": "method_not_found", "data": "JSON-RPC: no such method."},
+      "invalid_params": {"code": -32602, "message": "invalid_params", "data": "JSON-RPC: the params don't decode."},
+      "internal_error": {"code": -32603, "message": "internal_error", "data": "Any other error."}
+    }
+  }
+}

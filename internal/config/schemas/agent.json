@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Yud/minimill/schemas/agent.json",
+  "title": "Minimill agent definition (front matter of agents/<name>.md)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name"],
+  "properties": {
+    "name": { "type": "string", "pattern": "^[a-z][a-z0-9_-]*$" },
+    "description": { "type": "string" },
+    "runtime": { "type": "string", "pattern": "^[a-z][a-z0-9_-]*$", "description": "Leave it out to use the project's default runtime." },
+    "model": { "type": "string", "minLength": 1 },
+    "max_running": { "type": "integer", "minimum": 1, "description": "How many of this agent may run at once." },
+    "disable_tools": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_]*)?$" }, "description": "The tools it doesn't get: a connector (linear), a connector's reads or writes (notion.read, notion.write), all of Minimill's optional tools (minimill) or one of them (minimill.ask_human, minimill.pause, minimill.report_progress). Everything else is on, including tools added later. A workflow step's own tools list can only narrow what's left." },
+    "disable_external_mcps": { "type": "boolean", "description": "Stops the agent from using the MCP servers set up in its runtime. Minimill's own tools are always available. Leave it out for false." },
+    "permissions": { "type": "object" }
+  }
+}

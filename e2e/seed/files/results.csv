@@ -1,0 +1,5 @@
+case,expected,actual,passed
+button is green,green,green,true
+button has focus ring,yes,yes,true
+contrast ratio,4.5,5.1,true
+label fits on mobile,yes,no,false

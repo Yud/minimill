@@ -1,0 +1,10 @@
+description: Ask for approval before pushing and opening a PR.
+inputs:
+  summary: { type: string, required: true }
+step:
+  ask_human:
+    message: "Ready to push and open a PR."
+    show: [diff, "{{ inputs.summary }}"]
+    choices:
+      - approve
+      - reject: { end: rejected }

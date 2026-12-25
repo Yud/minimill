@@ -1,0 +1,25 @@
+name: connector-test-and-fix
+id: wf_ds6kwyjbyzrqtsmt
+description: One round of building a connector and running the conformance suite on it; from the second round, connector-builder fixes the last failures first.
+
+inputs:
+  name: { type: string, required: true, description: "The connector's name" }
+  previous: { type: object, default: null }
+
+output:
+  passed: "{{ steps.test.output.exit_code == 0 }}"
+  log: "{{ steps.test.output.log }}"
+
+steps:
+  - id: fix
+    branch:
+      - when: inputs.previous and not inputs.previous.passed
+        agent: connector-builder
+        prompt_file: prompts/fix.md
+
+  # go build first, for the compiler's own errors; then the conformance
+  # suite, which builds it again and runs it in the sandbox.
+  - id: test
+    shell: '(cd ".minimill/connectors/$NAME" && go build -o /dev/null .) && minimill connector test "$NAME"'
+    env: { NAME: "{{ inputs.name }}", GOWORK: "off", CGO_ENABLED: "0" }
+    allow_failure: true

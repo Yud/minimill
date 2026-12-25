@@ -1,0 +1,7 @@
+.git
+bin
+**/node_modules
+web/dist
+e2e/out
+e2e/.env
+**/.env

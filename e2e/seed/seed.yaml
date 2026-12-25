@@ -1,0 +1,138 @@
+# What `make preview` loads into a fresh Minimill, so every screen has
+# data. e2e/lib/seed.ts applies it through the API, in this order:
+# projects, settings, workflows, runs. Extend it when a changed screen
+# needs more data.
+#
+# Nothing here reaches a real service. Tokens are fake env:// values,
+# links point at example.com, and the workflows end before any push.
+
+# Variables the preview's daemon gets, for the env:// references below.
+# Connector tests say "Can't log in" with them; that's expected.
+env:
+  SEED_GITHUB_TOKEN: fake-github-token
+  SEED_ASANA_TOKEN: fake-asana-token
+
+# Each project is a git copy of an app in e2e/apps, at ~/work/<name> in the
+# preview's home, with a local bare repo as its origin. `files` copies a
+# folder of e2e/seed into the checkout's seed/ folder before the first
+# commit, so runs can hand those files over as files created.
+projects:
+  - name: sandbox-1
+    app: sandbox-1
+    files: files
+  - name: sandbox-2
+    app: sandbox-2
+
+# Every project's settings file, imported as written.
+settings: |
+  runtime: claude-code
+  git:
+    user_name: Preview
+    user_email: preview@example.com
+  commands:
+    test: npm test
+  connectors:
+    github:
+      credential: { kind: token, ref: "env://SEED_GITHUB_TOKEN" }
+    asana:
+      credential: { kind: token, ref: "env://SEED_ASANA_TOKEN" }
+    # No connector named bucket exists in the preview, so its page shows Not found.
+    bucket:
+      credential: { kind: token, ref: "env://SEED_BUCKET_TOKEN" }
+
+# Workflows saved in every project's folder: each is its folder's files.
+workflows:
+  - name: seed-task
+    files:
+      workflow.yaml: |
+        name: seed-task
+        description: "Preview seed: the fake agent runs the script, then a shell command checks the work. Nothing is pushed."
+        inputs:
+          script: { type: string, required: true, description: "Commands for the fake agent, one per line" }
+          check: { type: string, default: "true", description: "A shell command run after the agent; failing fails the run" }
+        workspace: { source: new_branch }
+        steps:
+          - id: work
+            agent: implementer
+            prompt: "{{ data(inputs.script) }}"
+            output_schema: schemas/work.json
+            creates: "{{ steps.work.output.created }}"
+          - id: check
+            shell: sh -c "$CHECK"
+            env: { CHECK: "{{ inputs.check }}" }
+      schemas/work.json: |
+        {
+          "type": "object",
+          "required": ["created"],
+          "properties": {
+            "created": {
+              "type": "array",
+              "description": "Resources ({title, url}) and files ({title, file}) the step created",
+              "items": {
+                "type": "object",
+                "required": ["title"],
+                "properties": { "title": { "type": "string" }, "url": { "type": "string" }, "file": { "type": "string" } }
+              }
+            }
+          }
+        }
+
+# Runs, started one at a time through the API. `script` is the fake agent's
+# prompt: each line is a command. The loader waits for `expect`; with `answer`, it first answers the
+# run's question in the inbox. Keep the run that's left waiting last: its
+# agent holds a slot while it waits.
+runs:
+  - name: succeeded, after a question
+    project: sandbox-1
+    workflow: seed-task
+    answer: The brand green, please.
+    expect: succeeded
+    inputs:
+      script: |
+        say Making the main button green.
+        call ask_human {"question": "Which green should the button be?", "choices": ["Brand green", "Lime"], "handoff": {"goal": "Make the main button green"}}
+        write style.css .main-button { background: #2e7d32; color: white; }
+        call set_output {"summary": "Made the main button the brand green.", "created": []}
+
+  - name: failed
+    project: sandbox-2
+    workflow: seed-task
+    expect: failed
+    inputs:
+      script: |
+        say Starting the counter at one.
+        write counter.js export const start = 1
+        call set_output {"summary": "Started the counter at one.", "created": []}
+      check: 'echo "1 of 3 tests failed: the counter should start at 0" >&2; exit 1'
+
+  - name: resources created
+    project: sandbox-1
+    workflow: seed-task
+    expect: succeeded
+    inputs:
+      script: |
+        say Writing up the design and publishing a preview.
+        call set_output {"summary": "Published the design note and a preview.", "created": [{"title": "Design note", "url": "https://example.com/notes/main-button"}, {"title": "Preview #42", "url": "https://example.com/previews/42"}]}
+
+  - name: files created
+    project: sandbox-1
+    workflow: seed-task
+    expect: succeeded
+    inputs:
+      script: |
+        say Checking the button and keeping a screenshot and the results.
+        call set_output {"summary": "Checked the button: 3 of 4 checks pass.", "created": [{"title": "Screenshot", "file": "seed/screen.png"}, {"title": "Check results", "file": "seed/results.csv"}, {"title": "Report", "file": "seed/report.md"}]}
+
+  - name: waiting on a question
+    project: sandbox-2
+    workflow: seed-task
+    expect: waiting
+    # The agent's session waits for the answer for 5 minutes, then ends.
+    # Answered in time, the turn goes on and `remind:` hands over the
+    # output; answered later, a fresh session gets it and runs `then:`.
+    inputs:
+      script: |
+        say Looking at how the counter resets.
+        first: call ask_human {"question": "Should the counter reset when the page reloads?", "choices": ["Reset", "Keep the count"], "handoff": {"goal": "Decide how the counter resets", "done": "Read counter.js", "plans": "Reset: nothing to change. Keep: store the count in localStorage."}}
+        then: call set_output {"summary": "Followed the answer.", "created": []}
+        remind: call set_output {"summary": "Followed the answer.", "created": []}

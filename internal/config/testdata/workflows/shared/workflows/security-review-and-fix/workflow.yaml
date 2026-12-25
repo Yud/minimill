@@ -1,0 +1,18 @@
+name: security-review-and-fix
+inputs:
+  previous: { type: object, default: null }
+output:
+  approved: "{{ steps.review.output.approved }}"
+  findings: "{{ steps.review.output.findings }}"
+
+steps:
+  - id: fix
+    branch:
+      - when: inputs.previous and not inputs.previous.approved
+        agent: implementer
+        prompt_file: shared/fix-findings.md
+
+  - id: review
+    agent: security-expert
+    prompt: "Review the diff for security problems."
+    output_schema: schemas/review.json
