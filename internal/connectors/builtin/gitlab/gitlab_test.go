@@ -131,6 +131,16 @@ func (f *fakeGitLab) handler(t *testing.T) http.Handler {
 		reply(w, map[string]any{"approved_by": by})
 	})
 	handle("GET "+p+"/merge_requests/{iid}/notes", func(w http.ResponseWriter, r *http.Request) { reply(w, f.notes[iid(r)]) })
+	// dana and ada are developers; lee is a guest.
+	handle("GET "+p+"/members/all", func(w http.ResponseWriter, r *http.Request) {
+		levels := map[string]int{"dana": 30, "ada": 40, "lee": 10}
+		q := r.URL.Query().Get("query")
+		if lvl, ok := levels[q]; ok {
+			reply(w, []map[string]any{{"username": q, "access_level": lvl}})
+			return
+		}
+		reply(w, []any{})
+	})
 	handle("GET "+p+"/merge_requests/{iid}/discussions", func(w http.ResponseWriter, r *http.Request) { reply(w, f.discussions) })
 	handle("GET "+p+"/pipelines", func(w http.ResponseWriter, r *http.Request) {
 		if id, ok := f.pipelines[r.URL.Query().Get("sha")]; ok {

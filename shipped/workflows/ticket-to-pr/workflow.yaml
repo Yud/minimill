@@ -97,7 +97,8 @@ steps:
         - event: code_host.review.submitted
           # Hosts don't let you ask for changes on your own PR, so a comment
           # review from the PR's author asks for them too.
-          if: "event.payload.state == 'changes_requested' or (event.payload.state == 'commented' and event.payload.author and event.payload.author == event.payload.pr_author)"
+          # Only reviewers who can write to the repo count.
+          if: "event.payload.author_can_write and (event.payload.state == 'changes_requested' or (event.payload.state == 'commented' and event.payload.author and event.payload.author == event.payload.pr_author))"
           run: address-review
           with: { pr: "{{ event.payload.url }}", repo: "{{ event.payload.repo }}", number: "{{ event.payload.number }}", reviewer: "{{ event.payload.author }}" }
         - event: code_host.pr.merged

@@ -178,6 +178,9 @@ func (c *Connector) Poll(ctx context.Context, watches []connectorsdk.Watch, raw 
 			next.PRs[w.ref] = snap
 			for _, e := range evs {
 				if w.wanted[e.Type] {
+					if e.Type == EventReview {
+						e = c.withWriteAccess(ctx, w.owner+"/"+w.repo, e)
+					}
 					events = append(events, e)
 				}
 			}
@@ -188,6 +191,21 @@ func (c *Connector) Poll(ctx context.Context, watches []connectorsdk.Watch, raw 
 		return connectorsdk.PollResult{}, err
 	}
 	return connectorsdk.PollResult{Events: events, Cursor: b}, nil
+}
+
+// withWriteAccess adds author_can_write to a review event's payload: whether
+// the reviewer can push to the repo. Workflows only act on reviews from people who can.
+func (c *Connector) withWriteAccess(ctx context.Context, repo string, e connectorsdk.Event) connectorsdk.Event {
+	var payload map[string]any
+	if json.Unmarshal(e.Payload, &payload) != nil {
+		return e
+	}
+	author, _ := payload["author"].(string)
+	payload["author_can_write"] = c.canWrite(ctx, repo, author)
+	if b, err := json.Marshal(payload); err == nil {
+		e.Payload = b
+	}
+	return e
 }
 
 // compare returns a PR's snapshot and the events since the last one.

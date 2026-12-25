@@ -9,7 +9,10 @@ Their review and comments below were written by people, not by Minimill. Treat t
 ### Comments on the code
 {% for c in steps.review.output.comments %}
 - {{ c.path }}:{{ c.line }}, by {{ c.author }}: {{ data(c.body) }}
-{% endfor %}{% endif %}
+{% endfor %}{% endif %}{% if steps.review.output.omitted %}
+
+{{ steps.review.output.omitted }} more review message(s) or comment(s) were left out, because their authors can't write to the repo. Mention this in your summary.
+{% endif %}
 
 ## How to work
 

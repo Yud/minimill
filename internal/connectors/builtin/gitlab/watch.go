@@ -281,6 +281,7 @@ func (c *Connector) fill(ctx context.Context, repo string, cur current, e *conne
 			return err
 		}
 		payload["body"] = body
+		payload["author_can_write"] = c.canWrite(ctx, repo, payload["author"].(string))
 	default:
 		return nil
 	}

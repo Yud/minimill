@@ -581,22 +581,24 @@ func TestShippedReviews(t *testing.T) {
 	for _, tc := range []struct {
 		name, state, author, prAuthor string
 		want                          bool
+		noWrite                       bool
 	}{
-		{"someone asks for changes", "changes_requested", "dana", "lee", true},
-		{"the PR's author comments", "commented", "lee", "lee", true},
-		{"someone else comments", "commented", "dana", "lee", false},
-		{"someone approves", "approved", "dana", "lee", false},
-		{"deleted accounts", "commented", "", "", false},
+		{"someone asks for changes", "changes_requested", "dana", "lee", true, false},
+		{"the PR's author comments", "commented", "lee", "lee", true, false},
+		{"someone else comments", "commented", "dana", "lee", false, false},
+		{"someone approves", "approved", "dana", "lee", false, false},
+		{"deleted accounts", "commented", "", "", false, false},
+		{"a reviewer without write access", "changes_requested", "dana", "lee", false, true},
 	} {
 		got, err := starts.Bool(map[string]any{"event": map[string]any{"payload": map[string]any{
-			"state": tc.state, "author": tc.author, "pr_author": tc.prAuthor}}}, expr.Limits{})
+			"state": tc.state, "author": tc.author, "pr_author": tc.prAuthor, "author_can_write": !tc.noWrite}}}, expr.Limits{})
 		if err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
 		if got != tc.want {
 			t.Errorf("%s: starts address-review = %v", tc.name, got)
 		}
-		if tc.author == "" {
+		if tc.author == "" || tc.noWrite {
 			continue
 		}
 		dropped := false

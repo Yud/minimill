@@ -294,6 +294,7 @@ func TestReviewComments(t *testing.T) {
 	var out struct {
 		Reviews  []map[string]any
 		Comments []map[string]any
+		Omitted  int
 	}
 	if err := json.Unmarshal(raw, &out); err != nil {
 		t.Fatal(err)
@@ -301,14 +302,11 @@ func TestReviewComments(t *testing.T) {
 	if len(out.Reviews) != 1 || out.Reviews[0]["body"] != "Looks close." {
 		t.Fatalf("reviews = %v", out.Reviews)
 	}
-	if len(out.Comments) != 3 {
+	if len(out.Comments) != 2 || out.Omitted != 2 { // lee is a guest: two notes left out
 		t.Fatalf("comments = %v", out.Comments)
 	}
 	if c := out.Comments[0]; c["path"] != "a.js" || c["line"] != float64(12) || c["url"] != "https://gitlab.com/"+repo+"/-/merge_requests/7#note_3" {
 		t.Fatalf("first = %v", c)
-	}
-	if c := out.Comments[2]; c["path"] != "b.js" || c["line"] != float64(3) {
-		t.Fatalf("on a removed line = %v", c)
 	}
 }
 
