@@ -21,7 +21,7 @@
     "@vue-flow/core": "1.48.2",
     "@zootools/email-spell-checker": "1.13.0",
     "codemirror": "6.0.2",
-    "diff2html": "3.5.0",
+    "diff2html": "3.8.17",
     "lucide-vue-next": "1.0.0",
     "markdown-it": "14.3.3",
     "reka-ui": "2.12.0",
