@@ -24,8 +24,8 @@ GITLEAKS := github.com/zricethezav/gitleaks/v8@v8.30.0
 secrets:
 	go run $(GITLEAKS) git --redact --no-banner --verbose --log-opts=HEAD .
 
-# The full check. Run it before pushing: GitHub Actions only runs by hand
-# for now. Each check stops the run if it fails.
+# The full check. GitHub Actions runs the same checks on PRs and main. Run it
+# before pushing. Each check stops the run if it fails.
 ci: web-deps
 	@echo "== secrets"
 	@$(MAKE) --no-print-directory secrets
