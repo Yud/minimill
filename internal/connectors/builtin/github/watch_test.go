@@ -256,10 +256,11 @@ func TestReviewComments(t *testing.T) {
 	var out struct {
 		Reviews  []map[string]any
 		Comments []map[string]any
+		Omitted  int
 	}
 	_ = json.Unmarshal(raw, &out)
-	if len(out.Reviews) != 1 || out.Reviews[0]["state"] != "changes_requested" || len(out.Comments) != 2 ||
-		out.Comments[0]["line"] != float64(12) || out.Comments[1]["line"] != float64(3) {
+	if len(out.Reviews) != 1 || out.Reviews[0]["state"] != "changes_requested" || len(out.Comments) != 1 ||
+		out.Comments[0]["line"] != float64(12) || out.Omitted != 1 { // lee can only read
 		t.Fatalf("out = %s", raw)
 	}
 }

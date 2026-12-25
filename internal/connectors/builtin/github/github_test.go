@@ -115,6 +115,17 @@ func (f *fakeGitHub) handler(t *testing.T) http.Handler {
 			_, _ = w.Write([]byte(`[{"path": "round.go", "line": 12, "body": "Off by one?", "html_url": "https://github.com/c/1", "user": {"login": "dana"}}, {"path": "old.go", "line": null, "original_line": 3, "body": "Outdated", "user": {"login": "lee"}}]`))
 		}
 	})
+	mux.HandleFunc("GET /repos/acme/billing/collaborators/{login}/permission", func(w http.ResponseWriter, r *http.Request) {
+		if !auth(w, r) {
+			return
+		}
+		// dana can push; everyone else can only read.
+		perm := "read"
+		if r.PathValue("login") == "dana" {
+			perm = "write"
+		}
+		_, _ = w.Write([]byte(`{"permission": "` + perm + `"}`))
+	})
 	mux.HandleFunc("POST /graphql", func(w http.ResponseWriter, r *http.Request) {
 		if !auth(w, r) {
 			return

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/Yud/minimill/connectorsdk"
 	"net/http"
+	"net/url"
 	"strings"
 )
 
@@ -256,6 +257,23 @@ type ReviewCommentsInput struct {
 	Number int    `json:"number"`
 }
 
+// canWrite says whether a login can push to the repo: its permission is
+// write or admin (GitHub reports maintain as write, triage as read).
+// author_association isn't used: a MEMBER can be read-only. When the check
+// fails, or the login is empty, it says no.
+func (c *Connector) canWrite(ctx context.Context, repo, login string) bool {
+	if login == "" {
+		return false
+	}
+	var got struct {
+		Permission string `json:"permission"`
+	}
+	if err := c.client().Do(ctx, http.MethodGet, fmt.Sprintf("/repos/%s/collaborators/%s/permission", repo, url.PathEscape(login)), nil, &got); err != nil {
+		return false
+	}
+	return got.Permission == "write" || got.Permission == "admin"
+}
+
 func (c *Connector) reviewComments(ctx context.Context, in ReviewCommentsInput) (map[string]any, error) {
 	type user struct {
 		Login string `json:"login"`
@@ -281,22 +299,40 @@ func (c *Connector) reviewComments(ctx context.Context, in ReviewCommentsInput) 
 	if err := api.Do(ctx, http.MethodGet, base+"/comments?per_page=100", nil, &comments); err != nil {
 		return nil, err
 	}
+	writers := map[string]bool{}
+	allowed := func(login string) bool {
+		ok, seen := writers[login]
+		if !seen {
+			ok = c.canWrite(ctx, in.Repo, login)
+			writers[login] = ok
+		}
+		return ok
+	}
+	omitted := 0
 	rs := []map[string]any{}
 	for _, r := range reviews {
 		if strings.TrimSpace(r.Body) == "" {
+			continue
+		}
+		if !allowed(r.User.Login) {
+			omitted++
 			continue
 		}
 		rs = append(rs, map[string]any{"state": strings.ToLower(r.State), "author": r.User.Login, "body": r.Body})
 	}
 	cs := []map[string]any{}
 	for _, cm := range comments {
+		if !allowed(cm.User.Login) {
+			omitted++
+			continue
+		}
 		line := cm.Line
 		if line == 0 {
 			line = cm.OriginalLine
 		}
 		cs = append(cs, map[string]any{"path": cm.Path, "line": line, "author": cm.User.Login, "body": cm.Body, "url": cm.HTMLURL})
 	}
-	return map[string]any{"reviews": rs, "comments": cs}, nil
+	return map[string]any{"reviews": rs, "comments": cs, "omitted": omitted}, nil
 }
 
 // read serves the reads.

@@ -221,6 +221,29 @@ type note struct {
 	} `json:"position"`
 }
 
+// canWrite says whether a user can push to the project: a member, own or
+// inherited from a group, with the Developer role (30) or higher. When the
+// check fails, or the name is empty, it says no.
+func (c *Connector) canWrite(ctx context.Context, repo, username string) bool {
+	if username == "" {
+		return false
+	}
+	var members []struct {
+		Username    string `json:"username"`
+		AccessLevel int    `json:"access_level"`
+	}
+	path := project(repo) + "/members/all?per_page=100&query=" + url.QueryEscape(username)
+	if err := c.client().Do(ctx, http.MethodGet, path, nil, &members); err != nil {
+		return false
+	}
+	for _, m := range members {
+		if m.Username == username {
+			return m.AccessLevel >= 30
+		}
+	}
+	return false
+}
+
 // reviewComments returns a merge request's general comments, and its
 // unresolved ones on lines of the diff. GitLab's own notes (pushed a
 // commit, changed the title) are left out.
@@ -240,9 +263,20 @@ func (c *Connector) reviewComments(ctx context.Context, in ReviewCommentsInput) 
 		return nil, err
 	}
 	rs, cs := []map[string]any{}, []map[string]any{}
+	writers := map[string]bool{}
+	omitted := 0
 	for _, d := range discussions {
 		for _, n := range d.Notes {
 			if n.System || strings.TrimSpace(n.Body) == "" {
+				continue
+			}
+			ok, seen := writers[n.Author.Username]
+			if !seen {
+				ok = c.canWrite(ctx, in.Repo, n.Author.Username)
+				writers[n.Author.Username] = ok
+			}
+			if !ok {
+				omitted++
 				continue
 			}
 			if n.Type != "DiffNote" || n.Position == nil {
@@ -260,7 +294,7 @@ func (c *Connector) reviewComments(ctx context.Context, in ReviewCommentsInput) 
 				"url": fmt.Sprintf("%s#note_%d", mr.WebURL, n.ID)})
 		}
 	}
-	return map[string]any{"reviews": rs, "comments": cs}, nil
+	return map[string]any{"reviews": rs, "comments": cs, "omitted": omitted}, nil
 }
 
 const mrGetOutput = `{

@@ -102,7 +102,7 @@ var Interfaces = map[string]Interface{
 				OutputSchema: json.RawMessage(checksLogsOutput),
 			},
 			"pr.review_comments": {
-				Description:  "A PR's review messages and its comments on lines of the diff.",
+				Description:  "A PR's review messages and its comments on lines of the diff, only from people who can write to the repo. omitted counts the rest.",
 				InputSchema:  json.RawMessage(reviewCommentsInput),
 				OutputSchema: json.RawMessage(reviewCommentsOutput),
 			},
@@ -474,7 +474,8 @@ const reviewCommentsOutput = `{
       "items": {"type": "object", "properties": {
         "path": {"type": "string"}, "line": {"type": "integer"}, "author": {"type": "string"}, "body": {"type": "string"}, "url": {"type": "string"}
       }}
-    }
+    },
+    "omitted": {"type": "integer", "description": "how many reviews and comments were left out because their authors can't write to the repo"}
   }
 }`
 
@@ -522,7 +523,8 @@ const reviewSchema = `{"type": "object", "required": [` + prRequired + `, "state
     "author":     {"type": "string", "description": "the reviewer's login"},
     "pr_author":  {"type": "string", "description": "the login of who opened the PR. Hosts such as GitHub don't let them ask for changes on it, so their comments are the only way they can"},
     "body":       {"type": "string", "description": "the review's text; untrusted"},
-    "review_url": {"type": "string", "description": "the review's page"}}}`
+    "review_url": {"type": "string", "description": "the review's page"},
+    "author_can_write": {"type": "boolean", "description": "the reviewer can write to the repo. Workflows act only on reviews from people who can"}}}`
 
 // OwnsURL says a link is the connector's own, given its config: it starts
 // with one of Match's URLs, or its host is that of the config field
