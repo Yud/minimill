@@ -8,7 +8,7 @@
     "unit": "node --test lib/*.test.ts"
   },
   "devDependencies": {
-    "@playwright/test": "1.65.2",
+    "@playwright/test": "1.66.1",
     "@types/node": "26.6.11",
     "typescript": "6.0.3",
     "yaml": "2.9.1"
