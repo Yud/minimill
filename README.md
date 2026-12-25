@@ -9,11 +9,11 @@
 A "software factory" is a workflow of agents that takes work from a ticket to a pull request, with a person stepping in when needed. Most are cloud platforms. Minimill runs on your own machine instead, with the agents, credentials and dev environment you already have.
 
 - **Workflows as config.** A workflow is a list of steps, for example: read the ticket, implement, test and fix, review security, ask you to approve, push, open a PR, then follow the PR. Minimill ships a `ticket-to-pr` workflow with these steps. You can write your own.
-- **Triggers.** A workflow can start from an event, such as a ticket assigned to you, a review request, a CI failure, a schedule or a manual start. Minimill polls the service, so it needs no public URL or webhook.
+- **Triggers.** A workflow can start from an event, such as a ticket assigned to you, a review request, a CI failure or a manual start. Minimill polls the service, so it needs no public URL or webhook.
 - **Your agents.** Minimill drives coding agents through the [Agent Client Protocol](https://agentclientprotocol.com) (ACP): Claude Code, Codex and Grok Build. It uses your own login for each.
 - **You stay in the loop.** An agent can ask you a question or ask for approval. The request lands in an inbox in the GUI, and the run continues when you answer.
 - **A GUI.** See what's running, follow transcripts live, review diffs and answer the inbox.
-- **Connectors.** Built in: GitHub, GitLab, Asana, Jira and Linear. You can write your own in Go (`minimill docs connectors` prints the guide).
+- **Connectors.** Built in: GitHub, GitLab, Asana, Jira, Linear and Notion. You can write your own in Go (`minimill docs connectors` prints the guide).
 - **Settings follow your folders.** A `.minimill.yaml` in `~/work/company_a/` sets credentials, git identity and agent choices for every repo beneath it. None of it reaches `~/work/company_b/`.
 
 How it keeps your work safe:
