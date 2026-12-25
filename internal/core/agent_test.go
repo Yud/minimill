@@ -227,8 +227,15 @@ steps:
 	item := e.openItem(run)
 	e.wait(run, store.RunWaiting)
 	// Suspended: the session is gone and no marker is left behind.
-	time.Sleep(500 * time.Millisecond)
-	if markers, _ := e.st.ReadModel().Markers(context.Background()); len(markers) != 0 {
+	// The hold is short, but a loaded machine can be slow to suspend, so poll.
+	var markers []store.Marker
+	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+		markers, _ = e.st.ReadModel().Markers(context.Background())
+		if len(markers) == 0 {
+			break
+		}
+	}
+	if len(markers) != 0 {
 		t.Errorf("markers while suspended: %+v", markers)
 	}
 	// Minimill restarts while you think: the run still waits, and isn't
