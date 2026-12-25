@@ -59,8 +59,14 @@ func TestRunCurrent(t *testing.T) {
 		list[1].Runs || list[1].Reason != "if: didn't match" {
 		t.Fatalf("current = %+v", list)
 	}
-	polls := e.conns.pollsSoFar()
-	if w := polls[len(polls)-1].Watches; len(w) != 1 || !w[0].Current || w[0].ID != "issues.assigned" || w[0].Events[0] != "jira.issue.assigned" {
+	// The poller's own first poll can come before or after this one.
+	polls := slices.DeleteFunc(e.conns.pollsSoFar(), func(p fakePoll) bool {
+		return !slices.ContainsFunc(p.Watches, func(w connector.Watch) bool { return w.Current })
+	})
+	if len(polls) != 1 {
+		t.Fatalf("%d polls for what matches now", len(polls))
+	}
+	if w := polls[0].Watches; len(w) != 1 || !w[0].Current || w[0].ID != "issues.assigned" || w[0].Events[0] != "jira.issue.assigned" {
 		t.Fatalf("watch = %+v", w)
 	}
 
