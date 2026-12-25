@@ -118,7 +118,7 @@ async function agentAndRepo(app: string) {
   const next = page.getByRole('button', { name: 'Next' })
   await expect(next).toBeDisabled()
   await page.locator('label.field', { hasText: /^Name/ }).locator('input').fill('Minimill e2e')
-  await page.locator('label.field', { hasText: /^Email/ }).locator('input').fill(`${owner}@users.noreply.github.com`)
+  await page.locator('label.field', { hasText: /^Email/ }).locator('input').fill(`${owner || 'e2e'}@users.noreply.github.com`)
   await expect(page.locator('label.field', { hasText: 'Test command' }).locator('input')).toHaveValue('npm test')
   await next.click()
 }
@@ -130,7 +130,7 @@ test('4. setup: the first project, its agent, GitHub', async () => {
   // Step 1: the project.
   await page.getByRole('button', { name: 'Add a project' }).click()
   const dialog = page.getByRole('dialog')
-  await dialog.getByRole('textbox', { name: 'Folder' }).fill(first)
+  await dialog.getByRole('textbox', { name: 'Folder', exact: true }).fill(first)
   await dialog.getByRole('button', { name: 'Add project' }).click()
 
   // Steps 2 and 3: the agent runtime (the fake agent, as
@@ -169,7 +169,7 @@ test('5. the second project, from the Projects page', async () => {
   await page.waitForURL('**/projects')
   await page.getByRole('button', { name: 'Add project' }).click()
   const dialog = page.getByRole('dialog')
-  await dialog.getByRole('textbox', { name: 'Folder' }).fill(second)
+  await dialog.getByRole('textbox', { name: 'Folder', exact: true }).fill(second)
   await dialog.getByRole('button', { name: 'Add project' }).click()
   await expect(dialog).toBeHidden()
 

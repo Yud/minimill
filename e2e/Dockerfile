@@ -21,7 +21,9 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 go build -o /out/claude-agent-acp ./internal/agents/testdata/fakeagent
 
-FROM mcr.microsoft.com/playwright:v1.65.2-noble
+# The same version as @playwright/test in package.json: the image holds its
+# browsers. e2e/lib/dockerfile.test.ts checks it.
+FROM mcr.microsoft.com/playwright:v1.66.1-noble
 RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
 # Installing Minimill is putting its binary on PATH.
 COPY --from=go /out/minimill /usr/local/bin/minimill
