@@ -6,6 +6,7 @@
   "additionalProperties": false,
   "required": ["name"],
   "properties": {
+    "version": { "type": "integer", "minimum": 1, "description": "The format version of this file. Without it, 1. A file from a newer version than this Minimill knows is refused: update Minimill." },
     "name": { "type": "string", "pattern": "^[a-z][a-z0-9_-]*$" },
     "description": { "type": "string" },
     "runtime": { "type": "string", "pattern": "^[a-z][a-z0-9_-]*$", "description": "Leave it out to use the project's default runtime." },

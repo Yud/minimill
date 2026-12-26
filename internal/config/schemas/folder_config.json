@@ -5,6 +5,7 @@
   "type": "object",
   "additionalProperties": false,
   "properties": {
+    "version": { "type": "integer", "minimum": 1, "description": "The format version of this file. Without it, 1. A file from a newer version than this Minimill knows is refused: update Minimill." },
     "runtime": { "$ref": "#/$defs/name", "description": "The runtime agents use when their own file doesn't name one (claude-code, codex, cursor). Default: claude-code." },
     "connectors": {
       "type": "object",

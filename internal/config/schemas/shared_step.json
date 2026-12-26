@@ -6,6 +6,7 @@
   "additionalProperties": false,
   "required": ["step"],
   "properties": {
+    "version": { "type": "integer", "minimum": 1, "description": "The format version of this file. Without it, 1. A file from a newer version than this Minimill knows is refused: update Minimill." },
     "description": { "type": "string" },
     "inputs": { "$ref": "workflow.json#/$defs/inputs" },
     "step": { "$ref": "workflow.json#/$defs/step" }

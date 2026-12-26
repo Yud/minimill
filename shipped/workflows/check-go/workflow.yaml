@@ -1,3 +1,4 @@
+version: 1
 name: check-go
 id: wf_h6mngk5n77dqoxqf
 description: One check that Go is installed, to build connectors; from the second round, asks you to install it first.

@@ -1,3 +1,4 @@
+version: 1
 name: ticket-to-pr
 id: wf_45xq3zggugwwibwo
 description: Implement a ticket in this repo, open a draft PR, and follow it until it's merged or closed, fixing CI and addressing reviews on the way.

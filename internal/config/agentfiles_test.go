@@ -43,7 +43,7 @@ func TestAgents(t *testing.T) {
 		t.Fatal(err)
 	}
 	file := filepath.Join(f.home, "work/a/backend/.minimill/agents/reviewer.md")
-	if b, _ := os.ReadFile(file); string(b) != "---\nname: reviewer\ndescription: Reviews\nruntime: claude-code\n---\nYou review.\n" {
+	if b, _ := os.ReadFile(file); string(b) != "---\nversion: 1\nname: reviewer\ndescription: Reviews\nruntime: claude-code\n---\nYou review.\n" {
 		t.Errorf("file:\n%s", b)
 	}
 	if made.Source.Origin != contract.OriginProject || len(made.UsedBy) != 0 {
@@ -168,7 +168,7 @@ func TestAgentDisableExternalMCPs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if b, _ := os.ReadFile(file); string(b) != "---\nname: mcp\ndisable_tools:\n- linear\ndisable_external_mcps: true\n---\nYou work.\n" {
+	if b, _ := os.ReadFile(file); string(b) != "---\nversion: 1\nname: mcp\ndisable_tools:\n- linear\ndisable_external_mcps: true\n---\nYou work.\n" {
 		t.Errorf("file:\n%s", b)
 	}
 	if !saved.DisableExternalMCPs {

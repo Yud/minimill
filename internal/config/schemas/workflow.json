@@ -6,6 +6,7 @@
   "additionalProperties": false,
   "required": ["name", "steps"],
   "properties": {
+    "version": { "type": "integer", "minimum": 1, "description": "The format version of this file. Without it, 1. A file from a newer version than this Minimill knows is refused: update Minimill." },
     "name": { "$ref": "#/$defs/name" },
     "id": { "type": "string", "pattern": "^wf_[a-z0-9]{6,40}$", "description": "The workflow's identity, which renaming it doesn't change. Minimill sets it when it saves a workflow without one." },
     "description": { "type": "string" },

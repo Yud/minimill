@@ -1,3 +1,4 @@
+version: 1
 name: check-pr
 id: wf_ch3ckprn2vu7lsoe
 description: "Reads a PR as it is now, and ends ticket-to-pr's follow step if it was merged or closed: for an event that was missed."

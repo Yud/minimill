@@ -2,6 +2,7 @@ package config
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -70,6 +71,9 @@ func parseYAML(path string, data []byte, schema *jsonschema.Schema) (*yamlFile, 
 		return nil, contract.Problems{{Position: contract.Position{File: path}, Message: err.Error()}}
 	}
 	yf.doc = doc
+	if p := yf.newerVersion(doc); p != nil {
+		return nil, contract.Problems{*p}
+	}
 	if err := schema.Validate(doc); err != nil {
 		var ve *jsonschema.ValidationError
 		if !errors.As(err, &ve) {
@@ -78,6 +82,43 @@ func parseYAML(path string, data []byte, schema *jsonschema.Schema) (*yamlFile, 
 		return nil, yf.schemaProblems(ve)
 	}
 	return yf, nil
+}
+
+// formatVersion is the file format version this Minimill reads. Each kind of
+// file (workflow, agent, triggers, ...) has its own number, all at 1 so far;
+// they are checked against this one until one of them moves.
+const formatVersion = 1
+
+// newerVersion reports a file whose version is newer than this Minimill
+// reads. It runs before the schema check, which a newer format may fail
+// for reasons that are not the file's fault.
+func (yf *yamlFile) newerVersion(doc any) *contract.Problem {
+	m, _ := doc.(map[string]any)
+	n, ok := m["version"].(json.Number)
+	if !ok {
+		return nil
+	}
+	v, err := n.Int64()
+	if err != nil || v <= formatVersion {
+		return nil
+	}
+	return &contract.Problem{Position: yf.pos([]string{"version"}), Field: "version",
+		Message: fmt.Sprintf("this file is format version %d, but this Minimill reads up to %d: update Minimill", v, formatVersion)}
+}
+
+// listItems returns the entries of a projects or triggers file, which is
+// a list or, with a version, a mapping that holds the list under key. base
+// is the location of the list in the file.
+func listItems(doc any, key string) (items any, base []string) {
+	if m, ok := doc.(map[string]any); ok {
+		return m[key], []string{key}
+	}
+	return doc, nil
+}
+
+// at is the location of a list entry, or of a field in it.
+func at(base []string, rest ...string) []string {
+	return append(append([]string{}, base...), rest...)
 }
 
 // yamlProblem turns a YAML parse error into a Problem with its position.

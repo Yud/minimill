@@ -1,4 +1,5 @@
 ---
+version: 1
 name: connector-builder
 description: Writes custom connectors that follow Minimill's connector contract.
 disable_external_mcps: true

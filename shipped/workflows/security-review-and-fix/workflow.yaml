@@ -1,3 +1,4 @@
+version: 1
 name: security-review-and-fix
 id: wf_g2tmmq6sfo7u5lxo
 description: One round of security review; from the second round, the implementer fixes the last findings first.

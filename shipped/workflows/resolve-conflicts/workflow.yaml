@@ -1,3 +1,4 @@
+version: 1
 name: resolve-conflicts
 id: wf_r3solvecnflcts23
 description: Merge a PR's base branch into the PR branch, fix the conflicts, and push the merge to the PR. Ends at once, with not_needed, when the PR is no longer open or no longer conflicted.

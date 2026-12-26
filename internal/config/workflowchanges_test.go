@@ -97,7 +97,7 @@ func TestWorkflowChanges(t *testing.T) {
 
 // withoutID is a workflow.yaml without its id line.
 func withoutID(yaml string) string {
-	return regexp.MustCompile(`(?m)^id: .*\n`).ReplaceAllString(yaml, "")
+	return regexp.MustCompile(`(?m)^(id|version): .*\n`).ReplaceAllString(yaml, "")
 }
 
 // TestWorkflowChangesDelete: a child is deleted only when nothing is left

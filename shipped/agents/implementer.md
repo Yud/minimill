@@ -1,4 +1,5 @@
 ---
+version: 1
 name: implementer
 description: Implements tickets and fixes failing tests and review findings.
 ---
