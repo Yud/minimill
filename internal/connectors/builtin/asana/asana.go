@@ -3,7 +3,8 @@
 // It checks its login, serves the task.get read, which returns the same
 // fields as jira's issue.get, so a workflow reads a ticket the same way
 // from either, and watches the tasks assigned to you (asana.task.assigned
-// and asana.task.changed). Comments come later.
+// and asana.task.changed), reports new comments, and comments on and
+// completes tasks.
 package asana
 
 import (
@@ -112,6 +113,62 @@ const (
 	EventAssigned  = "asana.task.assigned"
 	EventChanged   = "asana.task.changed"
 	EventCompleted = "asana.task.completed"
+	EventCommented = "asana.task.commented"
+
+	QueryCommented = "tasks.commented"
+)
+
+const taskUpdateInput = `{
+  "type": "object",
+  "required": ["key", "status"],
+  "additionalProperties": false,
+  "properties": {
+    "key":    {"type": "string", "minLength": 1, "description": "a task's URL, or its id (gid)"},
+    "status": {"type": "string", "enum": ["todo", "in_progress", "done", "canceled"], "description": "done completes the task and todo reopens it; Asana has no in_progress or canceled"}
+  }
+}`
+
+const taskUpdateOutput = `{
+  "type": "object",
+  "required": ["key", "url", "status", "completed", "changed"],
+  "properties": {
+    "key":       {"type": "string", "description": "the task's gid"},
+    "url":       {"type": "string"},
+    "status":    {"type": "string", "description": "the task's section, or completed"},
+    "completed": {"type": "boolean"},
+    "changed":   {"type": "boolean", "description": "false when the task was already in that state, or the move wasn't possible"},
+    "reason":    {"type": "string", "description": "why changed is false, when the task couldn't be moved"}
+  }
+}`
+
+const taskCommentInput = `{
+  "type": "object",
+  "required": ["key", "body"],
+  "additionalProperties": false,
+  "properties": {
+    "key":  {"type": "string", "minLength": 1, "description": "a task's URL, or its id (gid)"},
+    "body": {"type": "string", "minLength": 1, "description": "plain text"}
+  }
+}`
+
+const taskCommentOutput = `{
+  "type": "object",
+  "required": ["url"],
+  "properties": {
+    "url": {"type": "string", "description": "the task's page"}
+  }
+}`
+
+// A comment event's payload also lists the new comments.
+var commentedSchema, commentedExample = ticketwatch.CommentedSchema(ticketSchema, ticketExample,
+	ticketwatch.Comment{Author: "Dana", Created: "2026-12-01T11:00:00.000Z", Body: "Use encoding/json, no new dependency."})
+
+// The connector's actions.
+const (
+	// ActTaskUpdate completes or reopens a task.
+	ActTaskUpdate = "task.update"
+	// ActTaskComment adds a comment to a task.
+	ActTaskComment = "task.comment"
 )
 
 // The payload of its events: the ticket fields task.get returns, without
@@ -157,8 +214,12 @@ func (c *Connector) Manifest() connectorsdk.Manifest {
 		Implements: map[string]connectorsdk.Implementation{
 			connectorsdk.Tracker: {
 				Version: 1,
+				Actions: map[string]string{"ticket.update": ActTaskUpdate, "ticket.comment": ActTaskComment},
 				Reads:   map[string]string{"ticket.get": "task.get"},
-				Events:  map[string]string{"ticket.assigned": EventAssigned, "ticket.changed": EventChanged, "ticket.completed": EventCompleted},
+				Events: map[string]string{
+					"ticket.assigned": EventAssigned, "ticket.changed": EventChanged, "ticket.completed": EventCompleted,
+					"ticket.commented": EventCommented,
+				},
 			},
 		},
 		Display: connectorsdk.Display{
@@ -190,11 +251,33 @@ func (c *Connector) Manifest() connectorsdk.Manifest {
 				Resource: "task", PayloadSchema: json.RawMessage(ticketSchema), Example: json.RawMessage(ticketExample),
 				Description: "A watched task is completed, whoever it is assigned to. Reported at once if it already is. Asana has no canceled state.",
 			},
+			EventCommented: {
+				Resource: "task", Query: QueryCommented, PayloadSchema: commentedSchema, Example: commentedExample,
+				Description: "New comments on an open task assigned to you, in one event per task per check. Comments made by the account the connector uses aren't reported.",
+			},
 		},
 		Queries: map[string]connectorsdk.Operation{
 			QueryAssigned: {
 				Description: "The open tasks assigned to you, in every workspace you're in.",
 				InputSchema: json.RawMessage(`{"type": "object"}`),
+			},
+			QueryCommented: {
+				Description: "The open tasks assigned to you, with their comments.",
+				InputSchema: json.RawMessage(`{"type": "object"}`),
+			},
+		},
+		Actions: map[string]connectorsdk.Operation{
+			ActTaskComment: {
+				Description:  "Add a comment to a task, as the account the connector uses. Minimill ignores that account's comments when it watches for new ones.",
+				InputSchema:  json.RawMessage(taskCommentInput),
+				OutputSchema: json.RawMessage(taskCommentOutput),
+				Outward:      true,
+			},
+			ActTaskUpdate: {
+				Description:  "Complete a task (done) or reopen it (todo). Asana has no in_progress or canceled state: those change nothing and say why.",
+				InputSchema:  json.RawMessage(taskUpdateInput),
+				OutputSchema: json.RawMessage(taskUpdateOutput),
+				Outward:      true,
 			},
 		},
 		Reads: map[string]connectorsdk.Operation{
@@ -290,8 +373,39 @@ func (c *Connector) Check(ctx context.Context) (connectorsdk.CheckResult, error)
 	return connectorsdk.CheckResult{Account: connectorsdk.AccountName(out.Data.Name, out.Data.Email)}, err
 }
 
-// Act serves actions. None yet.
-func (c *Connector) Act(_ context.Context, name string, _ json.RawMessage, _ string) (any, error) {
+// Act serves actions.
+func (c *Connector) Act(ctx context.Context, name string, input json.RawMessage, _ string) (any, error) {
+	switch name {
+	case ActTaskUpdate:
+		var in struct {
+			Key    string `json:"key"`
+			Status string `json:"status"`
+		}
+		if err := json.Unmarshal(input, &in); err != nil {
+			return nil, connectorsdk.Errorf(connectorsdk.ErrInvalidInput, "task.update: %v", err)
+		}
+		gid, ok := ParseTask(in.Key)
+		if !ok {
+			return nil, connectorsdk.Errorf(connectorsdk.ErrInvalidInput, "task.update: %q is not an Asana task URL or id", in.Key)
+		}
+		if !slices.Contains([]string{"todo", "in_progress", "done", "canceled"}, in.Status) {
+			return nil, connectorsdk.Errorf(connectorsdk.ErrInvalidInput, "task.update: status %q; it must be one of todo, in_progress, done, canceled", in.Status)
+		}
+		return c.updateTask(ctx, gid, in.Status)
+	case ActTaskComment:
+		var in struct {
+			Key  string `json:"key"`
+			Body string `json:"body"`
+		}
+		if err := json.Unmarshal(input, &in); err != nil {
+			return nil, connectorsdk.Errorf(connectorsdk.ErrInvalidInput, "task.comment: %v", err)
+		}
+		gid, ok := ParseTask(in.Key)
+		if !ok {
+			return nil, connectorsdk.Errorf(connectorsdk.ErrInvalidInput, "task.comment: %q is not an Asana task URL or id", in.Key)
+		}
+		return c.commentTask(ctx, gid, in.Body)
+	}
 	return nil, connectorsdk.Errorf(connectorsdk.ErrUnsupported, "asana has no action %q", name)
 }
 
@@ -401,7 +515,11 @@ type apiStory struct {
 	Type      string `json:"type"`
 	Text      string `json:"text"`
 	CreatedAt string `json:"created_at"`
-	CreatedBy *named `json:"created_by"`
+	CreatedBy *struct {
+		GID  string `json:"gid"`
+		Name string `json:"name"`
+	} `json:"created_by"`
+	GID string `json:"gid"`
 }
 
 // Ticket is the payload of the connector's events.
@@ -444,6 +562,17 @@ func (c *Connector) Poll(ctx context.Context, watches []connectorsdk.Watch, curs
 		if cur && last[QueryAssigned] == nil {
 			delete(next, QueryAssigned)
 		}
+	}
+	// The comment watch has nothing to say about what matches now.
+	if slices.ContainsFunc(watches, func(w connectorsdk.Watch) bool {
+		return w.Query == QueryCommented && !w.Current && len(w.Events) > 0
+	}) {
+		evs, cur, err := c.pollCommented(ctx, last[QueryCommented])
+		if err != nil {
+			return connectorsdk.PollResult{}, err
+		}
+		events = append(events, evs...)
+		next[QueryCommented] = cur
 	}
 	evs, err := c.pollWatched(ctx, watches, last, next)
 	if err != nil {
@@ -523,9 +652,9 @@ func ticketPayload(tk Task) Ticket {
 		Status: tk.Status, Labels: tk.Labels, Assignee: tk.Assignee, Project: tk.Project}
 }
 
-// pollAssigned lists the open tasks assigned to you and compares them
-// with what the last poll saw.
-func (c *Connector) pollAssigned(ctx context.Context, wanted map[string]bool, cur bool, cursor json.RawMessage) ([]connectorsdk.Event, json.RawMessage, error) {
+// listAssigned lists the open tasks assigned to you, in every workspace.
+// Complete is false when the listing was cut short.
+func (c *Connector) listAssigned(ctx context.Context) (tasks []apiTask, complete bool, err error) {
 	api := c.client()
 	var me struct {
 		Data struct {
@@ -535,10 +664,9 @@ func (c *Connector) pollAssigned(ctx context.Context, wanted map[string]bool, cu
 		} `json:"data"`
 	}
 	if err := api.Do(ctx, http.MethodGet, "/users/me?opt_fields=workspaces.gid", nil, &me); err != nil {
-		return nil, nil, err
+		return nil, false, err
 	}
-	var items []ticketwatch.Item
-	complete := true
+	complete = true
 	for _, ws := range me.Data.Workspaces {
 		offset := ""
 		for {
@@ -556,29 +684,41 @@ func (c *Connector) pollAssigned(ctx context.Context, wanted map[string]bool, cu
 				} `json:"next_page"`
 			}
 			if err := api.Do(ctx, http.MethodGet, "/tasks?"+q.Encode(), nil, &page); err != nil {
-				return nil, nil, err
+				return nil, false, err
 			}
 			for _, t := range page.Data {
-				if t.Completed {
-					continue
+				if !t.Completed {
+					tasks = append(tasks, t)
 				}
-				tk := ticketOf(t, t.GID)
-				updated, _ := time.Parse(time.RFC3339Nano, t.ModifiedAt)
-				items = append(items, ticketwatch.Item{
-					Key: t.GID, Updated: updated, Resource: "asana:" + t.GID, Links: links(tk.URL),
-					Payload: Ticket{Key: tk.Key, URL: tk.URL, Summary: tk.Summary, Description: tk.Description,
-						Status: tk.Status, Labels: tk.Labels, Assignee: tk.Assignee, Project: tk.Project},
-				})
 			}
 			if page.NextPage == nil || page.NextPage.Offset == "" {
 				break
 			}
-			if len(items) >= maxListed {
+			if len(tasks) >= maxListed {
 				complete = false
 				break
 			}
 			offset = page.NextPage.Offset
 		}
+	}
+	return tasks, complete, nil
+}
+
+// pollAssigned lists the open tasks assigned to you and compares them
+// with what the last poll saw.
+func (c *Connector) pollAssigned(ctx context.Context, wanted map[string]bool, cur bool, cursor json.RawMessage) ([]connectorsdk.Event, json.RawMessage, error) {
+	tasks, complete, err := c.listAssigned(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	var items []ticketwatch.Item
+	for _, t := range tasks {
+		tk := ticketOf(t, t.GID)
+		updated, _ := time.Parse(time.RFC3339Nano, t.ModifiedAt)
+		items = append(items, ticketwatch.Item{
+			Key: t.GID, Updated: updated, Resource: "asana:" + t.GID, Links: links(tk.URL),
+			Payload: ticketPayload(tk),
+		})
 	}
 	events, next, err := ticketwatch.Diff(ticketwatch.Spec{IDPrefix: "asana", TypePrefix: "asana.task", Complete: complete, Current: cur}, items, cursor, wanted)
 	if err != nil {
@@ -588,6 +728,145 @@ func (c *Connector) pollAssigned(ctx context.Context, wanted map[string]bool, cu
 		events = []connectorsdk.Event{}
 	}
 	return events, next, nil
+}
+
+// pollCommented lists the open tasks assigned to you with their comments
+// and reports the new ones (package ticketwatch). Asana keeps no hidden
+// note in a comment, so Minimill's own are the ones the connector's
+// account made.
+func (c *Connector) pollCommented(ctx context.Context, cursor json.RawMessage) ([]connectorsdk.Event, json.RawMessage, error) {
+	tasks, complete, err := c.listAssigned(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	var me struct {
+		Data struct {
+			GID string `json:"gid"`
+		} `json:"data"`
+	}
+	if err := c.client().Do(ctx, http.MethodGet, "/users/me?opt_fields=gid", nil, &me); err != nil {
+		return nil, nil, err
+	}
+	var items []ticketwatch.Commented
+	for start := 0; start < len(tasks); start += tasksPerBatch {
+		chunk := tasks[start:min(start+tasksPerBatch, len(tasks))]
+		type action struct {
+			Method       string         `json:"method"`
+			RelativePath string         `json:"relative_path"`
+			Options      map[string]any `json:"options"`
+		}
+		var actions []action
+		for _, t := range chunk {
+			actions = append(actions, action{"get", "/tasks/" + t.GID + "/stories",
+				map[string]any{"fields": []string{"type", "text", "created_at", "created_by.name", "created_by.gid"}, "limit": 100}})
+		}
+		var got struct {
+			Data []struct {
+				StatusCode int `json:"status_code"`
+				Body       struct {
+					Data []apiStory `json:"data"`
+				} `json:"body"`
+			} `json:"data"`
+		}
+		body := map[string]any{"data": map[string]any{"actions": actions}}
+		if err := c.client().Do(ctx, http.MethodPost, "/batch", body, &got); err != nil {
+			return nil, nil, err
+		}
+		for i, t := range chunk {
+			if i >= len(got.Data) || got.Data[i].StatusCode != http.StatusOK {
+				continue // gone, or no longer visible: it's not listed
+			}
+			tk := ticketOf(t, t.GID)
+			updated, _ := time.Parse(time.RFC3339Nano, t.ModifiedAt)
+			it := ticketwatch.Commented{Key: t.GID, Updated: updated, Resource: "asana:" + t.GID, Links: links(tk.URL), Payload: ticketPayload(tk)}
+			for _, st := range got.Data[i].Body.Data {
+				if st.Type != "comment" || (st.CreatedBy != nil && st.CreatedBy.GID != "" && st.CreatedBy.GID == me.Data.GID) {
+					continue
+				}
+				author := ""
+				if st.CreatedBy != nil {
+					author = st.CreatedBy.Name
+				}
+				it.Comments = append(it.Comments, ticketwatch.Comment{ID: st.GID, Author: author, Created: st.CreatedAt, Body: st.Text})
+			}
+			items = append(items, it)
+		}
+	}
+	events, next, err := ticketwatch.Comments("asana", EventCommented, "", complete, items, cursor)
+	if err != nil {
+		return nil, nil, connectorsdk.Errorf(connectorsdk.ErrInvalidInput, "asana: %v", err)
+	}
+	if events == nil {
+		events = []connectorsdk.Event{}
+	}
+	return events, next, nil
+}
+
+// TaskUpdate is the output of task.update.
+type TaskUpdate struct {
+	Key       string `json:"key"`
+	URL       string `json:"url"`
+	Status    string `json:"status"`
+	Completed bool   `json:"completed"`
+	Changed   bool   `json:"changed"`
+	// Reason says why Changed is false when the move wasn't possible.
+	Reason string `json:"reason,omitempty"`
+}
+
+// updateTask completes a task (done) or reopens it (todo). Asana has no
+// in-progress or canceled state, so those change nothing and say why.
+func (c *Connector) updateTask(ctx context.Context, gid, status string) (TaskUpdate, error) {
+	api := c.client()
+	var cur struct {
+		Data apiTask `json:"data"`
+	}
+	if err := api.Do(ctx, http.MethodGet, "/tasks/"+gid+"?opt_fields="+url.QueryEscape(taskFields), nil, &cur); err != nil {
+		return TaskUpdate{}, err
+	}
+	tk := ticketOf(cur.Data, gid)
+	out := TaskUpdate{Key: tk.Key, URL: tk.URL, Status: tk.Status, Completed: tk.Completed}
+	if status == "in_progress" || status == "canceled" {
+		out.Reason = "Asana has no " + strings.ReplaceAll(status, "_", " ") + " state; use done or todo"
+		return out, nil
+	}
+	want := status == "done"
+	if tk.Completed == want {
+		return out, nil
+	}
+	var upd struct {
+		Data apiTask `json:"data"`
+	}
+	body := map[string]any{"data": map[string]any{"completed": want}}
+	if err := api.Do(ctx, http.MethodPut, "/tasks/"+gid+"?opt_fields="+url.QueryEscape(taskFields), body, &upd); err != nil {
+		// Asana refuses a change the token's access forbids. That leaves
+		// the task as it is; other errors may be retried.
+		if k := connectorsdk.KindOf(err); k == connectorsdk.ErrInvalidInput || k == connectorsdk.ErrNotFound {
+			out.Reason = err.Error()
+			return out, nil
+		}
+		return TaskUpdate{}, err
+	}
+	now := ticketOf(upd.Data, gid)
+	out.Status, out.Completed, out.Changed = now.Status, now.Completed, true
+	if now.URL != "" {
+		out.URL = now.URL
+	}
+	return out, nil
+}
+
+// commentTask adds a comment to a task, as plain text.
+func (c *Connector) commentTask(ctx context.Context, gid, body string) (map[string]string, error) {
+	api := c.client()
+	var got struct {
+		Data apiTask `json:"data"`
+	}
+	if err := api.Do(ctx, http.MethodGet, "/tasks/"+gid+"?opt_fields=permalink_url", nil, &got); err != nil {
+		return nil, err
+	}
+	if err := api.Do(ctx, http.MethodPost, "/tasks/"+gid+"/stories", map[string]any{"data": map[string]any{"text": body}}, nil); err != nil {
+		return nil, err
+	}
+	return map[string]string{"url": got.Data.PermalinkURL}, nil
 }
 
 func links(u string) []string {
@@ -608,7 +887,7 @@ func (c *Connector) getTask(ctx context.Context, gid string) (Task, error) {
 	var stories struct {
 		Data []apiStory `json:"data"`
 	}
-	if err := api.Do(ctx, http.MethodGet, "/tasks/"+gid+"/stories?opt_fields="+url.QueryEscape("type,text,created_at,created_by.name"), nil, &stories); err != nil {
+	if err := api.Do(ctx, http.MethodGet, "/tasks/"+gid+"/stories?opt_fields="+url.QueryEscape("type,text,created_at,created_by.name,created_by.gid"), nil, &stories); err != nil {
 		return Task{}, err
 	}
 	out := ticketOf(task.Data, gid)
