@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -447,5 +448,38 @@ func TestSaveAndDeleteTriggers(t *testing.T) {
 	v, _ = f.reg.TriggersVersion()
 	if _, err := f.reg.RestoreTrigger(created, v); !errors.Is(err, contract.ErrChanged) {
 		t.Fatalf("restore twice: %v", err)
+	}
+}
+
+// Another workflow's problem doesn't stop you saving a trigger; its own
+// workflow's does.
+func TestSaveTriggerBesideABrokenWorkflow(t *testing.T) {
+	files := map[string]string{}
+	for k, v := range runFiles {
+		files[k] = v
+	}
+	files["work/a/backend/.minimill/agents/reader.md"] = "---\nname: reader\nruntime: claude-code\ncolour: red\n---\nYou read.\n"
+	files["work/a/backend/.minimill/workflows/broken/workflow.yaml"] = "name: broken\nworkspace: { source: new_branch }\nsteps:\n  - id: read\n    agent: reader\n    prompt: Read.\n"
+	f := accepted(t, files, "fix")
+	infos, err := f.reg.Workflows("backend")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if i := slices.IndexFunc(infos, func(in contract.WorkflowInfo) bool { return in.Name == "broken" }); i < 0 || infos[i].Problems.Errors() == nil {
+		t.Fatalf("the other workflow isn't broken: %+v", infos)
+	}
+	v, err := f.reg.TriggersVersion()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := contract.Trigger{Enabled: true, Workflow: "fix", Project: "backend", On: contract.TriggerOn{Event: "code_host.branch.updated"},
+		WorkItem: contract.WorkItemRule{Create: true}, Inputs: map[string]string{"ticket": "x"}}
+	if _, err := f.reg.SaveTrigger(tr, v); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	v, _ = f.reg.TriggersVersion()
+	tr.Workflow = "broken"
+	if _, err := f.reg.SaveTrigger(tr, v); err == nil {
+		t.Fatal("saved a trigger on a broken workflow")
 	}
 }
