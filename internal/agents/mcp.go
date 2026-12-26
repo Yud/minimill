@@ -522,7 +522,8 @@ func tools(output map[string]any) ([]any, *jsonschema.Schema, error) {
 				"type":     "object",
 				"required": []any{"question", "handoff"},
 				"properties": map[string]any{
-					"question": map[string]any{"type": "string", "description": "The question, and why it blocks you."},
+					"title":    map[string]any{"type": "string", "description": "The question on one short, plain line: no URLs, raw errors or line breaks. The human sees this first and opens it for the rest. Leave it out when the question is itself one short line."},
+					"question": map[string]any{"type": "string", "description": "The whole question, and why it blocks you, in Markdown. It must make sense without the title. Put raw errors and command output word for word in a code block."},
 					"choices":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Answers you expect, if any."},
 					"handoff": map[string]any{
 						"type":        "object",

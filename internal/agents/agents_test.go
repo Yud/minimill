@@ -415,13 +415,13 @@ func TestAskHuman(t *testing.T) {
 		return agent.Answer{Text: "use Postgres"}, nil
 	}}
 	s, tr := start(t, m, h, agent.SessionSpec{})
-	if _, err := s.Prompt(context.Background(), `call ask_human {"question":"Which database?","choices":["Postgres","SQLite"],"handoff":{"goal":"add storage"}}`); err != nil {
+	if _, err := s.Prompt(context.Background(), `call ask_human {"title":"Pick a database","question":"Which database?","choices":["Postgres","SQLite"],"handoff":{"goal":"add storage"}}`); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(tr.said(), "The human answered: use Postgres") {
 		t.Errorf("said:\n%s", tr.said())
 	}
-	if len(h.questions) != 1 || h.questions[0].Question != "Which database?" || len(h.questions[0].Choices) != 2 || !strings.Contains(string(h.questions[0].Handoff), "add storage") {
+	if len(h.questions) != 1 || h.questions[0].Title != "Pick a database" || h.questions[0].Question != "Which database?" || len(h.questions[0].Choices) != 2 || !strings.Contains(string(h.questions[0].Handoff), "add storage") {
 		t.Errorf("questions: %+v", h.questions)
 	}
 

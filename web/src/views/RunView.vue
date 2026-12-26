@@ -21,6 +21,7 @@ import StatusBadge from '../components/StatusBadge.vue'
 import StepDetails from '../components/StepDetails.vue'
 import StepRail from '../components/StepRail.vue'
 import { ended, fullDate, readable, runLabel, shortURL, shownStatus, took, usageRows, usageSummary } from '../format'
+import { itemWords } from '../home'
 import { ticketSummary, useKinds } from '../kinds'
 import { useLive } from '../live'
 import { usePageContext } from '../chief'
@@ -282,7 +283,7 @@ async function doCancel() {
         <div v-if="question" class="banner you banner-row">
           <span>
             <strong>{{ steps.find((s) => s.id === question!.step)?.step_id }} {{ question.kind === 'question' ? 'asks' : 'waits for you' }}:</strong>
-            {{ question.body?.question ?? question.title }}
+            {{ itemWords(question).title }}
           </span>
           <button class="you" @click="scrollTo(`#question-${question.id}`)">Go to question</button>
         </div>

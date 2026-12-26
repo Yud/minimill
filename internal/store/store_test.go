@@ -246,7 +246,7 @@ func TestFailedRunOpensInboxItem(t *testing.T) {
 		return s.EndRun(ctx, q, "r1", contract.RunEnd{Status: contract.RunFailed, FailedStep: st, Error: "not found: ACME-1"}, c.next())
 	})
 	items, _ := s.ReadModel().Inbox(ctx, contract.InboxFilter{Status: contract.InboxOpen})
-	if len(items) != 1 || items[0].Kind != contract.InboxFailed || !strings.Contains(items[0].Title, "not found") {
+	if len(items) != 1 || items[0].Kind != contract.InboxFailed || items[0].Title != "Run failed at step ticket" || !strings.Contains(string(items[0].Body), "not found: ACME-1") {
 		t.Fatalf("inbox = %+v", items)
 	}
 	r, _ := s.ReadModel().Run(ctx, "r1")

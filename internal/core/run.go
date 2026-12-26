@@ -84,6 +84,9 @@ type (
 	stepFailed struct {
 		step store.StepID
 		msg  string
+		// why says in a few words why it failed, when that's known:
+		// "GitHub rejected the credentials". msg is the raw error.
+		why string
 	}
 	// aborted: you chose Abort.
 	aborted struct{ step store.StepID }
@@ -128,10 +131,10 @@ func (r *runState) finish(walkErr error, root *configc.Workflow) error {
 	case errors.As(walkErr, &e):
 		end.Outcome = e.outcome
 		if root.Outcomes[e.outcome] == "failed" {
-			end.Status, end.Error = store.RunFailed, e.outcome
+			end.Status, end.Error, end.Why = store.RunFailed, e.outcome, "ended with "+e.outcome
 		}
 	case errors.As(walkErr, &sf):
-		end.Status, end.FailedStep, end.Error = store.RunFailed, sf.step, sf.msg
+		end.Status, end.FailedStep, end.Error, end.Why = store.RunFailed, sf.step, sf.msg, sf.why
 	case errors.As(walkErr, &ab):
 		end.Status, end.FailedStep, end.Error = store.RunAborted, ab.step, "aborted by you"
 	default:
@@ -533,9 +536,11 @@ func (r *runState) recordCommit(ctx context.Context, q store.Querier, step store
 
 // doResult is what a step's work returns, checkpointed by DBOS.
 type doResult struct {
-	Output    json.RawMessage `json:"output,omitempty"`
-	Error     string          `json:"error,omitempty"`
-	Retryable bool            `json:"retryable,omitempty"`
+	Output json.RawMessage `json:"output,omitempty"`
+	Error  string          `json:"error,omitempty"`
+	// Why says in a few words why it failed, when that's known.
+	Why       string `json:"why,omitempty"`
+	Retryable bool   `json:"retryable,omitempty"`
 	// RetryAfter is a wait the failure asked for, in milliseconds.
 	RetryAfter int64 `json:"retry_after,omitempty"`
 	// Interrupted means the attempt was cut off by a crash or shutdown
@@ -691,7 +696,7 @@ func (r *runState) attemptLoop(ref store.StepRef, name string, p policy, run fun
 			}); err != nil {
 				return nil, err
 			}
-			return nil, &stepFailed{step: step, msg: res.Error}
+			return nil, &stepFailed{step: step, msg: res.Error, why: res.Why}
 		}
 		if _, err := r.tx(an+".end", func(cx context.Context, q store.Querier) (int64, error) {
 			now := time.Now()
@@ -910,7 +915,7 @@ func (r *runState) action(ctx context.Context, s *configc.Step, d map[string]any
 	if m.Name == "" {
 		var err error
 		if m, err = r.c.o.Connectors.Manifest(ctx, conn.Scope, name); err != nil {
-			return connectorFailure(err)
+			return connectorFailure(err, name)
 		}
 	}
 	// The run page shows what served the step, and the GUI finds the
@@ -928,7 +933,7 @@ func (r *runState) action(ctx context.Context, s *configc.Step, d map[string]any
 		out, err = r.c.o.Connectors.Read(ctx, conn.Scope, name, op, input)
 	}
 	if err != nil {
-		return connectorFailure(err)
+		return connectorFailure(err, cmp.Or(m.Display.Label, name))
 	}
 	// Before preparation there's no branch yet: the link waits for none.
 	if err := r.c.linkResource(ctx, r.run, r.snap.Project.ID, r.ws.Branch, out); err != nil {
@@ -989,9 +994,11 @@ func (r *runState) merge(ctx context.Context, s *configc.Step) doResult {
 	return out
 }
 
-// connectorFailure retries only what can get better on its own.
-func connectorFailure(err error) doResult {
+// connectorFailure retries only what can get better on its own. service is
+// the connector's name for people.
+func connectorFailure(err error, service string) doResult {
 	f := failure(err, false)
+	f.Why = connectorWhy(connector.KindOf(err), service)
 	switch connector.KindOf(err) {
 	case connector.ErrUnavailable, connector.ErrUnauthorized, connector.ErrInternal:
 		f.Retryable = true
@@ -1003,6 +1010,20 @@ func connectorFailure(err error) doResult {
 		}
 	}
 	return f
+}
+
+// connectorWhy says why a connector call failed, for a notice's title.
+// Empty for a kind that says little on its own: the raw error does.
+func connectorWhy(kind connector.ErrorKind, service string) string {
+	switch kind {
+	case connector.ErrUnauthorized:
+		return service + " rejected the credentials"
+	case connector.ErrRateLimited:
+		return service + "'s rate limit was reached"
+	case connector.ErrUnavailable:
+		return service + " couldn't be reached"
+	}
+	return ""
 }
 
 // askHuman puts an item in your inbox and waits for your answer.

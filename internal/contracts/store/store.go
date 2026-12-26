@@ -309,6 +309,9 @@ type RunEnd struct {
 	Outcome    string
 	FailedStep StepID
 	Error      string
+	// Why says in a few words why it failed, when that's known. The failed
+	// run's inbox item has it in its title, and Error in its body.
+	Why string
 }
 
 // ReadModel answers the GUI's and the API's questions. It never writes.
