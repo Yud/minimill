@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
@@ -98,9 +99,51 @@ func Parse(src string) (t *Template, err error) {
 	}
 	t = &Template{src: src, t: parsed}
 	if out, ok := singleOutput(parsed.Root()); ok {
-		t.single = out
+		single := *out // a copy, so the wrapping below doesn't touch it
+		t.single = &single
 	}
+	blankNulls(parsed.Root())
 	return t, nil
+}
+
+// Since gonja 2.10, a null prints as "None". Minimill keeps the older
+// behavior: it prints as nothing. blankNulls wraps every {{ }} output in the
+// nullToBlank filter. Typed results (Value, Eval) use an unwrapped copy.
+func blankNulls(root *nodes.Template) {
+	wrap := func(e nodes.Expression) nodes.Expression {
+		if e == nil {
+			return nil
+		}
+		return &nodes.FilteredExpression{Expression: e, Filters: []*nodes.FilterCall{{Name: nullToBlank}}}
+	}
+	w := walker{seen: map[string]bool{}, visited: map[uintptr]bool{}, visit: func(n any) {
+		if o, ok := n.(*nodes.Output); ok {
+			o.Expression = wrap(o.Expression)
+			o.Alternative = wrap(o.Alternative)
+		}
+	}}
+	for _, n := range root.Nodes {
+		w.walk(reflect.ValueOf(n))
+	}
+}
+
+const nullToBlank = "_null_to_blank"
+
+func nullToBlankFilter(_ *exec.Evaluator, in *exec.Value, _ *exec.VarArgs) *exec.Value {
+	if in.IsNil() && !in.IsUndefined() {
+		return exec.AsValue("")
+	}
+	return in
+}
+
+// defaultFilter is Jinja's default(). Since gonja 2.10 it leaves a null
+// alone, but Minimill replaces it, as before.
+func defaultFilter(e *exec.Evaluator, in *exec.Value, params *exec.VarArgs) *exec.Value {
+	if in.IsNil() && !in.IsUndefined() {
+		in = exec.UndefinedValue(false, "")
+	}
+	f, _ := builtins.Filters.Get("default")
+	return f(e, in, params)
 }
 
 // ParseExpr parses a bare expression, written without braces.
@@ -267,6 +310,9 @@ var environment = func() *exec.Environment {
 
 	filters := exec.NewFilterSet(map[string]exec.FilterFunction{}).Update(builtins.Filters)
 	_ = filters.Register("slug", slugFilter)
+	_ = filters.Register(nullToBlank, nullToBlankFilter)
+	_ = filters.Replace("default", defaultFilter)
+	_ = filters.Replace("d", defaultFilter)
 
 	return &exec.Environment{
 		Context:           ctx,

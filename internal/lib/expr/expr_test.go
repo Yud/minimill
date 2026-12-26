@@ -213,6 +213,58 @@ func TestData(t *testing.T) {
 	}
 }
 
+func TestNullRendersAsNothing(t *testing.T) {
+	data := map[string]any{"x": nil, "m": map[string]any{"k": nil}, "s": "None"}
+	for src, want := range map[string]string{
+		"[{{ x }}]":               "[]",
+		"[{{ m.k }}]":             "[]",
+		"[{{ none }}]":            "[]",
+		"a {{ x }} b {{ m.k }} c": "a  b  c",
+		"{% for i in [1, 2] %}{{ x }}{% endfor %}.": ".",
+		"{{ 'None' }} {{ s }} None":                 "None None None",
+		"{{ 'a' if false }}|{{ x if true }}":        "|",
+	} {
+		got, err := render(t, src, data)
+		if err != nil || got != want {
+			t.Errorf("%q = %q, %v; want %q", src, got, err, want)
+		}
+	}
+}
+
+func TestDefaultReplacesNull(t *testing.T) {
+	data := map[string]any{"x": nil, "m": map[string]any{"k": nil}, "zero": 0, "empty": ""}
+	for src, want := range map[string]string{
+		"{{ x | default('d') }}":           "d",
+		"{{ x | d('d') }}":                 "d",
+		"{{ m.k | default('d') }}":         "d",
+		"{{ m.missing | default('d') }}":   "d",
+		"a {{ x | default('d') }} b":       "a d b",
+		"{{ zero | default('d') }}":        "0",
+		"{{ empty | default('d') }}":       "",
+		"{{ empty | default('d', true) }}": "d",
+	} {
+		got, err := render(t, src, data)
+		if err != nil || got != want {
+			t.Errorf("%q = %q, %v; want %q", src, got, err, want)
+		}
+	}
+}
+
+// gonja 2.10 changed these too. The tests pin what Minimill relies on.
+func TestReverseAndTextIndexing(t *testing.T) {
+	for src, want := range map[string]string{
+		"{{ [1, 3, 2] | reverse | list }}": "[2, 3, 1]",
+		"{{ 'héllo' | reverse }}":          "olléh",
+		"{{ 'héllo'[1] }}":                 "é",
+		"{{ 'héllo' | length }}":           "5",
+	} {
+		got, err := render(t, src, nil)
+		if err != nil || got != want {
+			t.Errorf("%q = %q, %v; want %q", src, got, err, want)
+		}
+	}
+}
+
 func TestLiteralBraces(t *testing.T) {
 	got, err := render(t, `{{ "{{" }} x }} {% raw %}{{ y }}{% endraw %}`, nil)
 	if err != nil || got != "{{ x }} {{ y }}" {

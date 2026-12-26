@@ -6,7 +6,7 @@ require (
 	github.com/aymanbagabas/go-udiff v0.4.2
 	github.com/dbos-inc/dbos-transact-golang v1.11.0
 	github.com/goccy/go-yaml v1.19.2
-	github.com/nikolalohinski/gonja/v2 v2.9.1
+	github.com/nikolalohinski/gonja/v2 v2.10.0
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	golang.org/x/term v0.49.0
 	golang.org/x/text v0.45.0
