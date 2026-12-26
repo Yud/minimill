@@ -214,7 +214,7 @@ func (r *runState) waitStep(sn string, s *configc.Step, step store.StepID, attem
 		if err != nil {
 			return began{}, err
 		}
-		return began{At: time.Now(), WorkItem: run.WorkItem}, nil
+		return began{At: wallNow(), WorkItem: run.WorkItem}, nil
 	}, dbos.WithStepName(wn+".start"))
 	if err != nil {
 		return "", "", err
@@ -436,7 +436,7 @@ func (r *runState) waitLoop(wn string, step store.StepID, attempt int, start tim
 		})
 	}
 	for seq := 1; ; seq++ {
-		now, err := dbos.RunAsStep(r.ctx, func(context.Context) (time.Time, error) { return time.Now(), nil }, dbos.WithStepName(fmt.Sprintf("%s.now%d", wn, seq)))
+		now, err := dbos.RunAsStep(r.ctx, func(context.Context) (time.Time, error) { return wallNow(), nil }, dbos.WithStepName(fmt.Sprintf("%s.now%d", wn, seq)))
 		if err != nil {
 			return "", "", err
 		}
@@ -482,7 +482,7 @@ func (r *runState) waitLoop(wn string, step store.StepID, attempt int, start tim
 			}
 		default: // the wait ran out
 			var at time.Time
-			if at, err = dbos.RunAsStep(r.ctx, func(context.Context) (time.Time, error) { return time.Now(), nil }, dbos.WithStepName(fmt.Sprintf("%s.woke%d", wn, seq))); err != nil {
+			if at, err = dbos.RunAsStep(r.ctx, func(context.Context) (time.Time, error) { return wallNow(), nil }, dbos.WithStepName(fmt.Sprintf("%s.woke%d", wn, seq))); err != nil {
 				return "", "", err
 			}
 			switch {

@@ -346,3 +346,67 @@ func TestRouteAfterRestart(t *testing.T) {
 		t.Fatalf("run = %+v\n%s", r, e.dump(run))
 	}
 }
+
+// restart stops Minimill as Ctrl-C does, and starts it again.
+func (e *env) restart(between func()) {
+	e.t.Helper()
+	e.stop()
+	e.core.Shutdown(time.Second)
+	between()
+	e.start()
+}
+
+// The timeout's wait ran out before the restart: its saved error must
+// still read as a timeout.
+func TestRouteAfterRestartTimedOut(t *testing.T) {
+	t.Parallel()
+	e := newRouteEnv(t, "1s", "true")
+	run := e.startRun("follow", map[string]any{"ticket": "ACME-1"})
+	e.openItem(run)
+	e.restart(func() {})
+	e.receiveFrom("github", prEvent("merged", "github.pr.merged", 1))
+	if r := e.wait(run, store.RunSucceeded, store.RunFailed); r.Outcome != "shipped" {
+		t.Fatalf("run = %+v\n%s", r, e.dump(run))
+	}
+}
+
+// A run the engine can't replay ends as failed instead of looking as if
+// it's still waiting, and goes on when retried from its route step.
+func TestRouteReplayMismatch(t *testing.T) {
+	t.Parallel()
+	for _, cancelled := range []bool{false, true} {
+		t.Run(fmt.Sprintf("cancelled=%v", cancelled), func(t *testing.T) {
+			t.Parallel()
+			e := newRouteEnv(t, "14d", "true")
+			run := e.startRun("follow", map[string]any{"ticket": "ACME-1"})
+			e.waiting(run)
+			e.restart(func() {
+				if _, err := e.st.DB().Exec(`UPDATE operation_outputs SET function_name = 'other' WHERE workflow_uuid = ? AND function_name LIKE '%.wait1'`, run); err != nil {
+					t.Fatal(err)
+				}
+			})
+			r := e.wait(run, store.RunFailed)
+			if !strings.Contains(r.Error, "other was recorded") || r.FailedStep == 0 {
+				t.Fatalf("run = %+v", r)
+			}
+			step := int64(r.FailedStep)
+			if cancelled {
+				// As a run left waiting by an older Minimill: ended by hand.
+				if _, err := e.st.DB().Exec(`UPDATE runs SET status = 'waiting', ended_at = NULL WHERE id = ?`, run); err != nil {
+					t.Fatal(err)
+				}
+				if err := e.core.CancelRun(context.Background(), run, ""); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := e.core.RetryFrom(context.Background(), run, step); err != nil {
+				t.Fatal(err)
+			}
+			e.waiting(run)
+			e.receiveFrom("github", prEvent("merged", "github.pr.merged", 1))
+			if r := e.wait(run, store.RunSucceeded, store.RunFailed); r.Outcome != "shipped" {
+				t.Fatalf("run = %+v\n%s", r, e.dump(run))
+			}
+		})
+	}
+}

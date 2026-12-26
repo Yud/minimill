@@ -98,26 +98,66 @@ func (e *aborted) Error() string    { return "aborted by you" }
 
 func (c *Core) runWorkflow(ctx dbos.Context, run string) (string, error) {
 	r := &runState{c: c, ctx: ctx, run: store.RunID(run)}
+	err := r.runAll()
+	if err != nil {
+		r.engineFailed(err)
+	}
+	return "", err
+}
+
+// engineFailed ends a run whose workflow stopped on an error of its own,
+// not a step's. The engine won't run it again, so without this it would
+// look as if it's still going. It isn't a DBOS step: the engine may be
+// what failed, as when a replay doesn't match the recorded steps.
+func (r *runState) engineFailed(cause error) {
+	if r.ctx.Err() != nil || errors.Is(cause, dbos.ErrConflictingWorkflowID) {
+		return // Minimill is stopping, the run was cancelled, or another execution has it
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.ctx), 10*time.Second)
+	defer cancel()
+	end := store.RunEnd{Status: store.RunFailed, Error: cause.Error(), Why: "Minimill couldn't continue it"}
+	// The step it was in, so you can retry from there.
+	if rows, err := r.c.o.Store.ReadModel().Steps(ctx, r.run); err == nil {
+		for _, s := range rows {
+			if s.Parent == 0 && s.EndedAt.IsZero() && s.Status != store.StepSuperseded {
+				end.FailedStep = s.ID
+			}
+		}
+	}
+	err := r.c.o.Store.Tx(ctx, func(q store.Querier) error { return r.c.o.Store.EndRun(ctx, q, r.run, end, time.Now()) })
+	if err != nil && !errors.Is(err, store.ErrRunEnded) {
+		r.c.o.Logger.Error("recording that a run failed", "run", string(r.run), "cause", cause, "err", err)
+	}
+}
+
+// wallNow is the time to save in a step and compare later. A live
+// time.Now() also has a monotonic reading, which comparisons use and saving
+// drops. A replay could then decide differently from the live run.
+func wallNow() time.Time { return time.Now().Round(0) }
+
+// runAll walks the run's workflow and records how it ended.
+func (r *runState) runAll() error {
+	c, run := r.c, string(r.run)
 	if _, err := r.tx("start", func(cx context.Context, q store.Querier) (int64, error) {
 		return 0, c.o.Store.StartRun(cx, q, r.run, time.Now())
 	}); err != nil {
-		return "", err
+		return err
 	}
-	def, err := dbos.RunAsStep(ctx, func(cx context.Context) (string, error) {
+	def, err := dbos.RunAsStep(r.ctx, func(cx context.Context) (string, error) {
 		d, err := c.o.Store.ReadModel().Definition(cx, r.run)
 		return string(d.Definition), err
 	}, dbos.WithStepName("definition"))
 	if err != nil {
-		return "", err
+		return err
 	}
 	if err := json.Unmarshal([]byte(def), &r.snap); err != nil {
-		return "", fmt.Errorf("run %s: definition: %w", run, err)
+		return fmt.Errorf("run %s: definition: %w", run, err)
 	}
 	root := r.snap.Workflows[r.snap.Workflow]
 	r.runData = map[string]any{"id": string(r.run), "workflow": r.snap.Workflow}
 	r.setRepoData()
 	r.root = &frame{wf: root, inputs: r.snap.Inputs, steps: map[string]any{}}
-	return "", r.finish(r.walk(r.root), root)
+	return r.finish(r.walk(r.root), root)
 }
 
 // finish ends the run from how the walk stopped.
@@ -138,7 +178,7 @@ func (r *runState) finish(walkErr error, root *configc.Workflow) error {
 	case errors.As(walkErr, &ab):
 		end.Status, end.FailedStep, end.Error = store.RunAborted, ab.step, "aborted by you"
 	default:
-		return walkErr // a run cancelled or a store error: nothing more to record
+		return walkErr // a run cancelled, or an engine error: see engineFailed
 	}
 	_, err := r.tx("end", func(cx context.Context, q store.Querier) (int64, error) {
 		return 0, r.c.o.Store.EndRun(cx, q, r.run, end, time.Now())
