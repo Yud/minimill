@@ -143,7 +143,7 @@ func TestProxyRewritesRedirects(t *testing.T) {
 		case "/same":
 			w.Header().Set("Location", "https://"+host+"/logs/2.txt")
 		default:
-			w.Header().Set("Location", "https://blob.example.com/logs/3.txt")
+			w.Header().Set("Location", "http://blob.example.com/logs/3.txt")
 		}
 		w.WriteHeader(http.StatusFound)
 	}, "real-token-1")
@@ -152,7 +152,7 @@ func TestProxyRewritesRedirects(t *testing.T) {
 	for path, want := range map[string]string{
 		"/relative": f.p.URL(f.host) + "/logs/1.txt?sig=a",
 		"/same":     f.p.URL(f.host) + "/logs/2.txt",
-		"/other":    "https://blob.example.com/logs/3.txt",
+		"/other":    "http://blob.example.com/logs/3.txt",
 	} {
 		resp, err := noFollow.Get(f.p.URL(f.host) + path)
 		if err != nil {

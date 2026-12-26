@@ -184,6 +184,9 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			resp, err = p.forward(r, target, body, fresh)
 		}
 	}
+	if err == nil && r.Method == http.MethodGet {
+		resp, err = p.followExternal(r.Context(), target, resp)
+	}
 	if err != nil {
 		p.log.Warn("proxy call failed", "method", r.Method, "host", host, "path", path, "err", err)
 		http.Error(w, "upstream request failed", http.StatusBadGateway)
@@ -205,6 +208,44 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(resp.StatusCode)
 	copyFlushing(w, resp.Body)
+}
+
+// maxExternalRedirects limits the redirects the proxy follows itself.
+const maxExternalRedirects = 5
+
+// followExternal follows a redirect to a host the proxy wasn't given, such
+// as GitHub's log downloads, which a caller that can only reach the proxy
+// can't follow. It follows only https, only for a GET, and sends a bare
+// request: no secret and none of the caller's headers. A redirect to an
+// allowed host is left for location to route back through the proxy.
+func (p *Proxy) followExternal(ctx context.Context, target string, resp *http.Response) (*http.Response, error) {
+	for i := 0; i < maxExternalRedirects; i++ {
+		switch resp.StatusCode {
+		case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther, http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
+		default:
+			return resp, nil
+		}
+		base, err := url.Parse(target)
+		if err != nil {
+			return resp, nil
+		}
+		u, err := base.Parse(resp.Header.Get("Location"))
+		if err != nil || u.Scheme != "https" || u.User != nil || p.hosts[strings.ToLower(u.Host)] {
+			return resp, nil
+		}
+		_ = resp.Body.Close()
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+		if err != nil {
+			return nil, err
+		}
+		next, err := p.opts.Transport.RoundTrip(req)
+		if err != nil {
+			return nil, err
+		}
+		resp, target = next, u.String()
+	}
+	_ = resp.Body.Close()
+	return nil, errors.New("too many redirects")
 }
 
 // location rewrites a redirect's Location, relative to target, so a
