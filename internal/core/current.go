@@ -60,16 +60,20 @@ func (c *Core) currentSources(ctx context.Context, t configc.Trigger) ([]sourceR
 		case query == "":
 			return nil, fmt.Errorf("%w: %s can't start runs", corec.ErrInvalid, src.own)
 		}
-		r := sourceResult{src: corec.TestSource{Connector: src.name, Scope: key, Event: src.own, Query: query, With: t.On.With, AskedAt: time.Now()}}
+		with, err := c.watchWith(ctx, t, src.manifest, src.own)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", corec.ErrInvalid, err)
+		}
+		r := sourceResult{src: corec.TestSource{Connector: src.name, Scope: key, Event: src.own, Query: query, With: with, AskedAt: time.Now()}}
 		var input json.RawMessage
-		if len(t.On.With) > 0 {
+		if len(with) > 0 {
 			var err error
-			if input, err = json.Marshal(t.On.With); err != nil {
+			if input, err = json.Marshal(with); err != nil {
 				return nil, err
 			}
 		}
 		res, err := c.o.Connectors.Poll(ctx, src.conn.Scope, src.name, []connector.Watch{{
-			ID: WatchID(query, t.On.With), Query: query, Input: input, Events: []string{src.own}, Current: true,
+			ID: WatchID(query, with), Query: query, Input: input, Events: []string{src.own}, Current: true,
 		}}, nil)
 		if err != nil {
 			r.src.Error = err.Error()

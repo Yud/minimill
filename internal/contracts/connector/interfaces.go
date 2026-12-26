@@ -34,7 +34,16 @@ type Interface struct {
 
 // InterfaceEvent is an event an interface defines.
 type InterfaceEvent struct {
-	Description   string          `json:"description"`
+	Description string `json:"description"`
+	// InputSchema is the parameters of the event, such as the branch to
+	// watch: what a trigger gives in on.with. Empty if it takes nothing.
+	// The query of a connector's event must accept the same parameters.
+	InputSchema json.RawMessage `json:"input_schema,omitempty"`
+	// ProjectRepo says the event is about the project's repo. Minimill
+	// adds it to the parameters as repo, so a trigger doesn't give it. It
+	// also adds the base branch from the project's settings as branch,
+	// when the trigger gives none and the settings have one.
+	ProjectRepo   bool            `json:"project_repo,omitempty"`
 	PayloadSchema json.RawMessage `json:"payload_schema"`
 }
 
@@ -118,6 +127,7 @@ var Interfaces = map[string]Interface{
 			"pr.merged":        {Description: "A watched PR was merged.", PayloadSchema: json.RawMessage(prSchema)},
 			"pr.closed":        {Description: "A watched PR was closed without merging.", PayloadSchema: json.RawMessage(prSchema)},
 			"pr.conflicted":    {Description: "A watched PR can't merge because of conflicts with its base branch.", PayloadSchema: json.RawMessage(conflictedSchema)},
+			"branch.updated":   {Description: "A branch of the project's repo got new commits, from a merge or a push. Several updates between two checks are one event, for the newest commit.", InputSchema: json.RawMessage(branchUpdatedInput), ProjectRepo: true, PayloadSchema: json.RawMessage(branchUpdatedSchema)},
 		},
 	},
 	Knowledge: {
@@ -508,6 +518,17 @@ const prFields = `
 const prRequired = `"key", "repo", "number", "url", "branch", "base"`
 
 const prSchema = `{"type": "object", "required": [` + prRequired + `], "properties": {` + prFields + `}}`
+
+const branchUpdatedInput = `{"type": "object", "required": ["repo"], "additionalProperties": false, "properties": {
+    "repo":   {"type": "string", "minLength": 1, "description": "the repo's path on its host"},
+    "branch": {"type": "string", "description": "the branch to watch; empty for the base branch"}}}`
+
+const branchUpdatedSchema = `{"type": "object", "required": ["repo", "branch", "sha", "previous_sha", "url"], "properties": {
+    "repo":         {"type": "string", "description": "owner/name"},
+    "branch":       {"type": "string"},
+    "sha":          {"type": "string", "description": "the branch's newest commit"},
+    "previous_sha": {"type": "string", "description": "its newest commit at the check before"},
+    "url":          {"type": "string", "description": "the newest commit's page"}}}`
 
 const checksSchema = `{"type": "object", "required": [` + prRequired + `, "sha", "conclusion", "failed_checks"], "properties": {` + prFields + `,
     "sha":           {"type": "string", "description": "the commit CI ran on"},

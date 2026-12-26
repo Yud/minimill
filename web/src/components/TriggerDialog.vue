@@ -21,6 +21,7 @@ import {
   inputField,
   opLabels,
   opsFor,
+  paramsOf,
   repeatWords,
   toExpression,
   type Condition,
@@ -61,7 +62,7 @@ const resourceWord = computed(() => (linked ? itemNoun.value : ''))
 
 // Who reports it: any connector implementing the interface event (the
 // default, so the trigger keeps working with another tracker or code
-// host), or only this one. Query parameters are this connector's own.
+// host), or only this one. Each has its own parameters.
 const ownEvent = computed(() => form.value.on.event === props.event.type)
 const reporters = computed(() => {
   const iface = props.event.interface
@@ -77,11 +78,13 @@ const reportedBy = computed({
   get: () => form.value.on.event,
   set: (v: string) => {
     form.value.on.event = v
-    if (v !== props.event.type) form.value.on.with = {}
+    // Keep what the other event takes too, such as the branch.
+    const takes = paramsOf(v, props.event)?.properties ?? {}
+    form.value.on.with = Object.fromEntries(Object.entries(form.value.on.with ?? {}).filter(([k]) => k in takes))
   },
 })
-const params = computed(() => (ownEvent.value ? Object.entries(props.event.query_input?.properties ?? {}) : []))
-const requiredParams = new Set(props.event.query_input?.required ?? [])
+const params = computed(() => Object.entries(paramsOf(form.value.on.event, props.event)?.properties ?? {}))
+const requiredParams = computed(() => new Set(paramsOf(form.value.on.event, props.event)?.required ?? []))
 
 // The filter: rows, or the expression as text when the rows can't show it.
 const parsed = fromExpression(form.value.on.if, fields)

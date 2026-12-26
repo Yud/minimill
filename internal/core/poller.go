@@ -429,7 +429,12 @@ func (c *Core) pollTargets(ctx context.Context) []pollTarget {
 		for _, src := range c.eventSources(ctx, b.Repo, b.On.Event) {
 			// A resource event: each of the project's open work items' links
 			// to that kind of resource, such as their PRs.
-			add(src, b.On.With, func(ref string) []watchedLink { return c.watchedLinks(ctx, b.Project, ref) })
+			with, err := c.watchWith(ctx, b, src.manifest, src.own)
+			if err != nil {
+				c.o.Logger.Warn("can't watch a trigger's event", "trigger", b.ID, "event", src.own, "err", err)
+				continue
+			}
+			add(src, with, func(ref string) []watchedLink { return c.watchedLinks(ctx, b.Project, ref) })
 		}
 	}
 	// Runs waiting for events: their work item's links, for the events

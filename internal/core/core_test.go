@@ -50,6 +50,8 @@ type fakeWorkspaces struct {
 	// strict records each command's Strict; a strict command that fails
 	// is blocked by the fake rule "test rule".
 	strict []bool
+	// remote is your checkout's origin remote.
+	remote string
 }
 
 func (w *fakeWorkspaces) Ensure(ctx context.Context, spec workspace.Spec) (workspace.Workspace, error) {
@@ -114,7 +116,7 @@ func (w *fakeWorkspaces) Commit(context.Context, workspace.Workspace, string) (s
 }
 func (w *fakeWorkspaces) Reset(context.Context, workspace.Workspace, string) error { return nil }
 func (w *fakeWorkspaces) Check(context.Context, workspace.Spec) error              { return w.checkErr }
-func (w *fakeWorkspaces) Remote(context.Context, string) (string, error)           { return "", nil }
+func (w *fakeWorkspaces) Remote(context.Context, string) (string, error)           { return w.remote, nil }
 func (w *fakeWorkspaces) Diff(context.Context, workspace.Workspace, string, string) (string, error) {
 	return "", nil
 }
@@ -173,12 +175,15 @@ func (f *fakeConnectors) Manifest(ctx context.Context, scope base.Scope, name st
 			Events: map[string]connector.EventDef{
 				"github.checks.completed": {Resource: "pr", Example: json.RawMessage(`{"conclusion": "failure", "url": "https://github.com/acme/app/pull/1"}`)},
 				"github.pr.merged":        {Resource: "pr", PayloadSchema: json.RawMessage(`{"type":"object","properties":{"number":{"type":"integer"},"base":{"type":"string"},"url":{"type":"string"}}}`)},
+				// A query event: about a branch, not a resource.
+				"github.branch.updated": {Query: "branch.head", PayloadSchema: json.RawMessage(`{"type":"object","properties":{"repo":{"type":"string"},"branch":{"type":"string"},"sha":{"type":"string"},"previous_sha":{"type":"string"},"url":{"type":"string"}}}`)},
 			},
+			Queries: map[string]connector.Operation{"branch.head": {InputSchema: json.RawMessage(`{"type":"object","required":["repo"],"additionalProperties":false,"properties":{"repo":{"type":"string"},"branch":{"type":"string"}}}`)}},
 			Actions: map[string]connector.Operation{"pr.open": {Outward: true, Creates: "pr", Agent: true}},
 			Implements: map[string]connector.Implementation{connector.CodeHost: {
 				Version: 1,
 				Actions: map[string]string{"pr.open": "pr.open"},
-				Events:  map[string]string{"checks.completed": "github.checks.completed", "pr.merged": "github.pr.merged"},
+				Events:  map[string]string{"checks.completed": "github.checks.completed", "pr.merged": "github.pr.merged", "branch.updated": "github.branch.updated"},
 			}},
 			Match: connector.Match{URLs: []string{"https://github.com/"}},
 			Git:   &connector.Git{Hosts: []string{"github.com"}, Username: "x-access-token"},

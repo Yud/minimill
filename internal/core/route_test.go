@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Yud/minimill/internal/contracts/connector"
 	corec "github.com/Yud/minimill/internal/contracts/core"
 	"github.com/Yud/minimill/internal/contracts/store"
 	"github.com/Yud/minimill/internal/core"
@@ -172,6 +173,34 @@ func TestRouteStep(t *testing.T) {
 	if ws, _ := e.st.ReadModel().RouteWaits(context.Background()); len(ws) != 0 {
 		t.Fatalf("still waiting: %+v", ws)
 	}
+}
+
+// TestBranchEventReachesItsTriggerWhileARunWaits: a run waits on its PR,
+// and a branch update, which no wait names, still starts its trigger.
+func TestBranchEventReachesItsTriggerWhileARunWaits(t *testing.T) {
+	t.Parallel()
+	e := newEnvWith(t, map[string]string{
+		"work/.minimill.yaml":                               "connectors:\n  github: {}\n",
+		"work/app/.minimill/workflows/follow/workflow.yaml": fmt.Sprintf(followWorkflow, "14d"),
+		"work/app/.minimill/workflows/fix/workflow.yaml":    fmt.Sprintf(fixChild, "true"),
+		"work/app/.minimill/workflows/merged/workflow.yaml": mergedChild,
+		"work/app/.minimill/workflows/pick/workflow.yaml":   fmt.Sprintf(echoWorkflow, "pick", "true"),
+		".minimill/triggers.yaml":                           "- { id: trg_pull, workflow: pick, project: app, on: { event: code_host.branch.updated, with: { branch: main } }, work_item: { key: \"{{ event.id }}\" }, inputs: { ticket: \"{{ event.payload.sha }}\" } }\n",
+	}, false, func(e *env) { e.pollEvery, e.ws.remote = 100*time.Millisecond, "git@github.com:acme/app.git" })
+	run := e.startRun("follow", map[string]any{"ticket": "ACME-1"})
+	e.waiting(run)
+
+	watch := core.WatchID("branch.head", map[string]any{"repo": "acme/app", "branch": "main"})
+	ev := connector.Event{
+		ID: "acme/app:main:b2", Type: "github.branch.updated", OccurredAt: time.Now(), Watches: []string{watch},
+		Payload: json.RawMessage(`{"repo": "acme/app", "branch": "main", "sha": "b2", "previous_sha": "b1", "url": "https://github.com/acme/app/commit/b2"}`),
+	}
+	e.receiveFrom("github", ev)
+	d := e.decisionFrom("github", ev.ID, "trg_pull")
+	if d.Outcome != store.DecisionStarted || d.Run == "" {
+		t.Fatalf("decision = %+v", d)
+	}
+	e.wait(string(d.Run), store.RunSucceeded)
 }
 
 // TestRouteChildFails: a child that fails goes to your inbox, and the
