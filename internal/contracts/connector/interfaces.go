@@ -40,11 +40,24 @@ type InterfaceEvent struct {
 	// The query of a connector's event must accept the same parameters.
 	InputSchema json.RawMessage `json:"input_schema,omitempty"`
 	// ProjectRepo says the event is about the project's repo. Minimill
-	// adds it to the parameters as repo, so a trigger doesn't give it. It
-	// also adds the base branch from the project's settings as branch,
-	// when the trigger gives none and the settings have one.
+	// adds it to the parameters as repo, so a trigger doesn't give it. If
+	// the event takes a branch (TakesBranch), it also adds the base branch
+	// from the project's settings as branch, when the trigger gives none
+	// and the settings have one.
 	ProjectRepo   bool            `json:"project_repo,omitempty"`
 	PayloadSchema json.RawMessage `json:"payload_schema"`
+}
+
+// TakesBranch says the event's parameters have a branch.
+func (e InterfaceEvent) TakesBranch() bool {
+	var s struct {
+		Properties map[string]json.RawMessage `json:"properties"`
+	}
+	if json.Unmarshal(e.InputSchema, &s) != nil {
+		return false
+	}
+	_, ok := s.Properties["branch"]
+	return ok
 }
 
 // Implementation is how a connector implements an interface: the
@@ -103,6 +116,12 @@ var Interfaces = map[string]Interface{
 				OutputSchema: json.RawMessage(prOpenOutput),
 				Outward:      true,
 			},
+			"pr.comment": {
+				Description:  "Add a comment to a PR, as the account the connector uses.",
+				InputSchema:  json.RawMessage(prCommentInput),
+				OutputSchema: json.RawMessage(prCommentOutput),
+				Outward:      true,
+			},
 		},
 		Reads: map[string]Operation{
 			"checks.logs": {
@@ -122,12 +141,18 @@ var Interfaces = map[string]Interface{
 			},
 		},
 		Events: map[string]InterfaceEvent{
-			"checks.completed": {Description: "CI finished on a watched PR's newest commit: it passed or failed.", PayloadSchema: json.RawMessage(checksSchema)},
-			"review.submitted": {Description: "Someone reviewed a watched PR: approved it, asked for changes, or commented.", PayloadSchema: json.RawMessage(reviewSchema)},
-			"pr.merged":        {Description: "A watched PR was merged.", PayloadSchema: json.RawMessage(prSchema)},
-			"pr.closed":        {Description: "A watched PR was closed without merging.", PayloadSchema: json.RawMessage(prSchema)},
-			"pr.conflicted":    {Description: "A watched PR can't merge because of conflicts with its base branch.", PayloadSchema: json.RawMessage(conflictedSchema)},
-			"branch.updated":   {Description: "A branch of the project's repo got new commits, from a merge or a push. Several updates between two checks are one event, for the newest commit.", InputSchema: json.RawMessage(branchUpdatedInput), ProjectRepo: true, PayloadSchema: json.RawMessage(branchUpdatedSchema)},
+			"checks.completed":        {Description: "CI finished on a watched PR's newest commit: it passed or failed.", PayloadSchema: json.RawMessage(checksSchema)},
+			"review.submitted":        {Description: "Someone gave feedback on a watched PR: approved it, asked for changes, or commented with no verdict. One event per person per check, for their latest.", PayloadSchema: json.RawMessage(reviewSchema)},
+			"pr.merged":               {Description: "A watched PR was merged.", PayloadSchema: json.RawMessage(prSchema)},
+			"pr.closed":               {Description: "A watched PR was closed without merging.", PayloadSchema: json.RawMessage(prSchema)},
+			"pr.conflicted":           {Description: "A watched PR can't merge because of conflicts with its base branch.", PayloadSchema: json.RawMessage(conflictedSchema)},
+			"pr.opened":               {Description: "A PR was opened in the project's repo, in any state. One opened and merged between two checks is still reported, with its current state.", InputSchema: json.RawMessage(repoInput), ProjectRepo: true, PayloadSchema: json.RawMessage(repoPRSchema)},
+			"pr.ready":                {Description: "A draft PR in the project's repo was marked ready for review.", InputSchema: json.RawMessage(repoInput), ProjectRepo: true, PayloadSchema: json.RawMessage(repoPRSchema)},
+			"pr.updated":              {Description: "A PR in the project's repo got new commits. Several between two checks are one event, for the newest.", InputSchema: json.RawMessage(repoInput), ProjectRepo: true, PayloadSchema: json.RawMessage(prUpdatedSchema)},
+			"pr.review_requested":     {Description: "Someone asked the account the connector uses to review a PR in the project's repo.", InputSchema: json.RawMessage(repoInput), ProjectRepo: true, PayloadSchema: json.RawMessage(repoPRSchema)},
+			"branch.checks_completed": {Description: "CI finished on a branch's newest commit: it passed or failed.", InputSchema: json.RawMessage(branchUpdatedInput), ProjectRepo: true, PayloadSchema: json.RawMessage(branchChecksSchema)},
+			"tag.created":             {Description: "A tag was created in the project's repo.", InputSchema: json.RawMessage(repoInput), ProjectRepo: true, PayloadSchema: json.RawMessage(tagCreatedSchema)},
+			"branch.updated":          {Description: "A branch of the project's repo got new commits, from a merge or a push. Several updates between two checks are one event, for the newest commit.", InputSchema: json.RawMessage(branchUpdatedInput), ProjectRepo: true, PayloadSchema: json.RawMessage(branchUpdatedSchema)},
 		},
 	},
 	Knowledge: {
@@ -432,6 +457,22 @@ const prOpenOutput = `{
   }
 }`
 
+const prCommentInput = `{
+  "type": "object",
+  "required": ["repo", "number", "body"],
+  "properties": {
+    ` + repoProp + `,
+    "number": {"type": "integer", "minimum": 1},
+    "body":   {"type": "string", "minLength": 1}
+  }
+}`
+
+const prCommentOutput = `{
+  "type": "object",
+  "required": ["url"],
+  "properties": {"url": {"type": "string", "description": "the comment's page"}}
+}`
+
 const checksLogsInput = `{
   "type": "object",
   "required": ["repo", "sha"],
@@ -522,6 +563,37 @@ const prSchema = `{"type": "object", "required": [` + prRequired + `], "properti
 const branchUpdatedInput = `{"type": "object", "required": ["repo"], "additionalProperties": false, "properties": {
     "repo":   {"type": "string", "minLength": 1, "description": "the repo's path on its host"},
     "branch": {"type": "string", "description": "the branch to watch; empty for the base branch"}}}`
+
+const repoInput = `{"type": "object", "required": ["repo"], "additionalProperties": false, "properties": {
+    "repo": {"type": "string", "minLength": 1, "description": "the repo's path on its host"}}}`
+
+// repoPRSchema is a PR event about the whole repo: the usual fields, who
+// opened it, whether it's a draft, and its state when reported.
+const repoPRSchema = `{"type": "object", "required": [` + prRequired + `, "draft", "author", "state"], "properties": {` + prFields + `,
+    "draft":  {"type": "boolean", "description": "the PR is a draft"},
+    "author": {"type": "string", "description": "the login of who opened the PR"},
+    "state":  {"type": "string", "enum": ["open", "merged", "closed"], "description": "the PR's state when reported, which may be after it was opened"}}}`
+
+const prUpdatedSchema = `{"type": "object", "required": [` + prRequired + `, "draft", "author", "state", "sha", "previous_sha"], "properties": {` + prFields + `,
+    "draft":        {"type": "boolean", "description": "the PR is a draft"},
+    "author":       {"type": "string", "description": "the login of who opened the PR"},
+    "state":        {"type": "string", "enum": ["open", "merged", "closed"]},
+    "sha":          {"type": "string", "description": "the PR's newest commit"},
+    "previous_sha": {"type": "string", "description": "its newest commit at the check before"}}}`
+
+const branchChecksSchema = `{"type": "object", "required": ["repo", "branch", "sha", "conclusion", "failed_checks", "url"], "properties": {
+    "repo":          {"type": "string", "description": "owner/name"},
+    "branch":        {"type": "string"},
+    "sha":           {"type": "string", "description": "the commit CI ran on"},
+    "conclusion":    {"type": "string", "enum": ["success", "failure"]},
+    "failed_checks": {"type": "array", "items": {"type": "string"}, "description": "the names of the checks that failed"},
+    "url":           {"type": "string", "description": "the commit's page"}}}`
+
+const tagCreatedSchema = `{"type": "object", "required": ["repo", "tag", "sha", "url"], "properties": {
+    "repo": {"type": "string", "description": "owner/name"},
+    "tag":  {"type": "string"},
+    "sha":  {"type": "string", "description": "the commit the tag points to"},
+    "url":  {"type": "string", "description": "the tag's page"}}}`
 
 const branchUpdatedSchema = `{"type": "object", "required": ["repo", "branch", "sha", "previous_sha", "url"], "properties": {
     "repo":         {"type": "string", "description": "owner/name"},

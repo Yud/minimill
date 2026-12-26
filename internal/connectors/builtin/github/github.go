@@ -87,12 +87,13 @@ func (c *Connector) Manifest() connectorsdk.Manifest {
 		Implements: map[string]connectorsdk.Implementation{
 			connectorsdk.CodeHost: {
 				Version: 1,
-				Actions: map[string]string{"pr.open": "pr.open"},
+				Actions: map[string]string{"pr.open": "pr.open", "pr.comment": "pr.comment"},
 				Reads:   map[string]string{"checks.logs": ReadChecksLogs, "pr.review_comments": ReadReviewComments, "pr.get": ReadPRGet},
 				Events: map[string]string{
 					"checks.completed": EventChecks, "review.submitted": EventReview,
 					"pr.merged": EventMerged, "pr.closed": EventClosed, "pr.conflicted": EventConflicted,
-					"branch.updated": EventBranchUpdated,
+					"branch.updated": EventBranchUpdated, "pr.opened": EventPROpened, "pr.ready": EventPRReady, "pr.updated": EventPRUpdated,
+					"pr.review_requested": EventPRReviewRequested, "branch.checks_completed": EventBranchChecks, "tag.created": EventTagCreated,
 				},
 			},
 		},
@@ -135,6 +136,12 @@ func (c *Connector) Manifest() connectorsdk.Manifest {
 				Outward:      true,
 				Creates:      "pr",
 			},
+			"pr.comment": {
+				Description:  "Add a comment to a pull request.",
+				InputSchema:  json.RawMessage(prCommentInput),
+				OutputSchema: json.RawMessage(prCommentOutput),
+				Outward:      true,
+			},
 		},
 		Reads: map[string]connectorsdk.Operation{
 			ReadChecksLogs: {Description: "The checks that failed on a commit, with the end of each GitHub Actions job's log.",
@@ -157,11 +164,35 @@ func (c *Connector) Manifest() connectorsdk.Manifest {
 				PayloadSchema: json.RawMessage(conflictedSchema), Example: json.RawMessage(conflictedExample)},
 			EventBranchUpdated: {Query: QueryBranch, Description: "A branch of the project's repo got new commits, from a merge or a push.",
 				PayloadSchema: json.RawMessage(branchUpdatedSchema), Example: json.RawMessage(branchUpdatedExample)},
+			EventPROpened: {Query: QueryPRs, Description: "A PR was opened in the repo, in any state.",
+				PayloadSchema: json.RawMessage(repoPRSchema), Example: json.RawMessage(repoPRExample)},
+			EventPRReady: {Query: QueryPRs, Description: "A draft PR was marked ready for review.",
+				PayloadSchema: json.RawMessage(repoPRSchema), Example: json.RawMessage(repoPRExample)},
+			EventPRUpdated: {Query: QueryPRs, Description: "A PR got new commits.",
+				PayloadSchema: json.RawMessage(prUpdatedSchema), Example: json.RawMessage(prUpdatedExample)},
+			EventPRReviewRequested: {Query: QueryPRs, Description: "Someone asked the account whose token is used to review a PR.",
+				PayloadSchema: json.RawMessage(repoPRSchema), Example: json.RawMessage(repoPRExample)},
+			EventBranchChecks: {Query: QueryBranchChecks, Description: "CI finished on a branch's newest commit: it passed or failed.",
+				PayloadSchema: json.RawMessage(branchChecksSchema), Example: json.RawMessage(branchChecksExample)},
+			EventTagCreated: {Query: QueryTags, Description: "A tag was created in the repo.",
+				PayloadSchema: json.RawMessage(tagCreatedSchema), Example: json.RawMessage(tagCreatedExample)},
 		},
 		Queries: map[string]connectorsdk.Operation{
 			QueryBranch: {
 				Description: "The newest commit of a branch, in a repo.",
 				InputSchema: json.RawMessage(branchInput),
+			},
+			QueryBranchChecks: {
+				Description: "How CI went on the newest commit of a branch, in a repo.",
+				InputSchema: json.RawMessage(branchInput),
+			},
+			QueryPRs: {
+				Description: "The PRs of a repo, in any state.",
+				InputSchema: json.RawMessage(repoOnlyInput),
+			},
+			QueryTags: {
+				Description: "The tags of a repo.",
+				InputSchema: json.RawMessage(repoOnlyInput),
 			},
 		},
 		Auth:         []connectorsdk.CredentialKind{connectorsdk.CredentialToken},
@@ -357,6 +388,23 @@ func (c *Connector) Act(ctx context.Context, name string, input json.RawMessage,
 			return nil, connectorsdk.Errorf(connectorsdk.ErrInvalidInput, "pr.open: %v", err)
 		}
 		return c.openPR(ctx, in)
+	case "pr.comment":
+		var in struct {
+			Repo   string `json:"repo"`
+			Number int    `json:"number"`
+			Body   string `json:"body"`
+		}
+		if err := json.Unmarshal(input, &in); err != nil {
+			return nil, connectorsdk.Errorf(connectorsdk.ErrInvalidInput, "pr.comment: %v", err)
+		}
+		var out struct {
+			HTMLURL string `json:"html_url"`
+		}
+		path := fmt.Sprintf("/repos/%s/issues/%d/comments", in.Repo, in.Number)
+		if err := c.client().Do(ctx, http.MethodPost, path, map[string]any{"body": in.Body}, &out); err != nil {
+			return nil, err
+		}
+		return map[string]any{"url": out.HTMLURL}, nil
 	}
 	return nil, connectorsdk.Errorf(connectorsdk.ErrUnsupported, "github has no action %q", name)
 }

@@ -1,6 +1,7 @@
 package github
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -64,6 +65,11 @@ type cursor struct {
 	PRs map[string]prSnapshot `json:"prs"`
 	// Branches is each watched branch's newest commit seen, by watch id.
 	Branches map[string]string `json:"branches,omitempty"`
+	// Checks is each watched branch's "sha:result" last seen. Tags is each
+	// watched repo's tag names, and Repos its PR marks, by watch id.
+	Checks map[string]string     `json:"checks,omitempty"`
+	Tags   map[string][]string   `json:"tags,omitempty"`
+	Repos  map[string]repoCursor `json:"repos,omitempty"`
 }
 
 // pr is a PR as the GraphQL query returns it.
@@ -79,14 +85,7 @@ type pr struct {
 	Mergeable   string `json:"mergeable"` // MERGEABLE, CONFLICTING, UNKNOWN
 	Author      *actor `json:"author"`
 	Reviews     struct {
-		Nodes []struct {
-			DatabaseID  int64  `json:"databaseId"`
-			State       string `json:"state"`
-			Body        string `json:"body"`
-			URL         string `json:"url"`
-			Author      *actor `json:"author"`
-			SubmittedAt string `json:"submittedAt"`
-		} `json:"nodes"`
+		Nodes []reviewNode `json:"nodes"`
 	} `json:"reviews"`
 	Commits struct {
 		Nodes []struct {
@@ -108,6 +107,20 @@ type pr struct {
 		} `json:"nodes"`
 	} `json:"commits"`
 }
+
+// reviewNode is a review as the GraphQL query returns it.
+type reviewNode struct {
+	DatabaseID  int64  `json:"databaseId"`
+	State       string `json:"state"`
+	Body        string `json:"body"`
+	URL         string `json:"url"`
+	Author      *actor `json:"author"`
+	SubmittedAt string `json:"submittedAt"`
+}
+
+// hasVerdict says a review approves or asks for changes, rather than
+// only commenting.
+func hasVerdict(state string) bool { return state == "APPROVED" || state == "CHANGES_REQUESTED" }
 
 // actor is a GitHub account; nil when it was deleted.
 type actor struct {
@@ -157,18 +170,64 @@ func (c *Connector) Poll(ctx context.Context, watches []connectorsdk.Watch, raw 
 	next := cursor{PRs: map[string]prSnapshot{}, Branches: map[string]string{}}
 	events := []connectorsdk.Event{}
 	for _, w := range watches {
-		if w.Query != QueryBranch || w.Current || !slices.Contains(w.Events, EventBranchUpdated) {
+		if w.Current {
 			continue
 		}
-		ev, sha, err := c.pollBranch(ctx, w, last.Branches[w.ID])
-		if err != nil {
-			return connectorsdk.PollResult{}, err
-		}
-		if sha != "" {
-			next.Branches[w.ID] = sha
-		}
-		if ev != nil {
-			events = append(events, *ev)
+		switch {
+		case w.Query == QueryBranch && slices.Contains(w.Events, EventBranchUpdated):
+			ev, sha, err := c.pollBranch(ctx, w, last.Branches[w.ID])
+			if err != nil {
+				return connectorsdk.PollResult{}, err
+			}
+			if sha != "" {
+				next.Branches[w.ID] = sha
+			}
+			if ev != nil {
+				events = append(events, *ev)
+			}
+		case w.Query == QueryBranchChecks && slices.Contains(w.Events, EventBranchChecks):
+			ev, mark, err := c.pollBranchChecks(ctx, w, last.Checks[w.ID])
+			if err != nil {
+				return connectorsdk.PollResult{}, err
+			}
+			if mark != "" {
+				if next.Checks == nil {
+					next.Checks = map[string]string{}
+				}
+				next.Checks[w.ID] = mark
+			}
+			if ev != nil {
+				events = append(events, *ev)
+			}
+		case w.Query == QueryTags && slices.Contains(w.Events, EventTagCreated):
+			prev, seen := last.Tags[w.ID]
+			evs, tags, err := c.pollTags(ctx, w, prev, seen)
+			if err != nil {
+				return connectorsdk.PollResult{}, err
+			}
+			if tags != nil {
+				if next.Tags == nil {
+					next.Tags = map[string][]string{}
+				}
+				next.Tags[w.ID] = tags
+			}
+			events = append(events, evs...)
+		case w.Query == QueryPRs:
+			var prev *repoCursor
+			if p, ok := last.Repos[w.ID]; ok {
+				prev = &p
+			}
+			evs, rc, err := c.pollPRs(ctx, w, prev)
+			if err != nil {
+				return connectorsdk.PollResult{}, err
+			}
+			if rc != nil {
+				if next.Repos == nil {
+					next.Repos = map[string]repoCursor{}
+				}
+				next.Repos[w.ID] = *rc
+			}
+			events = append(events, evs...)
 		}
 	}
 	for start := 0; start < len(ws); start += prsPerQuery {
@@ -225,25 +284,50 @@ func (c *Connector) Poll(ctx context.Context, watches []connectorsdk.Watch, raw 
 // It returns the commit to keep in the cursor: empty when the branch is
 // gone, and the old one when the watch's input can't be read.
 func (c *Connector) pollBranch(ctx context.Context, w connectorsdk.Watch, prev string) (*connectorsdk.Event, string, error) {
-	var in struct {
-		Repo   string `json:"repo"`
-		Branch string `json:"branch"`
+	h, err := c.branchHead(ctx, w)
+	if err != nil {
+		return nil, "", err
 	}
-	if json.Unmarshal(w.Input, &in) != nil || !repoName.MatchString(in.Repo) {
+	if h == nil {
 		return nil, prev, nil
 	}
-	if in.Branch == "" {
-		var repo struct {
+	if h.gone || prev == "" || prev == h.sha {
+		return nil, h.sha, nil
+	}
+	payload, _ := json.Marshal(map[string]any{"repo": h.repo, "branch": h.branch, "sha": h.sha, "previous_sha": prev, "url": h.url})
+	return &connectorsdk.Event{
+		ID: h.repo + ":" + h.branch + ":" + h.sha, Type: EventBranchUpdated,
+		Payload: payload, Watches: []string{w.ID},
+	}, h.sha, nil
+}
+
+// head is a branch's newest commit. gone says the repo or the branch
+// doesn't exist.
+type head struct {
+	repo, branch, sha, url string
+	gone                   bool
+}
+
+// branchHead finds the newest commit of the branch a watch's input names,
+// the repo's default branch when it names none. It returns nil when the
+// input can't be read.
+func (c *Connector) branchHead(ctx context.Context, w connectorsdk.Watch) (*head, error) {
+	repo, branch, ok := watchRepo(w)
+	if !ok {
+		return nil, nil
+	}
+	if branch == "" {
+		var r struct {
 			DefaultBranch string `json:"default_branch"`
 		}
-		err := c.client().Do(ctx, http.MethodGet, "/repos/"+in.Repo, nil, &repo)
+		err := c.client().Do(ctx, http.MethodGet, "/repos/"+repo, nil, &r)
 		if connectorsdk.KindOf(err) == connectorsdk.ErrNotFound {
-			return nil, "", nil // gone: forget it
+			return &head{gone: true}, nil
 		}
 		if err != nil {
-			return nil, "", err
+			return nil, err
 		}
-		in.Branch = repo.DefaultBranch
+		branch = r.DefaultBranch
 	}
 	var got struct {
 		Commit struct {
@@ -251,22 +335,14 @@ func (c *Connector) pollBranch(ctx context.Context, w connectorsdk.Watch, prev s
 			HTMLURL string `json:"html_url"`
 		} `json:"commit"`
 	}
-	err := c.client().Do(ctx, http.MethodGet, fmt.Sprintf("/repos/%s/branches/%s", in.Repo, url.PathEscape(in.Branch)), nil, &got)
+	err := c.client().Do(ctx, http.MethodGet, fmt.Sprintf("/repos/%s/branches/%s", repo, url.PathEscape(branch)), nil, &got)
 	if connectorsdk.KindOf(err) == connectorsdk.ErrNotFound {
-		return nil, "", nil // gone: forget it
+		return &head{gone: true}, nil
 	}
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
-	sha := got.Commit.SHA
-	if prev == "" || prev == sha {
-		return nil, sha, nil
-	}
-	payload, _ := json.Marshal(map[string]any{"repo": in.Repo, "branch": in.Branch, "sha": sha, "previous_sha": prev, "url": got.Commit.HTMLURL})
-	return &connectorsdk.Event{
-		ID: in.Repo + ":" + in.Branch + ":" + sha, Type: EventBranchUpdated,
-		Payload: payload, Watches: []string{w.ID},
-	}, sha, nil
+	return &head{repo: repo, branch: branch, sha: got.Commit.SHA, url: got.Commit.HTMLURL}, nil
 }
 
 // repoName is a repo as owner/name.
@@ -321,6 +397,7 @@ func compare(ref, repo string, p pr, prev prSnapshot, seen bool, since time.Time
 			map[string]any{"sha": snap.SHA, "conclusion": snap.CI, "failed_checks": failed}))
 	}
 
+	var reviews []reviewNode
 	for _, r := range p.Reviews.Nodes {
 		// A pending review already has the id it keeps once submitted, and
 		// its author sees it (here, the account Minimill polls with). It
@@ -337,6 +414,17 @@ func compare(ref, repo string, p pr, prev prSnapshot, seen bool, since time.Time
 		if !seen && !submittedAfter(r.SubmittedAt, since) {
 			continue
 		}
+		// One event per person per check: a verdict beats a comment, and
+		// among the same kind the newest wins.
+		i := slices.IndexFunc(reviews, func(x reviewNode) bool { return x.Author.login() == r.Author.login() })
+		if i < 0 {
+			reviews = append(reviews, r)
+		} else if hasVerdict(r.State) || !hasVerdict(reviews[i].State) {
+			reviews[i] = r
+		}
+	}
+	slices.SortFunc(reviews, func(a, b reviewNode) int { return cmp.Compare(a.DatabaseID, b.DatabaseID) })
+	for _, r := range reviews {
 		out = append(out, event(fmt.Sprintf("review:%d", r.DatabaseID), EventReview,
 			map[string]any{"state": strings.ToLower(r.State), "author": r.Author.login(), "pr_author": p.Author.login(), "body": r.Body, "review_url": r.URL}))
 	}
