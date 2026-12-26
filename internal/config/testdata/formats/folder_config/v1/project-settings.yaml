@@ -1,0 +1,3 @@
+base_from_ticket: { field: labels, regex: "^base:(.+)$", branch: "release/$1" }
+strict: true
+strict_off: [wf_abcdef]

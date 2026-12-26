@@ -1,0 +1,34 @@
+version: 1
+runtime: claude-code
+connectors:
+  linear:
+    config: { team: MIN }
+    credential: { kind: token, ref: "env://LINEAR_TOKEN" }
+    poll_every: 5m
+  jira:
+    credential: { kind: basic, username: you@example.com, ref: "env://JIRA_TOKEN" }
+runtimes:
+  claude-code:
+    login: { kind: oauth_token, ref: "env://CLAUDE_TOKEN" }
+interfaces:
+  tracker: linear
+git:
+  user_name: Minimill
+  user_email: minimill@example.com
+env:
+  pass: [HOME, "AWS_*"]
+agents:
+  dev: { runtime: claude-code, model: sonnet, permissions: { allow: [] } }
+workflows:
+  w:
+    vars: { greeting: hello }
+limits:
+  agents: 3
+base: main
+commands: { test: make test }
+setup: make setup
+repos:
+  backend:
+    base: develop
+    commands: { test: go test ./... }
+    setup: go mod download

@@ -1,0 +1,6 @@
+version: 1
+triggers:
+  - workflow: w
+    project: proj
+    on: { event: code_host.pr.merged }
+    work_item: { match: links }

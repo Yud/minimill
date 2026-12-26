@@ -1,0 +1,75 @@
+version: 1
+name: w
+id: wf_abcdef123456
+description: Uses the fields a workflow has.
+inputs:
+  title: { type: string, required: true, description: What to do. }
+  size: { type: number, default: 3 }
+  fast: { type: boolean }
+  level: { type: enum, values: [low, high], default: low }
+  extra: { type: object }
+vars:
+  greeting: hello
+workspace:
+  source: new_branch
+  base: "{{ inputs.base or repo.base }}"
+  branch: "minimill/{{ run.id }}"
+outcomes:
+  done: succeeded
+  rejected: failed
+output:
+  summary: "{{ steps.build.output.exit_code }}"
+steps:
+  - id: build
+    name: Build
+    shell: make build
+    env: { MODE: fast, JOBS: 4, DEBUG: false }
+    allow_failure: true
+    retry: { attempts: 3, backoff: 1s, factor: 2, max_backoff: 1m, within: 10m }
+    timeout: 5m
+    creates:
+      - { title: Log, url: "https://example.com/{{ run.id }}" }
+      - { title: Report, file: out/report.csv }
+    notify: { title: Built, body: "**ok**", link: "https://example.com" }
+  - id: ask
+    ask_human:
+      message: Ready?
+      show: [diff, "{{ inputs.title }}"]
+      choices:
+        - approve
+        - reject: { end: rejected }
+  - id: code
+    agent: dev
+    prompt_file: prompts/p.md
+    output_schema: schemas/out.json
+    permissions: { allow: [] }
+    tools: [linear.read]
+    stall_timeout: 1m
+  - id: write
+    agent: dev
+    prompt: "Do {{ inputs.title }}."
+  - id: publish
+    action: git.push
+    with: { message: hi }
+  - id: pick
+    branch:
+      - name: first
+        when: "inputs.fast"
+        shell: make fast
+      - name: second
+        else: true
+        uses: child
+        with: { a: 1 }
+  - id: follow
+    route:
+      on:
+        - { event: code_host.pr.updated, if: "event.payload.base == run.base", run: child, with: { a: 1 } }
+        - { every: 1h, run: child }
+      done_when: [done]
+      timeout: 2d
+  - id: loop
+    uses: child
+    repeat: { until: "steps.loop.output.done", max: 3 }
+  - id: shared
+    step: gate
+  - end: done

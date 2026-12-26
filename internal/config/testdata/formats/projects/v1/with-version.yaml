@@ -1,0 +1,3 @@
+version: 1
+projects:
+  - { id: prj_aaaaaaaaaaaaaaaa, name: proj, path: $REPO }
