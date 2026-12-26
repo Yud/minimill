@@ -108,6 +108,13 @@ describe('itemWords', () => {
     expect(words('decision', 'Push it?', { message: 'Push it?' })).toEqual({ title: 'Push it?' })
   })
 
+  it('opens a notice with only a long title to all of it', () => {
+    const long = `fix-ci failed (unavailable: Get "https://logs.example.com/${'a'.repeat(200)}": no such host)`
+    expect(words('notice', long, { retry: true })).toEqual({ title: long, error: long, repeats: true })
+    expect(words('failed', `Run failed: ${long}`, { error: long })).toEqual({ title: `Run failed: ${long}`, error: `Run failed: ${long}`, repeats: true })
+    expect(words('notice', 'Two lines\nof text')).toEqual({ title: 'Two lines', error: 'Two lines\nof text', repeats: true })
+  })
+
   it('opens a question with a title to the whole question', () => {
     expect(words('question', 'Pick a database', { question: 'Which database?\n\n- Postgres' })).toEqual({
       title: 'Pick a database',
