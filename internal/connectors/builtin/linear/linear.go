@@ -3,9 +3,11 @@
 // It checks its login, serves the issue.get read, which returns the same
 // fields as asana's task.get and jira's issue.get, so a workflow reads a
 // ticket the same way from any of them, serves the issue.update action,
-// which moves an issue to a state (tracker.ticket.update), and watches
-// the open issues assigned to you (linear.issue.assigned and
-// linear.issue.changed). It speaks Linear's GraphQL
+// which moves an issue to a state (tracker.ticket.update), serves the
+// issue.comment action (tracker.ticket.comment), and watches the open
+// issues assigned to you (linear.issue.assigned, linear.issue.changed and
+// linear.issue.commented) and every issue created
+// (linear.issue.created). It speaks Linear's GraphQL
 // API.
 package linear
 
@@ -131,16 +133,39 @@ const issueUpdateOutput = `{
     "url":       {"type": "string"},
     "status":    {"type": "string", "description": "the issue's workflow state now, such as Done"},
     "completed": {"type": "boolean", "description": "its state is done or canceled"},
-    "changed":   {"type": "boolean", "description": "false when it was already in a state of that kind"}
+    "changed":   {"type": "boolean", "description": "false when it was already in a state of that kind, or the move wasn't possible"},
+    "reason":    {"type": "string", "description": "why changed is false, when the issue couldn't be moved"}
+  }
+}`
+
+const issueCommentInput = `{
+  "type": "object",
+  "required": ["key", "body"],
+  "additionalProperties": false,
+  "properties": {
+    "key":  {"type": "string", "minLength": 1, "description": "an issue's URL, or its identifier such as ENG-123"},
+    "body": {"type": "string", "minLength": 1, "description": "markdown"}
+  }
+}`
+
+const issueCommentOutput = `{
+  "type": "object",
+  "required": ["url"],
+  "properties": {
+    "url": {"type": "string", "description": "the new comment's page"}
   }
 }`
 
 // What the connector watches.
 const (
 	QueryAssigned  = "issues.assigned"
+	QueryCreated   = "issues.created"
+	QueryCommented = "issues.commented"
 	EventAssigned  = "linear.issue.assigned"
 	EventChanged   = "linear.issue.changed"
 	EventCompleted = "linear.issue.completed"
+	EventCreated   = "linear.issue.created"
+	EventCommented = "linear.issue.commented"
 )
 
 // The payload of its events: the ticket fields issue.get returns, without
@@ -178,6 +203,10 @@ const ticketExample = `{
 // A change's payload also lists the fields that changed.
 var changedSchema, changedExample = ticketwatch.ChangedSchema(ticketSchema, ticketExample, "labels")
 
+// A comment event's payload also lists the new comments.
+var commentedSchema, commentedExample = ticketwatch.CommentedSchema(ticketSchema, ticketExample,
+	ticketwatch.Comment{Author: "Dana", Created: "2026-12-01T11:00:00.000Z", Body: "Use encoding/json, no new dependency."})
+
 // Manifest describes the connector.
 func (c *Connector) Manifest() connectorsdk.Manifest {
 	return connectorsdk.Manifest{
@@ -190,9 +219,12 @@ func (c *Connector) Manifest() connectorsdk.Manifest {
 		Implements: map[string]connectorsdk.Implementation{
 			connectorsdk.Tracker: {
 				Version: 1,
-				Actions: map[string]string{"ticket.update": ActIssueUpdate},
+				Actions: map[string]string{"ticket.update": ActIssueUpdate, "ticket.comment": ActIssueComment},
 				Reads:   map[string]string{"ticket.get": "issue.get"},
-				Events:  map[string]string{"ticket.assigned": EventAssigned, "ticket.changed": EventChanged, "ticket.completed": EventCompleted},
+				Events: map[string]string{
+					"ticket.assigned": EventAssigned, "ticket.changed": EventChanged, "ticket.completed": EventCompleted,
+					"ticket.created": EventCreated, "ticket.commented": EventCommented,
+				},
 			},
 		},
 		Display: connectorsdk.Display{
@@ -225,14 +257,36 @@ func (c *Connector) Manifest() connectorsdk.Manifest {
 				Resource: "issue", PayloadSchema: json.RawMessage(ticketSchema), Example: json.RawMessage(ticketExample),
 				Description: "A watched issue is done or canceled, whoever it is assigned to. Reported at once if it already is.",
 			},
+			EventCreated: {
+				Resource: "issue", Query: QueryCreated, PayloadSchema: json.RawMessage(ticketSchema), Example: json.RawMessage(ticketExample),
+				Description: "An issue is created, in any team or project you can see, whoever it is assigned to. One created and completed between two checks is still reported.",
+			},
+			EventCommented: {
+				Resource: "issue", Query: QueryCommented, PayloadSchema: commentedSchema, Example: commentedExample,
+				Description: "New comments on an open issue assigned to you, in one event per issue per check. Comments Minimill posted aren't reported.",
+			},
 		},
 		Queries: map[string]connectorsdk.Operation{
 			QueryAssigned: {
 				Description: "The open issues assigned to you: not done and not canceled.",
 				InputSchema: json.RawMessage(`{"type": "object"}`),
 			},
+			QueryCreated: {
+				Description: "Every issue you can see, by when it was created.",
+				InputSchema: json.RawMessage(`{"type": "object"}`),
+			},
+			QueryCommented: {
+				Description: "The open issues assigned to you, with their comments.",
+				InputSchema: json.RawMessage(`{"type": "object"}`),
+			},
 		},
 		Actions: map[string]connectorsdk.Operation{
+			ActIssueComment: {
+				Description:  "Add a comment to an issue, as the account the connector uses. A hidden note marks it as Minimill's own.",
+				InputSchema:  json.RawMessage(issueCommentInput),
+				OutputSchema: json.RawMessage(issueCommentOutput),
+				Outward:      true,
+			},
 			ActIssueUpdate: {
 				Description:  "Move an issue to a kind of state: todo, in_progress, done or canceled. Its team's first state of that kind is used.",
 				InputSchema:  json.RawMessage(issueUpdateInput),
@@ -316,8 +370,13 @@ func (c *Connector) Check(ctx context.Context) (connectorsdk.CheckResult, error)
 	return connectorsdk.CheckResult{Account: connectorsdk.AccountName(out.Viewer.Name, out.Viewer.Email)}, err
 }
 
-// ActIssueUpdate moves an issue to another state.
-const ActIssueUpdate = "issue.update"
+// The connector's actions.
+const (
+	// ActIssueUpdate moves an issue to another state.
+	ActIssueUpdate = "issue.update"
+	// ActIssueComment adds a comment to an issue.
+	ActIssueComment = "issue.comment"
+)
 
 // Act serves actions.
 func (c *Connector) Act(ctx context.Context, name string, input json.RawMessage, _ string) (any, error) {
@@ -339,6 +398,19 @@ func (c *Connector) Act(ctx context.Context, name string, input json.RawMessage,
 			return nil, connectorsdk.Errorf(connectorsdk.ErrInvalidInput, "issue.update: status %q; it must be one of todo, in_progress, done, canceled", in.Status)
 		}
 		return c.updateIssue(ctx, id, stateType)
+	case ActIssueComment:
+		var in struct {
+			Key  string `json:"key"`
+			Body string `json:"body"`
+		}
+		if err := json.Unmarshal(input, &in); err != nil {
+			return nil, connectorsdk.Errorf(connectorsdk.ErrInvalidInput, "issue.comment: %v", err)
+		}
+		id, ok := ParseIssue(in.Key)
+		if !ok {
+			return nil, connectorsdk.Errorf(connectorsdk.ErrInvalidInput, "issue.comment: %q is not a Linear issue URL, identifier or id", in.Key)
+		}
+		return c.commentIssue(ctx, id, in.Body)
 	}
 	return nil, connectorsdk.Errorf(connectorsdk.ErrUnsupported, "linear has no action %q", name)
 }
@@ -449,6 +521,7 @@ type apiIssue struct {
 	Description *string `json:"description"`
 	URL         string  `json:"url"`
 	UpdatedAt   string  `json:"updatedAt"`
+	CreatedAt   string  `json:"createdAt"`
 	State       *struct {
 		Name string `json:"name"`
 		Type string `json:"type"`
@@ -459,6 +532,15 @@ type apiIssue struct {
 	Assignee *named `json:"assignee"`
 	Team     *named `json:"team"`
 	Project  *named `json:"project"`
+	// Comments are only there when the query asks for them.
+	Comments struct {
+		Nodes []struct {
+			ID        string `json:"id"`
+			Body      string `json:"body"`
+			CreatedAt string `json:"createdAt"`
+			User      *named `json:"user"`
+		} `json:"nodes"`
+	} `json:"comments"`
 }
 
 // issueFields are the fields an issue's ticket needs.
@@ -503,6 +585,25 @@ func (c *Connector) Poll(ctx context.Context, watches []connectorsdk.Watch, curs
 		if cur && last[QueryAssigned] == nil {
 			delete(next, QueryAssigned)
 		}
+	}
+	// The creation and comment watches have nothing to say about what
+	// matches now.
+	for _, q := range []string{QueryCreated, QueryCommented} {
+		if !slices.ContainsFunc(watches, func(w connectorsdk.Watch) bool {
+			return w.Query == q && !w.Current && len(w.Events) > 0
+		}) {
+			continue
+		}
+		poll := c.pollCreated
+		if q == QueryCommented {
+			poll = c.pollCommented
+		}
+		evs, cur, err := poll(ctx, last[q])
+		if err != nil {
+			return connectorsdk.PollResult{}, err
+		}
+		events = append(events, evs...)
+		next[q] = cur
 	}
 	evs, err := c.pollWatched(ctx, watches, last, next)
 	if err != nil {
@@ -579,11 +680,10 @@ func ticketPayload(tk Issue) Ticket {
 		Status: tk.Status, Labels: tk.Labels, Assignee: tk.Assignee, Team: tk.Team, Project: tk.Project}
 }
 
-// pollAssigned lists the open issues assigned to you and compares them
-// with what the last poll saw.
-func (c *Connector) pollAssigned(ctx context.Context, wanted map[string]bool, cur bool, cursor json.RawMessage) ([]connectorsdk.Event, json.RawMessage, error) {
-	var items []ticketwatch.Item
-	complete := true
+// listAssigned runs a query of the open issues assigned to you, page by
+// page. It is complete unless the listing was cut short.
+func (c *Connector) listAssigned(ctx context.Context, q string) ([]apiIssue, bool, error) {
+	var out []apiIssue
 	after := ""
 	for {
 		vars := map[string]any{}
@@ -601,32 +701,189 @@ func (c *Connector) pollAssigned(ctx context.Context, wanted map[string]bool, cu
 				} `json:"assignedIssues"`
 			} `json:"viewer"`
 		}
-		if err := c.query(ctx, assignedQuery, vars, &page); err != nil {
-			return nil, nil, err
+		if err := c.query(ctx, q, vars, &page); err != nil {
+			return nil, false, err
 		}
 		got := page.Viewer.AssignedIssues
-		for _, is := range got.Nodes {
-			tk := ticketOf(is)
-			if tk.Completed {
-				continue
-			}
-			updated, _ := time.Parse(time.RFC3339Nano, is.UpdatedAt)
-			// Keyed by id: an identifier changes when the issue moves
-			// to another team.
-			items = append(items, ticketwatch.Item{
-				Key: tk.ID, Updated: updated, Resource: "linear:" + tk.ID, Links: links(tk.URL),
-				Payload: Ticket{Key: tk.Key, ID: tk.ID, URL: tk.URL, Summary: tk.Summary, Description: tk.Description,
-					Status: tk.Status, Labels: tk.Labels, Assignee: tk.Assignee, Team: tk.Team, Project: tk.Project},
-			})
-		}
+		out = append(out, got.Nodes...)
 		if !got.PageInfo.HasNextPage || got.PageInfo.EndCursor == "" {
-			break
+			return out, true, nil
 		}
-		if len(items) >= maxListed {
-			complete = false
-			break
+		if len(out) >= maxListed {
+			return out, false, nil
 		}
 		after = got.PageInfo.EndCursor
+	}
+}
+
+// pollCommented lists the open issues assigned to you with their comments
+// and reports the new ones (package ticketwatch).
+func (c *Connector) pollCommented(ctx context.Context, cursor json.RawMessage) ([]connectorsdk.Event, json.RawMessage, error) {
+	nodes, complete, err := c.listAssigned(ctx, commentedQuery)
+	if err != nil {
+		return nil, nil, err
+	}
+	var items []ticketwatch.Commented
+	for _, is := range nodes {
+		tk := ticketOf(is)
+		if tk.Completed {
+			continue
+		}
+		updated, _ := time.Parse(time.RFC3339Nano, is.UpdatedAt)
+		it := ticketwatch.Commented{Key: tk.ID, Updated: updated, Resource: "linear:" + tk.ID, Links: links(tk.URL), Payload: ticketPayload(tk)}
+		for _, cm := range is.Comments.Nodes {
+			author := ""
+			if cm.User != nil {
+				author = cm.User.Name
+			}
+			it.Comments = append(it.Comments, ticketwatch.Comment{ID: cm.ID, Author: author, Created: cm.CreatedAt, Body: cm.Body})
+		}
+		items = append(items, it)
+	}
+	events, next, err := ticketwatch.Comments("linear", EventCommented, "", complete, items, cursor)
+	if err != nil {
+		return nil, nil, connectorsdk.Errorf(connectorsdk.ErrInvalidInput, "linear: %v", err)
+	}
+	if events == nil {
+		events = []connectorsdk.Event{}
+	}
+	return events, next, nil
+}
+
+const commentedQuery = `query Commented($after: String) {
+  viewer {
+    assignedIssues(first: 50, after: $after, filter: {state: {type: {nin: ["completed", "canceled"]}}}) {
+      nodes { ` + issueFields + `
+        comments(first: 100) { nodes { id body createdAt user { name } } }
+      }
+      pageInfo { hasNextPage endCursor }
+    }
+  }
+}`
+
+// createdCursor is where the creation watch stopped: the newest creation
+// time it saw, and the ids of the issues created at that time.
+type createdCursor struct {
+	Started bool      `json:"started"`
+	Since   time.Time `json:"since"`
+	IDs     []string  `json:"ids,omitempty"`
+}
+
+const createdQuery = `query Created($first: Int, $after: String, $since: DateTimeOrDuration!) {
+  issues(first: $first, after: $after, orderBy: createdAt, filter: {createdAt: {gte: $since}}) {
+    nodes { createdAt ` + issueFields + ` }
+    pageInfo { hasNextPage endCursor }
+  }
+}`
+
+// pollCreated reports the issues created since the last poll, whatever
+// their state or assignee. The first poll only records the newest.
+func (c *Connector) pollCreated(ctx context.Context, raw json.RawMessage) ([]connectorsdk.Event, json.RawMessage, error) {
+	var last createdCursor
+	if len(raw) > 0 && string(raw) != "null" {
+		if err := json.Unmarshal(raw, &last); err != nil {
+			return nil, nil, connectorsdk.Errorf(connectorsdk.ErrInvalidInput, "linear: reading the cursor: %v", err)
+		}
+	}
+	var got []apiIssue
+	after := ""
+	for {
+		// The first poll only needs the newest issue.
+		vars := map[string]any{"since": last.Since.UTC().Format(time.RFC3339Nano), "first": issuesPerQuery}
+		if !last.Started {
+			vars["first"] = 1
+		}
+		if after != "" {
+			vars["after"] = after
+		}
+		var page struct {
+			Issues struct {
+				Nodes    []apiIssue `json:"nodes"`
+				PageInfo struct {
+					HasNextPage bool   `json:"hasNextPage"`
+					EndCursor   string `json:"endCursor"`
+				} `json:"pageInfo"`
+			} `json:"issues"`
+		}
+		if err := c.query(ctx, createdQuery, vars, &page); err != nil {
+			return nil, nil, err
+		}
+		got = append(got, page.Issues.Nodes...)
+		if !last.Started || !page.Issues.PageInfo.HasNextPage || page.Issues.PageInfo.EndCursor == "" || len(got) >= maxListed {
+			break
+		}
+		after = page.Issues.PageInfo.EndCursor
+	}
+	type made struct {
+		is apiIssue
+		at time.Time
+	}
+	var fresh []made
+	next := createdCursor{Started: true, Since: last.Since, IDs: last.IDs}
+	for _, is := range got {
+		at, err := time.Parse(time.RFC3339Nano, is.CreatedAt)
+		if err != nil {
+			continue
+		}
+		at = at.UTC()
+		if last.Started && at.Equal(last.Since) && slices.Contains(last.IDs, is.ID) {
+			continue
+		}
+		fresh = append(fresh, made{is, at})
+	}
+	slices.SortFunc(fresh, func(a, b made) int {
+		if d := a.at.Compare(b.at); d != 0 {
+			return d
+		}
+		return strings.Compare(a.is.ID, b.is.ID)
+	})
+	var events []connectorsdk.Event
+	for _, m := range fresh {
+		switch {
+		case m.at.After(next.Since):
+			next.Since, next.IDs = m.at, []string{m.is.ID}
+		case m.at.Equal(next.Since):
+			next.IDs = append(next.IDs, m.is.ID)
+		}
+		tk := ticketOf(m.is)
+		payload, err := json.Marshal(ticketPayload(tk))
+		if err != nil {
+			return nil, nil, err
+		}
+		if last.Started {
+			events = append(events, connectorsdk.Event{
+				ID: "linear:" + tk.ID + ":created", Type: EventCreated, Resource: "linear:" + tk.ID,
+				OccurredAt: m.at, Links: links(tk.URL), Payload: payload,
+			})
+		}
+	}
+	if events == nil {
+		events = []connectorsdk.Event{}
+	}
+	out, err := json.Marshal(next)
+	return events, out, err
+}
+
+// pollAssigned lists the open issues assigned to you and compares them
+// with what the last poll saw.
+func (c *Connector) pollAssigned(ctx context.Context, wanted map[string]bool, cur bool, cursor json.RawMessage) ([]connectorsdk.Event, json.RawMessage, error) {
+	var items []ticketwatch.Item
+	nodes, complete, err := c.listAssigned(ctx, assignedQuery)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, is := range nodes {
+		tk := ticketOf(is)
+		if tk.Completed {
+			continue
+		}
+		updated, _ := time.Parse(time.RFC3339Nano, is.UpdatedAt)
+		// Keyed by id: an identifier changes when the issue moves
+		// to another team.
+		items = append(items, ticketwatch.Item{
+			Key: tk.ID, Updated: updated, Resource: "linear:" + tk.ID, Links: links(tk.URL),
+			Payload: ticketPayload(tk),
+		})
 	}
 	events, next, err := ticketwatch.Diff(ticketwatch.Spec{IDPrefix: "linear", TypePrefix: "linear.issue", Complete: complete, Current: cur}, items, cursor, wanted)
 	if err != nil {
@@ -758,6 +1015,8 @@ type IssueUpdate struct {
 	Status    string `json:"status"`
 	Completed bool   `json:"completed"`
 	Changed   bool   `json:"changed"`
+	// Reason says why Changed is false when the move wasn't possible.
+	Reason string `json:"reason,omitempty"`
 }
 
 type apiState struct {
@@ -818,7 +1077,8 @@ func (c *Connector) updateIssue(ctx context.Context, id, stateType string) (Issu
 		}
 	}
 	if target == nil {
-		return IssueUpdate{}, connectorsdk.Errorf(connectorsdk.ErrInvalidInput, "linear: %s's team has no state of type %s", is.Identifier, stateType)
+		return IssueUpdate{Key: is.Identifier, URL: is.URL, Status: stateName(is.State),
+			Reason: fmt.Sprintf("%s's team has no state of type %s", is.Identifier, stateType)}, nil
 	}
 	var upd struct {
 		IssueUpdate struct {
@@ -830,11 +1090,19 @@ func (c *Connector) updateIssue(ctx context.Context, id, stateType string) (Issu
 			} `json:"issue"`
 		} `json:"issueUpdate"`
 	}
+	refused := func(reason string) IssueUpdate {
+		return IssueUpdate{Key: is.Identifier, URL: is.URL, Status: stateName(is.State), Reason: reason}
+	}
 	if err := c.query(ctx, issueUpdateMutation, map[string]any{"id": is.ID, "stateId": target.ID}, &upd); err != nil {
+		// Linear refuses a move its workflow or the key's access forbids.
+		// That leaves the issue as it is; other errors may be retried.
+		if k := connectorsdk.KindOf(err); k == connectorsdk.ErrInvalidInput || k == connectorsdk.ErrNotFound {
+			return refused(err.Error()), nil
+		}
 		return IssueUpdate{}, err
 	}
 	if !upd.IssueUpdate.Success {
-		return IssueUpdate{}, connectorsdk.Errorf(connectorsdk.ErrUnavailable, "linear: moving %s to %s failed", is.Identifier, target.Name)
+		return refused(fmt.Sprintf("Linear didn't move %s to %s", is.Identifier, target.Name)), nil
 	}
 	out := IssueUpdate{Key: is.Identifier, URL: is.URL, Status: target.Name,
 		Completed: slices.Contains(closedStates, target.Type), Changed: true}
@@ -843,6 +1111,58 @@ func (c *Connector) updateIssue(ctx context.Context, id, stateType string) (Issu
 		out.Completed = slices.Contains(closedStates, u.State.Type)
 	}
 	return out, nil
+}
+
+func stateName(s *apiState) string {
+	if s == nil {
+		return ""
+	}
+	return s.Name
+}
+
+const issueIDQuery = `query IssueID($id: String!) { issue(id: $id) { id url } }`
+
+const commentCreateMutation = `mutation CommentCreate($issueId: String!, $body: String!) {
+  commentCreate(input: {issueId: $issueId, body: $body}) { success comment { url } }
+}`
+
+// commentIssue adds a comment to an issue. A hidden note at the end marks
+// it as Minimill's own, so the comment watch skips it (package
+// ticketwatch). Linear keeps the note in the comment's body and doesn't
+// show it.
+func (c *Connector) commentIssue(ctx context.Context, id, body string) (map[string]string, error) {
+	var found struct {
+		Issue *struct {
+			ID  string `json:"id"`
+			URL string `json:"url"`
+		} `json:"issue"`
+	}
+	if err := c.query(ctx, issueIDQuery, map[string]any{"id": id}, &found); err != nil {
+		return nil, err
+	}
+	if found.Issue == nil {
+		return nil, connectorsdk.Errorf(connectorsdk.ErrNotFound, "linear: no issue %s", id)
+	}
+	var out struct {
+		CommentCreate struct {
+			Success bool `json:"success"`
+			Comment *struct {
+				URL string `json:"url"`
+			} `json:"comment"`
+		} `json:"commentCreate"`
+	}
+	vars := map[string]any{"issueId": found.Issue.ID, "body": ticketwatch.WithMarker(body)}
+	if err := c.query(ctx, commentCreateMutation, vars, &out); err != nil {
+		return nil, err
+	}
+	if !out.CommentCreate.Success {
+		return nil, connectorsdk.Errorf(connectorsdk.ErrUnavailable, "linear: commenting on %s failed", id)
+	}
+	url := found.Issue.URL
+	if cm := out.CommentCreate.Comment; cm != nil && cm.URL != "" {
+		url = cm.URL
+	}
+	return map[string]string{"url": url}, nil
 }
 
 type gqlError struct {
