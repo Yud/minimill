@@ -50,3 +50,20 @@ it("shows a step's diff when it has a starting commit", async () => {
   expect(w.text()).toContain('x.go')
   w.unmount()
 })
+
+it('offers Skip step while an agent step runs', async () => {
+  const skipped: number[] = []
+  const show = (extra: Partial<Step>) => {
+    const step: Step = { id: 7, workflow: 'w', step_id: 'shots', kind: 'agent', status: 'running', attempts: 1, ...extra }
+    return mount({ render: () => h(TooltipProvider, () => h(StepDetails, { run: 'r1', step, canRetry: false, onSkip: (id: number) => skipped.push(id) })) }, { attachTo: document.body })
+  }
+  const w = show({})
+  await flushPromises()
+  await w.findAll('button').find((b) => b.text() === 'Skip step')!.trigger('click')
+  expect(skipped).toEqual([7])
+  w.unmount()
+  const done = show({ status: 'succeeded' })
+  await flushPromises()
+  expect(done.text()).not.toContain('Skip step')
+  done.unmount()
+})

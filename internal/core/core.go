@@ -94,7 +94,7 @@ type Core struct {
 	mu sync.Mutex
 	// working maps a run to the cancel function of the step it's
 	// executing, so CancelRun can stop it.
-	working map[string]context.CancelFunc
+	working map[string]working
 	// waiters are agent sessions holding for an answer, by inbox item.
 	waiters map[int64]chan corec.Answer
 	// slots limit how many agent sessions run at once.
@@ -145,7 +145,7 @@ func New(ctx context.Context, o Options) (*Core, error) {
 	if err != nil {
 		return nil, fmt.Errorf("core: %w", err)
 	}
-	c := &Core{o: o, dbos: d, working: map[string]context.CancelFunc{}, slots: newSlots(), poll: newPoller()}
+	c := &Core{o: o, dbos: d, working: map[string]working{}, slots: newSlots(), poll: newPoller()}
 	if c.ds, err = dbos.NewDataSource(d, o.DB); err != nil {
 		return nil, fmt.Errorf("core: %w", err)
 	}
@@ -335,11 +335,36 @@ func (c *Core) CancelRun(ctx context.Context, run, reason string) error {
 		c.o.Logger.Warn("cancelling the run's workflow", "run", run, "err", err)
 	}
 	c.mu.Lock()
-	cancel := c.working[run]
+	w := c.working[run]
 	c.mu.Unlock()
-	if cancel != nil {
-		cancel()
+	if w.cancel != nil {
+		w.cancel(nil)
 	}
+	return nil
+}
+
+// SkipStep implements contracts/core.Core: it stops the step's work, whose
+// attempt then records the skip.
+func (c *Core) SkipStep(ctx context.Context, run string, step int64, reason string) error {
+	steps, err := c.o.Store.ReadModel().Steps(ctx, store.RunID(run))
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(steps, func(s store.Step) bool { return int64(s.ID) == step })
+	if i < 0 {
+		return fmt.Errorf("step %d of run %s: %w", step, run, store.ErrNotFound)
+	}
+	s := steps[i]
+	if s.Kind != configc.KindAgent && s.Kind != configc.KindShell {
+		return fmt.Errorf("%w: %s is a %s step: only agent and shell steps can be skipped while they run", corec.ErrInvalid, s.StepID, s.Kind)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	w := c.working[run]
+	if s.Status != store.StepRunning || w.cancel == nil || w.step != s.ID {
+		return fmt.Errorf("%w: %s isn't running", corec.ErrInvalid, s.StepID)
+	}
+	w.cancel(&skipRequest{Reason: strings.TrimSpace(reason)})
 	return nil
 }
 
@@ -525,14 +550,35 @@ func contains(list []string, s string) bool {
 	return false
 }
 
-// working registers the cancel function of the step a run is executing.
-func (c *Core) setWorking(run string, cancel context.CancelFunc) {
+// working is the step a run is executing (0 while it waits for an agent
+// slot), and how to stop it.
+type working struct {
+	step   store.StepID
+	cancel context.CancelCauseFunc
+}
+
+// skipRequest is why a step's work was stopped: you skipped the step.
+type skipRequest struct {
+	Reason string `json:"reason,omitempty"`
+}
+
+func (*skipRequest) Error() string { return "skipped by you" }
+
+// skipOf is the skip that stopped ctx, or nil.
+func skipOf(ctx context.Context) *skipRequest {
+	var sk *skipRequest
+	errors.As(context.Cause(ctx), &sk)
+	return sk
+}
+
+// setWorking registers the step a run is executing; a nil cancel removes it.
+func (c *Core) setWorking(run string, step store.StepID, cancel context.CancelCauseFunc) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if cancel == nil {
 		delete(c.working, run)
 	} else {
-		c.working[run] = cancel
+		c.working[run] = working{step: step, cancel: cancel}
 	}
 }
 

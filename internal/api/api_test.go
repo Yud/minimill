@@ -53,6 +53,9 @@ func (c *fakeCore) StartRun(_ context.Context, r corec.StartRun) (string, error)
 	}
 	return "run1", nil
 }
+func (c *fakeCore) SkipStep(_ context.Context, run string, step int64, reason string) error {
+	return c.record(fmt.Sprintf("skip %s %d %s", run, step, reason))
+}
 func (c *fakeCore) CancelRun(_ context.Context, run, reason string) error {
 	return c.record("cancel " + run + " " + reason)
 }
@@ -694,7 +697,8 @@ func TestCommands(t *testing.T) {
 	e.do("POST", "/api/inbox/3/answer", `{"choice":"skip","text":"docker is down"}`)
 	e.do("DELETE", "/api/runs/run1/workspace", "")
 	e.do("POST", "/api/inbox/4/dismiss", "")
-	want := []string{"start app ticket-to-pr map[ticket:A-1]", "retry run1 7", "answer 3 skip docker is down", "delete run1", "dismiss 4"}
+	e.do("POST", "/api/runs/run1/steps/7/skip", `{"reason":"it hangs"}`)
+	want := []string{"start app ticket-to-pr map[ticket:A-1]", "retry run1 7", "answer 3 skip docker is down", "delete run1", "dismiss 4", "skip run1 7 it hangs"}
 	if fmt.Sprint(e.core.calls) != fmt.Sprint(want) {
 		t.Errorf("calls = %q, want %q", e.core.calls, want)
 	}

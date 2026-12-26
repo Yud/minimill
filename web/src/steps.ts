@@ -26,6 +26,19 @@ export function stepLabel(s: Step): string {
 }
 type Ev = { type?: string; resource?: string }
 
+/** Whether you can stop a step and go on without it: an agent or shell step, while it runs. */
+export const canSkip = (s: Step) => s.status === 'running' && (s.kind === 'agent' || s.kind === 'shell')
+
+/** Whether a step runs in a round of a repeat, itself or through its parents. */
+export function inRepeat(s: Step | undefined, steps: Step[]): boolean {
+  while (s) {
+    const parent = steps.find((p) => p.id === s!.parent)
+    if (parent?.kind === 'uses' && (s.round ?? 0) > 0) return true
+    s = parent
+  }
+  return false
+}
+
 /** Whether a step's children are rounds of a repeat; a route step's are one row per event, not rounds. */
 export const repeats = (n: StepNode) => n.step.kind !== 'route' && n.rounds.some((r) => r.round > 0)
 

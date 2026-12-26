@@ -902,6 +902,21 @@ func (s *Server) cancelRun(w http.ResponseWriter, r *http.Request) {
 	s.done(w, s.o.Core.CancelRun(r.Context(), r.PathValue("run"), req.Reason))
 }
 
+// skipStep stops a running step and goes on with the run.
+func (s *Server) skipStep(w http.ResponseWriter, r *http.Request) {
+	step, ok := pathInt(w, r, "step")
+	if !ok {
+		return
+	}
+	var req struct {
+		Reason string `json:"reason"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	s.done(w, s.o.Core.SkipStep(r.Context(), r.PathValue("run"), step, req.Reason))
+}
+
 func (s *Server) retryFrom(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Step int64 `json:"step"`

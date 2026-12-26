@@ -3,6 +3,7 @@ package core_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -316,6 +317,79 @@ steps:
 	// The skip reaches up to the uses step, then the run goes on.
 	if got := e.steps(run); !strings.Contains(got, "agent:skipped") || !strings.Contains(got, "after:succeeded") {
 		t.Errorf("steps: %s", got)
+	}
+}
+
+// skipWhenStarted skips a step once its work has made file, trying until
+// the step is the one running.
+func (e *env) skipWhenStarted(run, step, file, reason string) {
+	e.t.Helper()
+	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if _, err := os.Stat(filepath.Join(e.workspace(run), file)); err != nil {
+			continue
+		}
+		if err := e.core.SkipStep(context.Background(), run, int64(e.step(run, step).ID), reason); err != nil {
+			e.t.Fatal(err)
+		}
+		return
+	}
+	e.t.Fatalf("%s didn't start:\n%s", step, e.dump(run))
+}
+
+// TestSkipRunningStep: a running shell step and a running agent step in a
+// branch are stopped and skipped. Their files are kept, committed, and the
+// run goes on; a restart afterwards replays it the same.
+func TestSkipRunningStep(t *testing.T) {
+	t.Parallel()
+	e := newAgentEnv(t, `
+name: ship
+workspace: { source: new_branch }
+steps:
+  - id: slow
+    shell: 'touch slow.txt; sleep 60'
+  - id: shots
+    branch:
+      - when: "true"
+        agent: implementer
+        prompt: |
+          first: write part.txt half
+          first: silent 60s
+          then: call set_output {"summary":"done"}
+  - id: after
+    shell: 'test -f slow.txt && test -f part.txt && test "$SKIPPED" = TrueTrue'
+    env: { SKIPPED: "{{ steps.slow.skipped }}{{ steps.shots.skipped }}" }
+  - id: ask
+    ask_human: { message: "Go on?", choices: [yes] }
+`, time.Minute)
+	run := e.startRun("ship", nil)
+	start := time.Now()
+	e.skipWhenStarted(run, "slow", "slow.txt", "takes too long")
+	e.skipWhenStarted(run, "shots.case1", "part.txt", "")
+	item := e.openItem(run)
+	if d := time.Since(start); d > 30*time.Second {
+		t.Errorf("skipping took %s", d)
+	}
+	if s := e.step(run, "slow"); s.Status != store.StepSkipped || s.Error != "skipped by you: takes too long" {
+		t.Errorf("slow: %+v", s)
+	}
+	if s := e.step(run, "shots.case1"); s.Status != store.StepSkipped || s.Error != "skipped by you" {
+		t.Errorf("shots.case1: %+v", s)
+	}
+	ws := e.workspace(run)
+	if got := e.git(ws, "status", "--porcelain"); got != "" {
+		t.Errorf("not committed: %q", got)
+	}
+	// One that ended, or that isn't an agent or shell step, can't be.
+	for _, id := range []string{"slow", "ask"} {
+		if err := e.core.SkipStep(context.Background(), run, int64(e.step(run, id).ID), ""); !errors.Is(err, corec.ErrInvalid) {
+			t.Errorf("skipping %s: %v", id, err)
+		}
+	}
+	e.core.Shutdown(time.Second)
+	e.start()
+	e.answer(item, corec.Answer{Choice: "yes"})
+	if r := e.wait(run, store.RunSucceeded, store.RunFailed); r.Status != store.RunSucceeded {
+		t.Fatalf("run: %+v\n%s", r, e.dump(run))
 	}
 }
 

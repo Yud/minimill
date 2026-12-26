@@ -1050,6 +1050,8 @@ export const api = {
   startRun: (req: { project: string; workflow: string; inputs?: Record<string, unknown>; vars?: Record<string, unknown>; work_item?: string }) =>
     call<{ id: string }>('POST', '/api/runs', req),
   cancel: (run: string, reason = '') => call<void>('POST', `/api/runs/${encodeURIComponent(run)}/cancel`, { reason }),
+  /** Stops a running agent or shell step and goes on with the run. */
+  skipStep: (run: string, step: number) => call<void>('POST', `/api/runs/${encodeURIComponent(run)}/steps/${step}/skip`, {}),
   retry: (run: string, step: number) => call<void>('POST', `/api/runs/${encodeURIComponent(run)}/retry`, { step }),
   answer: (item: number, a: Answer) => call<void>('POST', `/api/inbox/${item}/answer`, a),
   /** Prepares an agent session on the run; with open, starts it in a terminal. */
