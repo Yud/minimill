@@ -2,7 +2,8 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
-import { api, type InboxItem, type Project, type Run, type WorkItem } from '../api'
+import { api, type InboxItem, type Project, type Run, type WorkflowNotice, type WorkItem } from '../api'
+import { askAboutWorkflow, fixWorkflowMessage } from '../chief'
 import { Clock, Inbox, XCircle } from 'lucide-vue-next'
 import CutText from '../components/CutText.vue'
 import Created from '../components/ResourcesCreated.vue'
@@ -42,11 +43,21 @@ const projects = ref<Project[]>([])
 const project = ref('')
 const now = ref(new Date())
 
+// Workflows that loaded before an update and don't now: one notice each,
+// which goes when the workflow loads again.
+const notices = ref<WorkflowNotice[]>([])
+const shownNotices = computed(() => notices.value.filter((n) => !project.value || n.project === project.value || projects.value.find((p) => p.id === project.value)?.name === n.project))
+function fixWorkflow(n: WorkflowNotice) {
+  askAboutWorkflow(n.project, n.name, fixWorkflowMessage(n))
+  void router.push({ path: '/workflows/edit', query: { project: n.project, name: n.name } })
+}
+
 const loaded = ref(false)
 const { error } = useLive(async () => {
-  const [r, i] = await Promise.all([api.runs({ limit: 200 }), api.inbox({ status: 'open' })])
+  const [r, i, n] = await Promise.all([api.runs({ limit: 200 }), api.inbox({ status: 'open' }), api.workflowNotices()])
   runs.value = r.data
   open.value = i.data
+  notices.value = n.data
   loaded.value = true
   return Math.min(r.lastEvent, i.lastEvent)
 })
@@ -55,7 +66,7 @@ const groups = computed(() => groupHome(runs.value, open.value, now.value, proje
 // Nothing in any section: one empty state for the page, not a box each.
 const allEmpty = computed(() => {
   const g = groups.value
-  return !g.needsYou.length && !g.waiting.length && !g.running.length && !g.queued.length && !g.done.length && !shownItems.value.length
+  return !shownNotices.value.length && !g.needsYou.length && !g.waiting.length && !g.running.length && !g.queued.length && !g.done.length && !shownItems.value.length
 })
 
 // Open work items no run owns, such as PRs people opened that a trigger
@@ -165,6 +176,20 @@ onUnmounted(() => {
     </div>
 
     <template v-else-if="loaded">
+    <template v-if="shownNotices.length">
+      <h2 class="you-title">Broken by the update <span class="count">{{ shownNotices.length }}</span></h2>
+      <div class="card you">
+        <div v-for="n in shownNotices" :key="n.project + n.id" class="row item">
+          <StatusBadge status="failed" label="Workflow" />
+          <div class="main">
+            <div class="title">{{ n.name }} no longer loads</div>
+            <MarkdownText class="what" :text="n.problem" />
+            <div class="faint">{{ n.project }} · <When :at="n.created_at" :now="now" /></div>
+          </div>
+          <button class="you" @click="fixWorkflow(n)">Ask Minimill to fix it</button>
+        </div>
+      </div>
+    </template>
     <h2 class="you-title">Needs you <span v-if="groups.needsYou.length" class="count">{{ groups.needsYou.length }}</span><span v-else class="none">Nothing</span></h2>
     <div v-if="groups.needsYou.length" class="card you">
       <div v-for="{ item, run } in groups.needsYou" :key="item.id" class="row item" :class="{ 'row-link': item.kind !== 'notice' }" @click="item.kind !== 'notice' && goTo(item.run)">

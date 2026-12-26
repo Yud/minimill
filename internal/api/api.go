@@ -249,6 +249,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/runs/{run}/steps/{step}/attempts/{attempt}/{file}", s.attemptFile)
 	m.HandleFunc("GET /api/runs/{run}/files/{file}", s.runFile)
 	m.HandleFunc("GET /api/inbox", s.inbox)
+	m.HandleFunc("GET /api/workflow-notices", s.workflowNotices)
 	m.HandleFunc("POST /api/inbox/{item}/answer", s.answer)
 	m.HandleFunc("POST /api/inbox/{item}/dismiss", s.dismiss)
 	m.HandleFunc("POST /api/inbox/{item}/retry", s.retryChild)

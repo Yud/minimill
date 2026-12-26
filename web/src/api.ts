@@ -136,6 +136,17 @@ export interface ItemBody {
   link?: string
 }
 
+/** A workflow that loaded before an update and doesn't now. */
+export interface WorkflowNotice {
+  /** The project's name. */
+  project: string
+  id: string
+  name: string
+  /** What's wrong, with the changelog's explanation. */
+  problem: string
+  created_at: string
+}
+
 export interface InboxItem {
   id: number
   run: string
@@ -992,6 +1003,7 @@ export const api = {
   attempts: (run: string, step: number) =>
     call<Attempt[]>('GET', `/api/runs/${encodeURIComponent(run)}/steps/${step}/attempts`),
   inbox: (f: { status?: string; run?: string } = {}) => call<InboxItem[]>('GET', `/api/inbox${q(f)}`),
+  workflowNotices: () => call<WorkflowNotice[]>('GET', '/api/workflow-notices'),
   workflow: (project: string, name: string) =>
     call<WorkflowDoc>('GET', `/api/projects/${encodeURIComponent(project)}/workflows/${encodeURIComponent(name)}`),
   /** Checks a draft without saving it; problems in it are the answer. */

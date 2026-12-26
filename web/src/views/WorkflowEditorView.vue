@@ -9,7 +9,7 @@
 // edited: customizing it saves a copy, in the project or yours, that
 // overrides it.
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { api, ApiError, type Trigger, type Conversation, type Proposal, type Problem, type WorkflowCheck, type WorkflowDef, type WorkflowDoc, type WorkflowFile } from '../api'
 import ChiefChat from '../components/ChiefChat.vue'
@@ -29,7 +29,7 @@ import Tip from '../components/Tip.vue'
 import { Copy, Pencil, Trash2 } from 'lucide-vue-next'
 import { toast } from '../toast'
 import SelectBox from '../components/SelectBox.vue'
-import { applied, forgetNewChat, latestOpenWorkflow, newChatTopic, takeDraft, usePageContext } from '../chief'
+import { applied, forgetNewChat, latestOpenWorkflow, newChatTopic, takeAsk, takeDraft, usePageContext } from '../chief'
 import { changed, fileLabel, isYAML, justCreated, languageOf, newWorkflowYAML, placeProblems, renamed, shortWhere } from '../workflowEditor'
 import { stepChanges } from '../workflowGraph'
 import { eventNoun, useKinds } from '../kinds'
@@ -470,6 +470,9 @@ onMounted(() => {
       if (justCreated.name && justCreated.name === editing.value) saved.value = true
       justCreated.name = ''
       scheduleCheck()
+      // Opened from a notice: its message waits in the chat.
+      const ask = editing.value ? takeAsk(project, editing.value) : undefined
+      if (ask) void nextTick(() => chat.value?.ask(ask))
     })
     .catch(async (e) => {
       // Switched to a project that hasn't this workflow: its list instead.

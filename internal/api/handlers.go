@@ -1091,3 +1091,16 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 func writeError(w http.ResponseWriter, code int, msg string) {
 	writeJSON(w, code, errorJSON{Error: msg})
 }
+
+// workflowNotices lists the workflows that no longer load after an update.
+func (s *Server) workflowNotices(w http.ResponseWriter, r *http.Request) {
+	list, err := s.o.Core.WorkflowNotices(r.Context())
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if list == nil {
+		list = []corec.WorkflowNotice{}
+	}
+	writeJSON(w, http.StatusOK, list)
+}
