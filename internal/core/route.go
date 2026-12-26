@@ -99,7 +99,7 @@ func (r *runState) route(f *frame, s *configc.Step, ref store.StepRef, name stri
 		if run.WorkItem == "" {
 			return setup{}, errors.New("a route step waits for events on the run's work item, and this run has none: no step before it opened a PR or started from a ticket")
 		}
-		return setup{WorkItem: run.WorkItem, Start: time.Now()}, nil
+		return setup{WorkItem: run.WorkItem, Start: wallNow()}, nil
 	}, dbos.WithStepName(an+".setup"))
 	if err != nil {
 		return nil, r.fail(an, step, err.Error())
@@ -126,7 +126,7 @@ func (r *runState) route(f *frame, s *configc.Step, ref store.StepRef, name stri
 		}); err != nil {
 			return nil, err
 		}
-		now, err := dbos.RunAsStep(r.ctx, func(context.Context) (time.Time, error) { return time.Now(), nil },
+		now, err := dbos.RunAsStep(r.ctx, func(context.Context) (time.Time, error) { return wallNow(), nil },
 			dbos.WithStepName(fmt.Sprintf("%s.now%d", an, seq)))
 		if err != nil {
 			return nil, err
@@ -179,7 +179,7 @@ func (r *runState) route(f *frame, s *configc.Step, ref store.StepRef, name stri
 				asked, deadline = 0, now.Add(timeout)
 			}
 		default: // the wait ran out: a timer, or the timeout
-			at, err := dbos.RunAsStep(r.ctx, func(context.Context) (time.Time, error) { return time.Now(), nil },
+			at, err := dbos.RunAsStep(r.ctx, func(context.Context) (time.Time, error) { return wallNow(), nil },
 				dbos.WithStepName(fmt.Sprintf("%s.woke%d", an, seq)))
 			if err != nil {
 				return nil, err
