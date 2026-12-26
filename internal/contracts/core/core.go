@@ -25,6 +25,10 @@ type Core interface {
 	// CancelRun stops a run, whatever it's doing. Cancelling an ended run
 	// does nothing.
 	CancelRun(ctx context.Context, run, reason string) error
+	// SkipStep stops a running agent or shell step and skips it: the files
+	// it changed are kept, and the run goes on. Inside a repeat, the
+	// nearest repeat is skipped. ErrInvalid if the step isn't running.
+	SkipStep(ctx context.Context, run string, step int64, reason string) error
 	// RetryFrom runs a failed, aborted or cancelled run again from one of
 	// its steps. Earlier steps keep their results; that step and
 	// the ones after it are replaced, in the same run.

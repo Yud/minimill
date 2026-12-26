@@ -185,26 +185,33 @@ func (r *runState) agentStep(f *frame, s *configc.Step, ref store.StepRef, name 
 	return result(out, store.StepSucceeded), nil
 }
 
-// skipAgent applies Skip step: the agent's changes are kept (committed at
-// the end of its session), the step is skipped with your reason, and its
-// summary is what the agent had done, from its handoff.
+// skipAgent applies Skip step on an agent's question: the step's summary
+// is what the agent had done, from its handoff.
 func (r *runState) skipAgent(name string, step store.StepID, attempt int, commit string, q *agentResult, reason string) error {
 	var h struct {
 		Done string `json:"done"`
 	}
 	_ = json.Unmarshal(q.Handoff, &h)
-	if reason == "" {
-		reason = "no reason given"
+	return r.skipByYou(name, step, attempt, commit, h.Done, reason)
+}
+
+// skipByYou records that you skipped a step: its changes are kept
+// (committed when its work ended), and its summary says what was done, if
+// that's known, and your reason.
+func (r *runState) skipByYou(name string, step store.StepID, attempt int, commit, done, reason string) error {
+	note := "skipped by you"
+	if reason != "" {
+		note += ": " + reason
 	}
-	summary := "Skipped by you: " + reason
-	if h.Done != "" {
-		summary = h.Done + "\n\n" + summary
+	summary := "S" + note[1:]
+	if done != "" {
+		summary = done + "\n\n" + summary
 	}
 	if _, err := r.tx(name+".skip", func(cx context.Context, tq store.Querier) (int64, error) {
 		if err := r.recordCommit(cx, tq, step, attempt, commit); err != nil {
 			return 0, err
 		}
-		if err := r.c.o.Store.SkipStep(cx, tq, r.run, step, attempt, nil, "skipped by you: "+reason, time.Now()); err != nil {
+		if err := r.c.o.Store.SkipStep(cx, tq, r.run, step, attempt, nil, note, time.Now()); err != nil {
 			return 0, err
 		}
 		return 0, r.c.o.Store.ClearMarker(cx, tq, step, attempt)
@@ -214,7 +221,7 @@ func (r *runState) skipAgent(name string, step store.StepID, attempt int, commit
 	if commit != "" {
 		r.head = commit // the changes are kept: later steps start from them
 	}
-	return &skipUp{note: "skipped by you: " + reason, res: skippedResult(map[string]any{"summary": summary})}
+	return &skipUp{note: note, res: skippedResult(map[string]any{"summary": summary})}
 }
 
 func answerText(a corec.Answer) string {

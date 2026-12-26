@@ -30,7 +30,7 @@ import { railRows } from '../rail'
 import { fileSize } from '../files'
 import { createdBy } from '../resources'
 import { waitDetails, waitLinks } from '../waitWords'
-import { runBase, runStrict, stepTree } from '../steps'
+import { inRepeat, runBase, runStrict, stepLabel, stepTree } from '../steps'
 
 const props = defineProps<{ id: string }>()
 // Ask Minimill knows which run is on screen.
@@ -200,6 +200,15 @@ watch(detail, async () => {
 
 function retry(step: number) {
   retrying.value = steps.value.find((x) => x.id === step)
+}
+const skipping = ref<Step>()
+const skipOpen = computed({ get: () => !!skipping.value, set: (v) => !v && (skipping.value = undefined) })
+function skip(step: number) {
+  skipping.value = steps.value.find((x) => x.id === step)
+}
+async function doSkip() {
+  await api.skipStep(props.id, skipping.value!.id)
+  await reload()
 }
 async function doRetry() {
   await api.retry(props.id, retrying.value!.id)
@@ -380,7 +389,7 @@ async function doCancel() {
         </div>
 
         <div v-if="detailsOpen && focus" class="col details-col">
-          <StepDetails :key="focus.id" :run="run.id" :step="focus" :can-retry="canRetry" :definition="detail?.definition" :versions="detail?.versions" @close="detailsOpen = false" @retry="retry" />
+          <StepDetails :key="focus.id" :run="run.id" :step="focus" :can-retry="canRetry" :definition="detail?.definition" :versions="detail?.versions" @close="detailsOpen = false" @retry="retry" @skip="skip" />
         </div>
       </div>
 
@@ -403,6 +412,13 @@ async function doCancel() {
           <li>A new run, with the same inputs, from the start.</li>
           <li>It uses the workflow and your settings as they are now, so it picks up fixes made since this run started; a retry from a step keeps what this run started with.</li>
           <li>Vars you set on the start form for this run aren't carried over.</li>
+        </ul>
+      </ConfirmDialog>
+      <ConfirmDialog v-model:open="skipOpen" :title="`Skip ${skipping ? stepLabel(skipping) : 'this step'}?`" confirm-label="Skip step" cancel-label="Keep running" :action="doSkip">
+        <ul>
+          <li>The step is stopped, and the run goes on without its result. A later step that needs the result can fail.</li>
+          <li>Files it changed so far are kept.</li>
+          <li v-if="inRepeat(skipping, steps)">It's part of a repeat: the rest of the repeat is skipped too.</li>
         </ul>
       </ConfirmDialog>
       <ConfirmDialog v-model:open="retryOpen" :title="`Retry ${retrying?.step_id ?? 'this step'}?`" confirm-label="Retry" cancel-label="Don't retry" :action="doRetry">

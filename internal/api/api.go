@@ -242,6 +242,7 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/runs/{run}/mark-done", s.markDone)
 	m.HandleFunc("DELETE /api/runs/{run}/workspace", s.deleteWorkspace)
 	m.HandleFunc("POST /api/runs/{run}/session", s.openSession)
+	m.HandleFunc("POST /api/runs/{run}/steps/{step}/skip", s.skipStep)
 	m.HandleFunc("GET /api/runs/{run}/steps/{step}/attempts", s.attempts)
 	m.HandleFunc("GET /api/runs/{run}/diff", s.diff)
 	m.HandleFunc("GET /api/runs/{run}/steps/{step}/diff", s.diff)

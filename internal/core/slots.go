@@ -160,17 +160,17 @@ func (r *runState) withSlot(ctx context.Context, def *configc.Agent, step store.
 	t := r.c.slots.take(agentLimits(r.snap.Settings, def), resumed)
 	defer t.release()
 	if !t.grantedNow() {
-		cx, cancel := context.WithCancel(ctx)
-		defer cancel()
-		r.c.setWorking(string(r.run), cancel)
+		cx, cancel := context.WithCancelCause(ctx)
+		defer cancel(nil)
+		r.c.setWorking(string(r.run), 0, cancel) // no step: waiting can't be skipped
 		if err := r.c.o.Store.Tx(ctx, func(q store.Querier) error {
 			return r.c.o.Store.QueueStep(ctx, q, r.run, step, attempt, waitingForSlot, time.Now())
 		}); err != nil {
-			r.c.setWorking(string(r.run), nil)
+			r.c.setWorking(string(r.run), 0, nil)
 			return doResult{}, err
 		}
 		err := t.wait(cx)
-		r.c.setWorking(string(r.run), nil)
+		r.c.setWorking(string(r.run), 0, nil)
 		if err != nil {
 			return failure(err, false), nil
 		}

@@ -594,6 +594,8 @@ type doResult struct {
 	Agent *agentResult `json:"agent,omitempty"`
 	// Wait is set when an agent session ended on wait_for.
 	Wait *waitRequest `json:"wait,omitempty"`
+	// Skip is set when you skipped the step while it ran.
+	Skip *skipRequest `json:"skip,omitempty"`
 	// Usage is what the agent runtime reported for the attempt.
 	Usage json.RawMessage `json:"usage,omitempty"`
 }
@@ -710,6 +712,9 @@ func (r *runState) attemptLoop(ref store.StepRef, name string, p policy, run fun
 			}
 			return json.RawMessage(`null`), nil // skipped
 		}
+		if res.Skip != nil {
+			return nil, r.skipByYou(an, step, attempt, res.Commit, "", res.Skip.Reason)
+		}
 		if res.Error == "" {
 			if err := r.succeed(an, step, attempt, res.Output, res.Commit, res.Usage); err != nil {
 				return nil, err
@@ -787,14 +792,20 @@ func (r *runState) do(ctx context.Context, step store.StepID, attempt int, timeo
 	if res, stop := r.interruptedAttempt(ctx, step, attempt); stop {
 		return res
 	}
-	cx, cancel := context.WithCancel(ctx)
+	cx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	r.c.setWorking(string(r.run), step, stop)
+	defer r.c.setWorking(string(r.run), 0, nil)
 	if timeout > 0 {
-		cx, cancel = context.WithTimeout(ctx, timeout)
+		var cancel context.CancelFunc
+		cx, cancel = context.WithTimeout(cx, timeout)
+		defer cancel()
 	}
-	defer cancel()
-	r.c.setWorking(string(r.run), cancel)
-	defer r.c.setWorking(string(r.run), nil)
 	res := work(cx, step, attempt)
+	// Work that ended by itself just before the skip keeps its result.
+	if sk := skipOf(cx); sk != nil && res.Error != "" {
+		return doResult{Skip: sk, Commit: res.Commit, Usage: res.Usage}
+	}
 	if errors.Is(cx.Err(), context.DeadlineExceeded) && res.Error != "" {
 		res.Error = fmt.Sprintf("timed out after %s", timeout)
 		res.Retryable = true
@@ -899,10 +910,10 @@ func (r *runState) startClean(ctx context.Context, s *configc.Step, attempt int)
 }
 
 // commit commits what an attempt changed, even when it failed or timed
-// out, so its changes are on record. A cancelled run commits nothing: the
-// files stay as they are.
+// out or was skipped, so its changes are on record. A cancelled run commits
+// nothing: the files stay as they are.
 func (r *runState) commit(ctx context.Context, s *configc.Step, attempt int) (string, error) {
-	if r.head == "" || errors.Is(ctx.Err(), context.Canceled) {
+	if r.head == "" || errors.Is(ctx.Err(), context.Canceled) && skipOf(ctx) == nil {
 		return "", nil
 	}
 	cx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)

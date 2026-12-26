@@ -5,10 +5,10 @@ import When from './When.vue'
 import { TabsContent, TabsList, TabsRoot, TabsTrigger, ToggleGroupItem, ToggleGroupRoot } from 'reka-ui'
 import { computed, ref, watch } from 'vue'
 import { api, type Attempt, type Diff, type Step } from '../api'
-import { RotateCw } from 'lucide-vue-next'
+import { RotateCw, SkipForward } from 'lucide-vue-next'
 import { took, usageModel, usageRows } from '../format'
 import { servedWords, useKinds } from '../kinds'
-import { agentOf, stepLabel } from '../steps'
+import { agentOf, canSkip, stepLabel } from '../steps'
 import DiffView from './DiffView.vue'
 import ErrorText from './ErrorText.vue'
 import StatusBadge from './StatusBadge.vue'
@@ -16,7 +16,7 @@ import Tip from './Tip.vue'
 import { X } from 'lucide-vue-next'
 
 const props = defineProps<{ run: string; step: Step; canRetry: boolean; definition?: unknown; versions?: Record<string, string> }>()
-const emit = defineEmits<{ close: []; retry: [step: number] }>()
+const emit = defineEmits<{ close: []; retry: [step: number]; skip: [step: number] }>()
 
 const kinds = useKinds()
 const served = computed(() => servedWords(kinds.value, props.step))
@@ -105,6 +105,9 @@ const live = computed(() => ['running', 'waiting', 'retrying'].includes(props.st
           <button v-if="canRetry && step.kind !== 'prepare' && step.status !== 'superseded'" class="retry" @click="emit('retry', step.id)">
             <RotateCw :size="14" aria-hidden="true" /> Retry step
           </button>
+        </Tip>
+        <Tip v-if="canSkip(step)" text="Stop this step and go on with the run">
+          <button class="retry" @click="emit('skip', step.id)"><SkipForward :size="14" aria-hidden="true" /> Skip step</button>
         </Tip>
         <Tip text="Close details">
           <button class="icon small" aria-label="Close details" @click="emit('close')"><X :size="14" aria-hidden="true" /></button>
