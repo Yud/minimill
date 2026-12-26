@@ -383,7 +383,8 @@ func scenarioTag(t *testing.T, r *codeHostRun) {
 
 func scenarioComment(t *testing.T, r *codeHostRun) {
 	n := r.env.Fake.AddPR(PRSpec{Head: "a"})
-	out, err := r.env.Act("pr.comment", MustJSON(map[string]any{"repo": r.Repo, "number": n, "body": "Looks good."}))
+	// The action under the connector's own name.
+	out, err := r.env.Act(r.m.Implements[connector.CodeHost].Actions["pr.comment"], MustJSON(map[string]any{"repo": r.Repo, "number": n, "body": "Looks good."}))
 	if err != nil {
 		t.Fatal(err)
 	}

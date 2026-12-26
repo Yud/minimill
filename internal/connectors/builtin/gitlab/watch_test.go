@@ -347,3 +347,58 @@ func TestMRGet(t *testing.T) {
 		t.Fatalf("merged = %v", p)
 	}
 }
+
+// TestSecondRoundOfFeedback: a reviewer who already asked for changes
+// writes again, with the same verdict: that is a new event, with the new
+// note. GitLab's own notes and Minimill's don't count.
+func TestSecondRoundOfFeedback(t *testing.T) {
+	h, gl := setup(t)
+	ctx := context.Background()
+	author := map[string]any{"username": "dana"}
+	gl.mrs[7] = glMR("opened", "aaa1", "", "")
+	gl.reviewers[7] = []map[string]any{{"user": author, "state": "requested_changes"}}
+	gl.notes[7] = []map[string]any{{"id": 1, "body": "First round.", "author": author}}
+	res, err := h.Poll(ctx, "acme", "gitlab", []connector.Watch{watch(allEvents...)}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	poll := func() []connector.Event {
+		t.Helper()
+		var err error
+		if res, err = h.Poll(ctx, "acme", "gitlab", []connector.Watch{watch(allEvents...)}, res.Cursor); err != nil {
+			t.Fatal(err)
+		}
+		return res.Events
+	}
+	if evs := poll(); len(evs) != 0 {
+		t.Fatalf("nothing new: %v", ids(evs))
+	}
+	// New notes: GitLab's, Minimill's, and dana's second round.
+	gl.mu.Lock()
+	gl.notes[7] = append([]map[string]any{
+		{"id": 4, "body": "Fixed it, please look again.", "author": author},
+		{"id": 3, "body": "Pushed.\n\n" + gitlab.CommentMarker, "author": map[string]any{"username": "sam"}},
+		{"id": 2, "body": "added 1 commit", "system": true, "author": author},
+	}, gl.notes[7]...)
+	gl.mu.Unlock()
+	evs := poll()
+	if len(evs) != 1 {
+		t.Fatalf("second round: %v", ids(evs))
+	}
+	if p := payload(t, evs[0]); p["state"] != "changes_requested" || p["author"] != "dana" || p["body"] != "Fixed it, please look again." {
+		t.Fatalf("payload = %v", p)
+	}
+	if evs := poll(); len(evs) != 0 {
+		t.Fatalf("once: %v", ids(evs))
+	}
+	// Only GitLab's or Minimill's notes: nothing.
+	gl.mu.Lock()
+	gl.notes[7] = append([]map[string]any{
+		{"id": 6, "body": "Done.\n\n" + gitlab.CommentMarker, "author": map[string]any{"username": "sam"}},
+		{"id": 5, "body": "approved this merge request", "system": true, "author": author},
+	}, gl.notes[7]...)
+	gl.mu.Unlock()
+	if evs := poll(); len(evs) != 0 {
+		t.Fatalf("own notes: %v", ids(evs))
+	}
+}

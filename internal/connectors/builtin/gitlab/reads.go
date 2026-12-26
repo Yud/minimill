@@ -205,12 +205,14 @@ type ReviewCommentsInput struct {
 }
 
 type note struct {
-	ID       int64  `json:"id"`
-	Type     string `json:"type"` // DiffNote, DiscussionNote, or empty
-	Body     string `json:"body"`
-	System   bool   `json:"system"`
-	Resolved bool   `json:"resolved"`
-	Author   struct {
+	ID     int64  `json:"id"`
+	Type   string `json:"type"` // DiffNote, DiscussionNote, or empty
+	Body   string `json:"body"`
+	System bool   `json:"system"`
+	// CreatedAt is when the note was written, as RFC 3339.
+	CreatedAt string `json:"created_at"`
+	Resolved  bool   `json:"resolved"`
+	Author    struct {
 		Username string `json:"username"`
 	} `json:"author"`
 	Position *struct {
@@ -267,7 +269,7 @@ func (c *Connector) reviewComments(ctx context.Context, in ReviewCommentsInput) 
 	omitted := 0
 	for _, d := range discussions {
 		for _, n := range d.Notes {
-			if n.System || strings.TrimSpace(n.Body) == "" {
+			if n.System || isOwn(n.Body) || strings.TrimSpace(n.Body) == "" {
 				continue
 			}
 			ok, seen := writers[n.Author.Username]
