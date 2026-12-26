@@ -14,7 +14,7 @@ const kinds: Kinds = {
     {
       name: 'hub', label: 'Hub', config: [], credential: { help: '' }, auth: ['token'], implements: ['code_host'],
       nouns: { mr: { noun: 'MR', plural: 'MRs' }, issue: { noun: 'issue', plural: 'issues' } },
-      events: { 'hub.mr.merged': { resource: 'mr', interface: 'code_host.pr.merged' } },
+      events: { 'hub.mr.merged': { resource: 'mr', interface: 'code_host.pr.merged' }, 'hub.branch.updated': { interface: 'code_host.branch.updated' } },
       operations: { 'code_host.pr.open': 'mr.open' },
     },
   ],
@@ -32,6 +32,8 @@ describe('kinds', () => {
     expect(eventNoun(kinds, 'tasks.task.assigned')).toBe('task')
     expect(eventNoun(kinds, 'code_host.pr.merged')).toBe('PR')
     expect(eventNoun(kinds, 'tracker.ticket.assigned')).toBe('ticket')
+    expect(eventNoun(kinds, 'hub.branch.updated')).toBe('event')
+    expect(eventNoun(kinds, 'code_host.branch.updated')).toBe('event')
     expect(eventNoun(undefined, 'tasks.task.assigned')).toBe('ticket')
     expect(connectorNoun(kinds, 'tasks')).toBe('task')
     expect(connectorNoun(kinds, 'hub')).toBe('ticket') // two kinds of item

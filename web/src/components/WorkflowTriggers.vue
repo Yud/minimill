@@ -75,6 +75,7 @@ const resource = (t: Trigger) => eventNoun(kinds.value, t.on.event)
                 <dt>Work item</dt>
                 <dd v-if="byLink(t)">The ticket whose run opened the {{ resource(t) }}</dd>
                 <dd v-else-if="t.work_item.key" class="mono">{{ t.work_item.key }}</dd>
+                <dd v-else-if="resource(t) === 'event'">a new one for each event</dd>
                 <dd v-else>the {{ resource(t) }} the event is about</dd>
                 <dt>How often</dt>
                 <dd>{{ repeatWords(t.repeat, resource(t)) }}</dd>

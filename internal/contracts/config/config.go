@@ -506,7 +506,8 @@ type TriggerOn struct {
 // WorkItemRule says how an event finds its work item.
 type WorkItemRule struct {
 	// Key is a template for the work item's key, such as
-	// "{{ event.payload.key }}".
+	// "{{ event.payload.key }}". Empty is the ticket's key, or the event's
+	// id for an event about no ticket.
 	Key string `json:"key,omitempty"`
 	// Create allows creating the work item when none matches.
 	Create bool `json:"create,omitempty"`
