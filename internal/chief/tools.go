@@ -352,8 +352,16 @@ func (c *Chief) tools(project string, cv *conv) []agent.Tool {
 			}
 			return transcript.Page(text, offset, given, attempt), nil
 		}),
-		tool("propose_workflow", "Propose a new or changed workflow as one change: its whole folder, and the child workflows (used with uses:, or run by a route step's run:) it creates, changes or deletes. It's checked as a whole first; fix any errors and propose again. The human applies it all with a button, and can undo it.", obj(map[string]any{
+		tool("propose_workflow", "Propose a new or changed workflow as one change: its whole folder, the child workflows (used with uses:, or run by a route step's run:) it creates, changes or deletes, and the agents it creates or changes. It's checked as a whole first; fix any errors and propose again. The human applies it all with a button, and can undo it.", obj(map[string]any{
 			"name": str, "summary": map[string]any{"type": "string", "description": "What it changes, in a sentence or two."}, "files": files, "shared": shared,
+			"agents": map[string]any{
+				"type":        "array",
+				"description": "Agents the change creates or changes, each whole, as for propose_agent (get_agent shows the current one; keep its description, model and other settings unless you change them). Leave out those that don't change.",
+				"items": obj(map[string]any{
+					"name": str, "description": str, "runtime": str, "model": str, "instructions": str, "max_running": integer,
+					"disable_tools": map[string]any{"type": "array", "items": str}, "disable_external_mcps": map[string]any{"type": "boolean"},
+				}, "name", "instructions"),
+			},
 			"children": map[string]any{
 				"type":        "array",
 				"description": "Child workflows this workflow uses that the change creates or changes: each its whole folder. Leave out those that don't change.",
@@ -400,7 +408,7 @@ func (c *Chief) tools(project string, cv *conv) []agent.Tool {
 			}
 			// Only its own children: each one it writes must be used by it.
 			for _, ch := range cs.changes[1:] {
-				if !ch.Delete && chk.Workflows[ch.Name] == nil {
+				if ch.Edit == nil && !ch.Delete && chk.Workflows[ch.Name] == nil {
 					return "", fmt.Errorf("Not proposed: %s isn't used by %s. Change only %s and the child workflows it uses", ch.Name, name, name)
 				}
 			}
@@ -408,7 +416,7 @@ func (c *Chief) tools(project string, cv *conv) []agent.Tool {
 			if strings.HasPrefix(desc, "Errors") {
 				return "", errors.New("Not proposed: " + desc)
 			}
-			diff := changeSetDiff(cs.changes, cs.current)
+			diff := changeSetDiff(cs.changes, cs.current, cs.agents)
 			if diff == "" {
 				return "", errSame
 			}
@@ -602,6 +610,8 @@ func describeProblems(ps configc.Problems) string {
 type proposedSet struct {
 	changes []configc.WorkflowChange
 	current map[string][]configc.WorkflowFile
+	// agents are the agents it changes, as they are now.
+	agents map[string]*configc.AgentInfo
 }
 
 // changeSet builds a workflow proposal's change set: the workflow first,
@@ -609,7 +619,7 @@ type proposedSet struct {
 // saved: a child stays where it is, unless it's built in, when a copy in
 // the workflow's place overrides it.
 func (c *Chief) changeSet(api apiClient, k Key, name string, origin configc.Origin, files []configc.WorkflowFile, a args) (*proposedSet, error) {
-	ps := &proposedSet{current: map[string][]configc.WorkflowFile{}}
+	ps := &proposedSet{current: map[string][]configc.WorkflowFile{}, agents: map[string]*configc.AgentInfo{}}
 	open := func(n string) (*configc.WorkflowDoc, error) {
 		b, err := api.do(http.MethodGet, "/workflows/"+url.PathEscape(n), nil)
 		if errors.Is(err, errNotFound) {
@@ -708,6 +718,50 @@ func (c *Chief) changeSet(api apiClient, k Key, name string, origin configc.Orig
 		}
 		ps.current[n] = doc.Files
 		ps.changes = append(ps.changes, configc.WorkflowChange{Name: n, Origin: doc.Source.Origin, Delete: true, Hash: doc.Hash})
+	}
+
+	var edits []configc.AgentEdit
+	if raw, ok := a["agents"]; ok && raw != nil {
+		b, _ := json.Marshal(raw)
+		if err := json.Unmarshal(b, &edits); err != nil {
+			return nil, errors.New("agents must be a list of agents, each with a name and instructions")
+		}
+	}
+	if len(edits) > 0 {
+		b, err := api.do(http.MethodGet, "/agents", nil)
+		if err != nil {
+			return nil, err
+		}
+		var list []configc.AgentInfo
+		if err := json.Unmarshal(b, &list); err != nil {
+			return nil, err
+		}
+		agentSeen := map[string]bool{}
+		for _, e := range edits {
+			if agentSeen[e.Name] {
+				return nil, fmt.Errorf("agent %s is in the change twice", e.Name)
+			}
+			agentSeen[e.Name] = true
+			if strings.TrimSpace(e.Instructions) == "" {
+				return nil, fmt.Errorf("agent %s: instructions is required", e.Name)
+			}
+			e.Origin = origin
+			cc := configc.WorkflowChange{Name: e.Name, Agent: true, Origin: origin}
+			for i, ag := range list {
+				if ag.Name != e.Name {
+					continue
+				}
+				// The list holds the one in use: a built-in one is
+				// overridden by a copy in the workflow's place.
+				ps.agents[e.Name] = &list[i]
+				if ag.Source.Origin != configc.OriginBuiltin {
+					e.Origin, cc.Origin, cc.Hash = ag.Source.Origin, ag.Source.Origin, ag.Hash
+				}
+			}
+			e.Hash = cc.Hash
+			cc.Edit = &e
+			ps.changes = append(ps.changes, cc)
+		}
 	}
 	return ps, nil
 }

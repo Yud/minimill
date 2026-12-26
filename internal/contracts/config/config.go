@@ -108,9 +108,20 @@ type Registry interface {
 }
 
 // WorkflowChange is one workflow folder of a change set: written with
-// Files, or deleted.
+// Files, or deleted. With Agent set it's an agent file instead: Files holds
+// its one file (the whole agent file, front matter and instructions), and
+// it can be written but not deleted.
 type WorkflowChange struct {
 	Name string `json:"name"`
+	// Agent says the change is the agent file agents/<Name>.md.
+	Agent bool `json:"agent,omitempty"`
+	// Edit is an agent's fields, instead of Files: they're written as its
+	// file, keeping the permissions it has. It makes the change an agent's.
+	Edit *AgentEdit `json:"edit,omitempty"`
+	// Restore says the change puts back what an applied change set
+	// replaced (Undo). A set of only these is written even if what it puts
+	// back has errors, as it did before.
+	Restore bool `json:"restore,omitempty"`
 	// Origin is where it's saved: OriginProject or OriginShared.
 	Origin Origin         `json:"origin"`
 	Files  []WorkflowFile `json:"files,omitempty"`
@@ -125,6 +136,7 @@ type WorkflowChange struct {
 // it wasn't there), which is what undoing it writes back.
 type AppliedChange struct {
 	Name    string         `json:"name"`
+	Agent   bool           `json:"agent,omitempty"`
 	Origin  Origin         `json:"origin"`
 	Hash    string         `json:"hash,omitempty"`
 	Existed bool           `json:"existed"`
@@ -136,7 +148,7 @@ type AppliedChange struct {
 func Undo(applied []AppliedChange) []WorkflowChange {
 	out := make([]WorkflowChange, 0, len(applied))
 	for _, a := range applied {
-		c := WorkflowChange{Name: a.Name, Origin: a.Origin, Hash: a.Hash}
+		c := WorkflowChange{Name: a.Name, Agent: a.Agent, Origin: a.Origin, Hash: a.Hash, Restore: true}
 		if a.Existed {
 			c.Files = a.Before
 		} else {

@@ -17,10 +17,15 @@ import (
 // diff.
 
 // changeSetDiff is a change set's diff, each folder's files under its
-// name, the workflow first.
-func changeSetDiff(changes []configc.WorkflowChange, current map[string][]configc.WorkflowFile) string {
+// name, the workflow first, then the agents (agents holds those as they
+// are now).
+func changeSetDiff(changes []configc.WorkflowChange, current map[string][]configc.WorkflowFile, agents map[string]*configc.AgentInfo) string {
 	var b strings.Builder
 	for _, ch := range changes {
+		if ch.Edit != nil {
+			b.WriteString(prefixed("agents", agentDiff(agents[ch.Name], *ch.Edit)))
+			continue
+		}
 		var next []configc.WorkflowFile
 		if !ch.Delete {
 			next = ch.Files

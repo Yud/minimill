@@ -15,6 +15,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"testing/fstest"
+	"unicode/utf8"
 
 	contract "github.com/Yud/minimill/internal/contracts/config"
 )
@@ -29,6 +31,9 @@ type hideFS struct {
 }
 
 func (h hideFS) gone(name string) bool {
+	if strings.HasPrefix(name, "agents/") {
+		return h.hidden[name]
+	}
 	rest, ok := strings.CutPrefix(name, "workflows/")
 	if !ok {
 		return false
@@ -69,6 +74,16 @@ func (h hideFS) ReadFile(name string) ([]byte, error) {
 	return fs.ReadFile(h.FS, name)
 }
 
+// changeUnit is the file or folder a change writes.
+func changeUnit(c contract.WorkflowChange) unit {
+	kind := "workflow"
+	if c.Agent {
+		kind = "agent"
+	}
+	u, _ := unitFor(kind, c.Name)
+	return u
+}
+
 // changeSet is a change set ready to check or write.
 type changeSet struct {
 	changes []contract.WorkflowChange
@@ -94,7 +109,23 @@ func (r *Registry) prepare(p contract.Project, changes []contract.WorkflowChange
 	// Every workflow Minimill writes has an id.
 	changes = slices.Clone(changes)
 	for i, c := range changes {
-		if !c.Delete {
+		if c.Edit != nil && !c.Delete {
+			t, err := r.writableTier(p, c.Origin)
+			if err != nil {
+				return nil, err
+			}
+			old, _ := os.ReadFile(filepath.Join(t.Root, "agents", c.Name+".md"))
+			e := *c.Edit
+			e.Name = c.Name
+			content, err := renderAgent(e, agentPermissions(old))
+			if err != nil {
+				return nil, err
+			}
+			changes[i].Agent, changes[i].Edit = true, nil
+			changes[i].Files = []contract.WorkflowFile{{Path: "agents/" + c.Name + ".md", Content: string(content)}}
+			c = changes[i]
+		}
+		if !c.Delete && !c.Agent {
 			changes[i].Files = assignID(live, c.Name, c.Files)
 		}
 	}
@@ -106,7 +137,7 @@ func (r *Registry) prepare(p contract.Project, changes []contract.WorkflowChange
 		if !agentName.MatchString(c.Name) {
 			return nil, fmt.Errorf("workflow %q: use lowercase letters, digits, - and _, starting with a letter", c.Name)
 		}
-		key := string(c.Origin) + "/" + c.Name
+		key := string(c.Origin) + "/" + changeUnit(c).rel
 		if seen[key] {
 			return nil, fmt.Errorf("workflow %s is in the change set twice", c.Name)
 		}
@@ -119,11 +150,26 @@ func (r *Registry) prepare(p contract.Project, changes []contract.WorkflowChange
 		if hidden[t.Origin] == nil {
 			hidden[t.Origin] = map[string]bool{}
 		}
-		hidden[t.Origin][c.Name] = true
+		if c.Agent {
+			hidden[t.Origin][changeUnit(c).rel] = true
+		} else {
+			hidden[t.Origin][c.Name] = true
+		}
 		switch {
 		case c.Delete && len(c.Files) > 0:
-			return nil, fmt.Errorf("workflow %s: a deletion has no files", c.Name)
+			return nil, fmt.Errorf("%s %s: a deletion has no files", changeUnit(c).kind, c.Name)
 		case c.Delete:
+		case c.Agent:
+			if len(c.Files) != 1 {
+				return nil, fmt.Errorf("agent %s: a change holds its one file", c.Name)
+			}
+			if !utf8.ValidString(c.Files[0].Content) || strings.ContainsRune(c.Files[0].Content, 0) {
+				return nil, fmt.Errorf("agent %s isn't text", c.Name)
+			}
+			drafts[t.Origin] = append(drafts[t.Origin], Tier{
+				Origin: t.Origin, Root: t.Root,
+				FS: fstest.MapFS{changeUnit(c).rel: {Data: []byte(c.Files[0].Content), Mode: 0o644}},
+			})
 		default:
 			d, err := draftTier(c.Name, t.Origin, t.Root, c.Files)
 			if err != nil {
@@ -147,7 +193,33 @@ func (r *Registry) prepare(p contract.Project, changes []contract.WorkflowChange
 func (r *Registry) check(cs *changeSet, root string) (contract.WorkflowCheck, error) {
 	users := r.workflowUsers(cs.tiers)
 	names := map[string]bool{}
+	agentUsers := r.agentUsers(contract.Project{}, cs.tiers)
+	var out contract.WorkflowCheck
+	seen := map[string]bool{}
+	add := func(ps contract.Problems) {
+		for _, p := range ps {
+			if k := p.String(); !seen[k] {
+				seen[k] = true
+				out.Problems = append(out.Problems, p)
+			}
+		}
+	}
 	for _, c := range cs.changes {
+		if c.Agent {
+			// The agent as it will load, and the workflows that use it.
+			if !c.Delete {
+				l := newLoader(cs.tiers, r.loadOptions())
+				l.agent(c.Name, contract.Position{})
+				add(l.problems)
+			}
+			for _, u := range agentUsers[c.Name] {
+				names[u] = true
+			}
+			if c.Delete && !hasAgent(cs.tiers, c.Name) && len(agentUsers[c.Name]) > 0 {
+				return contract.WorkflowCheck{}, &contract.InUseError{Kind: "agent", Name: c.Name, Workflows: agentUsers[c.Name]}
+			}
+			continue
+		}
 		if !c.Delete {
 			names[c.Name] = true
 		}
@@ -163,8 +235,6 @@ func (r *Registry) check(cs *changeSet, root string) (contract.WorkflowCheck, er
 	if root != "" && len(tiersWith(cs.tiers, root)) > 0 {
 		names[root] = true
 	}
-	var out contract.WorkflowCheck
-	seen := map[string]bool{}
 	sorted := make([]string, 0, len(names))
 	for n := range names {
 		sorted = append(sorted, n)
@@ -175,16 +245,14 @@ func (r *Registry) check(cs *changeSet, root string) (contract.WorkflowCheck, er
 		if n == root {
 			out.Workflows = chk.Workflows
 		}
-		for _, p := range chk.Problems {
-			if k := p.String(); !seen[k] {
-				seen[k] = true
-				out.Problems = append(out.Problems, p)
-			}
-		}
+		add(chk.Problems)
 	}
 	written := map[string][]contract.WorkflowFile{}
 	gone := map[string]bool{}
 	for _, c := range cs.changes {
+		if c.Agent {
+			continue
+		}
 		if c.Delete {
 			gone[c.Name] = true
 		} else {
@@ -226,21 +294,27 @@ func (r *Registry) ApplyWorkflowChanges(project string, changes []contract.Workf
 	applied := make([]contract.AppliedChange, len(changes))
 	for i, c := range changes {
 		t := cs.where[i]
-		u, _ := unitFor("workflow", c.Name)
+		u := changeUnit(c)
 		cur, err := unitHash(t.FS, u)
 		if err != nil {
 			return nil, err
 		}
 		switch {
 		case c.Delete && cur == "":
-			return nil, fmt.Errorf("workflow %s isn't in %s any more; nothing was changed: %w", c.Name, t.Root, contract.ErrChanged)
+			return nil, fmt.Errorf("%s %s isn't in %s any more; nothing was changed: %w", u.kind, c.Name, t.Root, contract.ErrChanged)
 		case !c.Delete && c.Hash == "" && cur != "":
-			return nil, fmt.Errorf("workflow %s in %s: %w", c.Name, t.Root, contract.ErrExists)
+			return nil, fmt.Errorf("%s %s in %s: %w", u.kind, c.Name, t.Root, contract.ErrExists)
 		case c.Hash != cur && (c.Hash != "" || c.Delete):
-			return nil, fmt.Errorf("workflow %s was changed on disk since; nothing was changed: %w", c.Name, contract.ErrChanged)
+			return nil, fmt.Errorf("%s %s was changed on disk since; nothing was changed: %w", u.kind, c.Name, contract.ErrChanged)
 		}
-		applied[i] = contract.AppliedChange{Name: c.Name, Origin: t.Origin, Existed: cur != ""}
-		if cur != "" {
+		applied[i] = contract.AppliedChange{Name: c.Name, Agent: c.Agent, Origin: t.Origin, Existed: cur != ""}
+		if cur != "" && c.Agent {
+			b, err := fs.ReadFile(t.FS, u.rel)
+			if err != nil {
+				return nil, err
+			}
+			applied[i].Before = []contract.WorkflowFile{{Path: u.rel, Content: string(b)}}
+		} else if cur != "" {
 			if applied[i].Before, _, err = readFolder(t.FS, path.Join("workflows", c.Name)); err != nil {
 				return nil, err
 			}
@@ -250,16 +324,18 @@ func (r *Registry) ApplyWorkflowChanges(project string, changes []contract.Workf
 	if err != nil {
 		return nil, err
 	}
-	if errs := chk.Problems.Errors(); errs != nil {
+	// Undoing puts back what was there, even a file that didn't load.
+	undo := !slices.ContainsFunc(changes, func(c contract.WorkflowChange) bool { return !c.Restore })
+	if errs := chk.Problems.Errors(); errs != nil && !undo {
 		return nil, errs
 	}
 
 	// Write it all; if a write fails, put back what was written.
 	for i, c := range changes {
-		if err := writeChange(cs.where[i], c.Name, c.Delete, c.Files); err != nil {
+		if err := writeChange(cs.where[i], c, c.Delete, c.Files); err != nil {
 			for j := i; j >= 0; j-- {
 				a := applied[j]
-				if rerr := writeChange(cs.where[j], a.Name, !a.Existed, a.Before); rerr != nil {
+				if rerr := writeChange(cs.where[j], changes[j], !a.Existed, a.Before); rerr != nil {
 					err = fmt.Errorf("%w; and putting back %s failed: %v", err, a.Name, rerr)
 				}
 			}
@@ -269,7 +345,7 @@ func (r *Registry) ApplyWorkflowChanges(project string, changes []contract.Workf
 	// Written from the GUI: accepted, since you made the change.
 	for i, c := range changes {
 		t := cs.where[i]
-		u, _ := unitFor("workflow", c.Name)
+		u := changeUnit(c)
 		hash, err := unitHash(t.FS, u)
 		if err != nil {
 			return nil, err
@@ -283,10 +359,34 @@ func (r *Registry) ApplyWorkflowChanges(project string, changes []contract.Workf
 }
 
 // writeChange makes a workflow's folder hold files, or removes it.
-func writeChange(t Tier, name string, remove bool, files []contract.WorkflowFile) error {
-	dir := filepath.Join(t.Root, "workflows", name)
+func writeChange(t Tier, c contract.WorkflowChange, remove bool, files []contract.WorkflowFile) error {
+	if c.Agent {
+		file := filepath.Join(t.Root, filepath.FromSlash(changeUnit(c).rel))
+		if remove {
+			return os.Remove(file)
+		}
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			return err
+		}
+		tmp := file + ".tmp"
+		if err := os.WriteFile(tmp, []byte(files[0].Content), 0o644); err != nil {
+			return err
+		}
+		return os.Rename(tmp, file)
+	}
+	dir := filepath.Join(t.Root, "workflows", c.Name)
 	if remove {
 		return os.RemoveAll(dir)
 	}
 	return writeFolder(dir, files)
+}
+
+// hasAgent says some tier has the agent's file.
+func hasAgent(tiers []Tier, name string) bool {
+	for _, t := range tiers {
+		if _, err := fs.Stat(t.FS, path.Join("agents", name+".md")); err == nil {
+			return true
+		}
+	}
+	return false
 }
