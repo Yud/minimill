@@ -50,6 +50,8 @@ type prSnapshot struct {
 	CI  string `json:"ci"`
 	// Review is the newest review's id, so newer ones are reported.
 	Review int64 `json:"review,omitempty"`
+	// Comment is the newest plain comment's id, likewise.
+	Comment int64 `json:"comment,omitempty"`
 	// State is open, merged or closed.
 	State string `json:"state"`
 	// Mergeable is mergeable or conflicting, the last known: GitHub's
@@ -87,6 +89,10 @@ type pr struct {
 	Reviews     struct {
 		Nodes []reviewNode `json:"nodes"`
 	} `json:"reviews"`
+	// Comments are the plain comments in the PR's conversation.
+	Comments struct {
+		Nodes []reviewNode `json:"nodes"`
+	} `json:"comments"`
 	Commits struct {
 		Nodes []struct {
 			Commit struct {
@@ -116,6 +122,31 @@ type reviewNode struct {
 	URL         string `json:"url"`
 	Author      *actor `json:"author"`
 	SubmittedAt string `json:"submittedAt"`
+	// CreatedAt is a plain comment's time; it stands in for SubmittedAt.
+	CreatedAt string `json:"createdAt"`
+	// comment says it came from plainComments.
+	comment bool
+}
+
+// CommentMarker is the hidden note pr.comment adds to a comment's body. The
+// connector skips comments that have it: they're Minimill's own.
+const CommentMarker = "<!-- minimill:comment -->"
+
+// isOwn says a comment was posted by pr.comment.
+func isOwn(body string) bool { return strings.Contains(body, CommentMarker) }
+
+// plainComments are a PR's conversation comments, as reviews with the state
+// COMMENTED, without Minimill's own.
+func plainComments(p pr) []reviewNode {
+	var out []reviewNode
+	for _, c := range p.Comments.Nodes {
+		if isOwn(c.Body) {
+			continue
+		}
+		c.State, c.SubmittedAt = "COMMENTED", c.CreatedAt
+		out = append(out, c)
+	}
+	return out
 }
 
 // hasVerdict says a review approves or asks for changes, rather than
@@ -136,6 +167,7 @@ func (a *actor) login() string {
 
 const prFields = `number url title state headRefName baseRefName headRefOid baseRefOid mergeable author { login }
 reviews(last: 20) { nodes { databaseId state body url author { login } submittedAt } }
+comments(last: 20) { nodes { databaseId body url author { login } createdAt } }
 commits(last: 1) { nodes { commit { oid statusCheckRollup { state contexts(first: 50) { nodes { __typename ... on CheckRun { name conclusion } ... on StatusContext { context state } } } } } } }`
 
 // Poll reports what changed on the watched PRs.
@@ -372,7 +404,7 @@ func (c *Connector) withWriteAccess(ctx context.Context, repo string, e connecto
 // already merged or closed are reported: fast CI can finish before the
 // first poll.
 func compare(ref, repo string, p pr, prev prSnapshot, seen bool, since time.Time) (prSnapshot, []connectorsdk.Event) {
-	snap := prSnapshot{SHA: p.HeadRefOid, CI: "none", State: strings.ToLower(p.State), Review: prev.Review, Mergeable: prev.Mergeable, Conflict: prev.Conflict}
+	snap := prSnapshot{SHA: p.HeadRefOid, CI: "none", State: strings.ToLower(p.State), Review: prev.Review, Comment: prev.Comment, Mergeable: prev.Mergeable, Conflict: prev.Conflict}
 	base := map[string]any{"key": ref, "repo": repo, "number": p.Number, "url": p.URL, "title": p.Title, "branch": p.HeadRefName, "base": p.BaseRefName}
 	event := func(id, typ string, extra map[string]any) connectorsdk.Event {
 		payload := map[string]any{}
@@ -397,7 +429,7 @@ func compare(ref, repo string, p pr, prev prSnapshot, seen bool, since time.Time
 			map[string]any{"sha": snap.SHA, "conclusion": snap.CI, "failed_checks": failed}))
 	}
 
-	var reviews []reviewNode
+	var fresh []reviewNode
 	for _, r := range p.Reviews.Nodes {
 		// A pending review already has the id it keeps once submitted, and
 		// its author sees it (here, the account Minimill polls with). It
@@ -414,8 +446,29 @@ func compare(ref, repo string, p pr, prev prSnapshot, seen bool, since time.Time
 		if !seen && !submittedAfter(r.SubmittedAt, since) {
 			continue
 		}
-		// One event per person per check: a verdict beats a comment, and
-		// among the same kind the newest wins.
+		fresh = append(fresh, r)
+	}
+	// Plain comments count as feedback, like a review with no verdict.
+	for _, r := range plainComments(p) {
+		if r.DatabaseID <= snap.Comment && seen {
+			continue
+		}
+		if r.DatabaseID > snap.Comment {
+			snap.Comment = r.DatabaseID
+		}
+		if !seen && !submittedAfter(r.SubmittedAt, since) {
+			continue
+		}
+		r.comment = true
+		fresh = append(fresh, r)
+	}
+	slices.SortStableFunc(fresh, func(a, b reviewNode) int {
+		return cmp.Or(cmp.Compare(a.SubmittedAt, b.SubmittedAt), cmp.Compare(a.DatabaseID, b.DatabaseID))
+	})
+	// One event per person per check: a verdict beats a comment, and
+	// among the same kind the newest wins.
+	var reviews []reviewNode
+	for _, r := range fresh {
 		i := slices.IndexFunc(reviews, func(x reviewNode) bool { return x.Author.login() == r.Author.login() })
 		if i < 0 {
 			reviews = append(reviews, r)
@@ -423,9 +476,12 @@ func compare(ref, repo string, p pr, prev prSnapshot, seen bool, since time.Time
 			reviews[i] = r
 		}
 	}
-	slices.SortFunc(reviews, func(a, b reviewNode) int { return cmp.Compare(a.DatabaseID, b.DatabaseID) })
 	for _, r := range reviews {
-		out = append(out, event(fmt.Sprintf("review:%d", r.DatabaseID), EventReview,
+		id := fmt.Sprintf("review:%d", r.DatabaseID)
+		if r.comment {
+			id = fmt.Sprintf("comment:%d", r.DatabaseID)
+		}
+		out = append(out, event(id, EventReview,
 			map[string]any{"state": strings.ToLower(r.State), "author": r.Author.login(), "pr_author": p.Author.login(), "body": r.Body, "review_url": r.URL}))
 	}
 
