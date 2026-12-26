@@ -147,7 +147,7 @@ func TestCheckInterfaceTrigger(t *testing.T) {
 	withParams := trigger("tracker.ticket.assigned", "", nil)
 	withParams.On.With = map[string]any{"jql": "project = ACME"}
 	c, _ = e.core.CheckTrigger(ctx, withParams)
-	if !strings.Contains(problemsText(c), "on.with: parameters belong to a connector's own query") {
+	if !strings.Contains(problemsText(c), "on.with: tracker.ticket.assigned takes no parameters") {
 		t.Errorf("with:\n%s", problemsText(c))
 	}
 
@@ -176,5 +176,54 @@ func TestConnectorOfProject(t *testing.T) {
 	}
 	if d, err := e.core.Connector(ctx, "jira", "app"); err != nil || d.Name != "jira" {
 		t.Errorf("jira with project app: %+v %v", d, err)
+	}
+}
+
+// TestCheckInterfaceTriggerWithParameters: an interface event that takes
+// parameters, such as the branch to watch, needs them, and only them.
+func TestCheckInterfaceTriggerWithParameters(t *testing.T) {
+	t.Parallel()
+	e := newEnvWith(t, map[string]string{
+		"work/.minimill.yaml":                             "connectors:\n  github: {}\n",
+		"work/app/.minimill/workflows/pick/workflow.yaml": fmt.Sprintf(echoWorkflow, "pick", "true"),
+	}, false, func(e *env) { e.pollEvery = time.Hour })
+	ctx := context.Background()
+	check := func(with map[string]any) string {
+		t.Helper()
+		tr := trigger("code_host.branch.updated", "", map[string]string{"ticket": "{{ event.payload.sha }}"})
+		tr.WorkItem = configc.WorkItemRule{Key: "{{ event.id }}"}
+		tr.Repo = e.reg.Projects()[0].Path
+		tr.On.With = with
+		c, err := e.core.CheckTrigger(ctx, tr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return problemsText(c)
+	}
+	if got := check(map[string]any{"repo": "acme/app", "branch": "main"}); got != "" {
+		t.Errorf("good: %s", got)
+	}
+	for _, tc := range []struct {
+		with map[string]any
+		want string
+	}{
+		{nil, "on.with: code_host.branch.updated's parameters: "},
+		{map[string]any{"repo": "acme/app"}, "missing property 'branch'"},
+		{map[string]any{"repo": "acme/app", "branch": "main", "tag": "v1"}, "additional properties 'tag' not allowed"},
+	} {
+		if got := check(tc.with); !strings.Contains(got, tc.want) {
+			t.Errorf("%v: got %q, want %q", tc.with, got, tc.want)
+		}
+	}
+
+	// The GUI and the chief learn the parameters from the event.
+	d, err := e.core.Connector(ctx, "github", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ev := range d.Events {
+		if got := strings.Contains(string(ev.InterfaceInput), `"branch"`); got != (ev.Type == "github.branch.updated") {
+			t.Errorf("%s: interface input %s", ev.Type, ev.InterfaceInput)
+		}
 	}
 }

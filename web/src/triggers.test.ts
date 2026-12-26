@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Trigger } from './api'
+import type { EventInfo, Trigger } from './api'
 import {
   sameInputRuns,
   byLink,
@@ -12,6 +12,7 @@ import {
   folderWords,
   loginSource,
   forSave,
+  paramsOf,
   fromExpression,
   inputField,
   newTrigger,
@@ -218,5 +219,21 @@ describe('triggers on a PR', () => {
     expect(canTrigger({ resource: 'pr' })).toBe(true)
     expect(canTrigger({ query: 'issues.assigned' })).toBe(true)
     expect(canTrigger({})).toBe(false)
+  })
+})
+
+describe('paramsOf', () => {
+  const event: EventInfo = {
+    type: 'github.branch.updated',
+    interface: 'code_host.branch.updated',
+    interface_input: { required: ['repo', 'branch'], properties: { repo: {}, branch: {} } },
+    query_input: { properties: { repo: {}, branch: {}, extra: {} } },
+  }
+  it("gives the interface event's parameters, or the connector's own", () => {
+    expect(paramsOf('code_host.branch.updated', event)).toBe(event.interface_input)
+    expect(paramsOf('github.branch.updated', event)).toBe(event.query_input)
+  })
+  it('gives none for an interface event that takes none', () => {
+    expect(paramsOf('tracker.ticket.assigned', { type: 'jira.issue.assigned', query_input: { properties: { jql: {} } } })).toBeUndefined()
   })
 })

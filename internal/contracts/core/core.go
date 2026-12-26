@@ -194,6 +194,9 @@ type EventInfo struct {
 	// Interface is the interface event it implements, such as
 	// code_host.checks.completed; a trigger can name either.
 	Interface string `json:"interface,omitempty"`
+	// InterfaceInput is the schema of what a trigger on the interface
+	// event gives in on.with; empty if it takes nothing.
+	InterfaceInput json.RawMessage `json:"interface_input,omitempty"`
 	// QueryInput is the schema of the query's parameters, which a
 	// trigger gives in on.with.
 	QueryInput    json.RawMessage `json:"query_input,omitempty"`

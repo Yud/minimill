@@ -1,7 +1,7 @@
 // The Connectors page's logic:
 // an event's fields from its schema, the filter rows to and from a
 // trigger's if: expression, input defaults, and a trigger in words.
-import type { Input, JsonSchema, Trigger } from './api'
+import type { EventInfo, Input, JsonSchema, Trigger } from './api'
 
 /** A field of an event's payload. */
 export interface Field {
@@ -202,6 +202,14 @@ export function fitWorkItem(t: Trigger, linked: boolean): Trigger['work_item'] {
   if (linked) return { match: 'links' }
   if (t.work_item?.match === 'links') return { create: true }
   return t.work_item ?? {}
+}
+
+/**
+ * The parameters a trigger on an event gives: the interface event's when
+ * it names that, else the connector's own query's.
+ */
+export function paramsOf(on: string, event: EventInfo): JsonSchema | undefined {
+  return on === event.type ? event.query_input : event.interface_input
 }
 
 /** The trigger as the API takes it: empty fields left out, the workflow by id when known. */

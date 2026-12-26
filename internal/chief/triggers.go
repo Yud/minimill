@@ -302,8 +302,8 @@ func describeCheck(c corec.TriggerCheck) string {
 func triggerArgs() map[string]any {
 	return map[string]any{
 		"id":    map[string]any{"type": "string", "description": "To change a trigger, its id from list_triggers. Leave out for a new one."},
-		"event": map[string]any{"type": "string", "description": "The event, from list_connectors. Prefer an event's interface_event, such as tracker.ticket.assigned: whichever tracker or code host the project uses reports it. Name a connector's own event, such as jira.issue.assigned, only to use its query parameters or to react to that connector alone."},
-		"with":  map[string]any{"type": "object", "description": "The query's parameters, if its event has any (list_connectors shows them), such as {\"jql\": \"project = ACME\"}."},
+		"event": map[string]any{"type": "string", "description": "The event, from list_connectors. Prefer an event's interface_event, such as tracker.ticket.assigned: whichever tracker or code host the project uses reports it. Name a connector's own event, such as jira.issue.assigned, only to use query parameters the interface event doesn't have or to react to that connector alone."},
+		"with":  map[string]any{"type": "object", "description": "The event's parameters, if it has any (list_connectors shows them: interface_parameters for an interface event, query_parameters for the connector's own), such as {\"jql\": \"project = ACME\"}."},
 		"if":    map[string]any{"type": "string", "description": "A condition on the event, such as \"'agent-ready' in event.payload.labels\". Leave out to react to every event of the type."},
 		"inputs": map[string]any{
 			"type":                 "object",
@@ -338,7 +338,7 @@ func (c *Chief) triggerTools(project string, cv *conv, tool func(string, string,
 	}
 
 	return []agent.Tool{
-		tool("list_connectors", "The connectors this project gets, and the events each reports: description, fields (payload schema), the query's parameters, an example, whether a trigger can use it, and the interface event it implements (interface_event), which a trigger should name unless it needs the connector's own.", obj(nil),
+		tool("list_connectors", "The connectors this project gets, and the events each reports: description, fields (payload schema), the parameters a trigger gives, an example, whether a trigger can use it, and the interface event it implements (interface_event), which a trigger should name unless it needs the connector's own.", obj(nil),
 			func(api apiClient, _ args) (string, error) {
 				b, err := api.call(http.MethodGet, "/api/connectors", nil)
 				if err != nil {
@@ -367,8 +367,10 @@ func (c *Chief) triggerTools(project string, cv *conv, tool func(string, string,
 					CanTrigger  bool            `json:"can_start_runs"`
 					OnLinked    string          `json:"on_linked,omitempty"`
 					Parameters  json.RawMessage `json:"query_parameters,omitempty"`
-					Fields      json.RawMessage `json:"fields,omitempty"`
-					Example     json.RawMessage `json:"example,omitempty"`
+					// What a trigger on the interface event takes.
+					InterfaceParameters json.RawMessage `json:"interface_parameters,omitempty"`
+					Fields              json.RawMessage `json:"fields,omitempty"`
+					Example             json.RawMessage `json:"example,omitempty"`
 				}
 				type connectorOut struct {
 					Name   string  `json:"name"`
@@ -388,7 +390,7 @@ func (c *Chief) triggerTools(project string, cv *conv, tool func(string, string,
 					}
 					cn := connectorOut{Name: n}
 					for _, e := range d.Connector.Events {
-						ev := event{Type: e.Type, Interface: e.Interface, Description: e.Description, CanTrigger: e.Query != "" || e.Resource != "", Fields: e.PayloadSchema, Example: e.Example}
+						ev := event{Type: e.Type, Interface: e.Interface, Description: e.Description, CanTrigger: e.Query != "" || e.Resource != "", InterfaceParameters: e.InterfaceInput, Fields: e.PayloadSchema, Example: e.Example}
 						if e.Resource != "" {
 							ev.OnLinked = "about a " + e.Resource + " a run opened: a trigger on it continues that run's work item (no key, repeat usually always)"
 						}

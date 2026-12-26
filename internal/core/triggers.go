@@ -115,6 +115,9 @@ func (c *Core) Connector(ctx context.Context, name, project string) (corec.Conne
 	for _, typ := range sortedKeys(m.Events) {
 		ev := m.Events[typ]
 		info := corec.EventInfo{Type: typ, Description: ev.Description, Query: ev.Query, PayloadSchema: ev.PayloadSchema, Example: ev.Example, Interface: m.InterfaceEventOf(typ)}
+		if iface, name, ok := connector.SplitInterface(info.Interface); ok {
+			info.InterfaceInput = connector.Interfaces[iface].Events[name].InputSchema
+		}
 		if ev.Query != "" {
 			info.QueryInput = m.Queries[ev.Query].InputSchema
 		} else {
@@ -184,12 +187,17 @@ func (c *Core) CheckTrigger(ctx context.Context, t configc.Trigger) (corec.Trigg
 		// An interface event: whichever connector of the project
 		// implements it reports it.
 		evs := connector.Interfaces[iface].Events
-		if _, ok := evs[ev]; !ok {
+		def, ok := evs[ev]
+		if !ok {
 			problem("on.event", fmt.Sprintf("interface %s has no event %s; it has %s", iface, ev, orNone(sortedKeys(evs))))
 			return out, nil
 		}
-		if len(t.On.With) > 0 {
-			problem("on.with", "parameters belong to a connector's own query: name the connector's event, not the interface's")
+		if len(def.InputSchema) > 0 {
+			if msg := checkWith(def.InputSchema, t.On.With); msg != "" {
+				problem("on.with", fmt.Sprintf("%s's parameters: %s", t.On.Event, msg))
+			}
+		} else if len(t.On.With) > 0 {
+			problem("on.with", fmt.Sprintf("%s takes no parameters: to use a connector's own query's, name the connector's event", t.On.Event))
 		}
 		if t.Repo != "" {
 			if srcs = c.eventSources(ctx, t.Repo, t.On.Event); len(srcs) == 0 {

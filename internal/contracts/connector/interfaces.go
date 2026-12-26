@@ -34,7 +34,11 @@ type Interface struct {
 
 // InterfaceEvent is an event an interface defines.
 type InterfaceEvent struct {
-	Description   string          `json:"description"`
+	Description string `json:"description"`
+	// InputSchema is what a trigger on the event gives in on.with, such as
+	// the branch to watch. Empty if it takes nothing. The query of a
+	// connector's event must accept the same parameters.
+	InputSchema   json.RawMessage `json:"input_schema,omitempty"`
 	PayloadSchema json.RawMessage `json:"payload_schema"`
 }
 
@@ -118,7 +122,7 @@ var Interfaces = map[string]Interface{
 			"pr.merged":        {Description: "A watched PR was merged.", PayloadSchema: json.RawMessage(prSchema)},
 			"pr.closed":        {Description: "A watched PR was closed without merging.", PayloadSchema: json.RawMessage(prSchema)},
 			"pr.conflicted":    {Description: "A watched PR can't merge because of conflicts with its base branch.", PayloadSchema: json.RawMessage(conflictedSchema)},
-			"branch.updated":   {Description: "A branch you chose got new commits, from a merge or a push. Several updates between two checks are one event, for the newest commit.", PayloadSchema: json.RawMessage(branchUpdatedSchema)},
+			"branch.updated":   {Description: "A branch you chose got new commits, from a merge or a push. Several updates between two checks are one event, for the newest commit.", InputSchema: json.RawMessage(branchUpdatedInput), PayloadSchema: json.RawMessage(branchUpdatedSchema)},
 		},
 	},
 	Knowledge: {
@@ -509,6 +513,10 @@ const prFields = `
 const prRequired = `"key", "repo", "number", "url", "branch", "base"`
 
 const prSchema = `{"type": "object", "required": [` + prRequired + `], "properties": {` + prFields + `}}`
+
+const branchUpdatedInput = `{"type": "object", "required": ["repo", "branch"], "additionalProperties": false, "properties": {
+    "repo":   {"type": "string", "minLength": 1, "description": "the repo, as its host names it: owner/name"},
+    "branch": {"type": "string", "minLength": 1, "description": "the branch to watch, such as main"}}}`
 
 const branchUpdatedSchema = `{"type": "object", "required": ["repo", "branch", "sha", "previous_sha", "url"], "properties": {
     "repo":         {"type": "string", "description": "owner/name"},

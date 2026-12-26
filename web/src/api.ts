@@ -676,6 +676,8 @@ export interface EventInfo {
   resource?: string
   /** The interface event it implements, such as code_host.checks.completed: a trigger can name either. */
   interface?: string
+  /** What a trigger on the interface event gives in on.with. */
+  interface_input?: JsonSchema
   query_input?: JsonSchema
   payload_schema?: JsonSchema
   example?: Record<string, unknown>
