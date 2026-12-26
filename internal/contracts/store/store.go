@@ -129,6 +129,10 @@ const (
 	// InboxNotice tells you something that needs no answer, such as a
 	// route step's child that failed while the route keeps waiting.
 	InboxNotice = "notice"
+	// InboxCleanup asks about an ended run whose old data holds unpushed
+	// work: delete it or keep it. It's about an ended run, so it has no
+	// step.
+	InboxCleanup = "cleanup"
 
 	InboxOpen      = "open"
 	InboxAnswered  = "answered"
@@ -154,6 +158,14 @@ type Writer interface {
 	// status: an InboxNotice, or an InboxDecision a route step asks while it
 	// keeps handling events (its timeout).
 	Notify(ctx context.Context, q Querier, run RunID, step StepID, attempt int, req InboxRequest, at time.Time) (InboxID, error)
+	// RequestCleanup opens an InboxCleanup item on an ended run; a run
+	// that's active is ErrNotAllowed. AnswerItem takes its answer even
+	// though the run has ended.
+	RequestCleanup(ctx context.Context, q Querier, run RunID, req InboxRequest, at time.Time) (InboxID, error)
+	// DeleteRun deletes an ended run's rows: its steps, events, inbox
+	// items and the rest. Trigger decisions and work items that name
+	// it stay, without the name. A run that's active is ErrNotAllowed.
+	DeleteRun(ctx context.Context, q Querier, run RunID) error
 	// WaitForEvents marks a route step and its run waiting for events, and
 	// records what it waits for, so the poller watches it and the router
 	// delivers to it. Calling it again after a

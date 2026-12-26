@@ -12,7 +12,7 @@ function open() {
         h(TooltipProvider, () =>
           h(
             DefaultChoice,
-            { modelValue: mode.value, 'onUpdate:modelValue': (m: 'default' | 'custom') => (mode.value = m), label: 'Limit', customLabel: 'Set limit', defaultValue: 2 },
+            { modelValue: mode.value, 'onUpdate:modelValue': (m: string) => (mode.value = m as 'default' | 'custom'), label: 'Limit', customLabel: 'Set limit', defaultValue: 2 },
             { default: () => h('input'), fields: () => h('p', 'more') },
           ),
         ),
@@ -21,6 +21,25 @@ function open() {
   )
   return { w, mode }
 }
+
+it('offers keeping forever as a third choice', async () => {
+  const mode = ref<'default' | 'custom' | 'forever'>('default')
+  const w = mount(
+    {
+      render: () =>
+        h(TooltipProvider, () =>
+          h(DefaultChoice, { modelValue: mode.value, 'onUpdate:modelValue': (m: string) => (mode.value = m as typeof mode.value), label: 'Keep', customLabel: 'Use custom', foreverLabel: 'Keep forever' }),
+        ),
+    },
+    { attachTo: document.body },
+  )
+  const radios = w.findAll('[role=radio]')
+  expect(radios).toHaveLength(3)
+  await radios[2]!.trigger('click')
+  await nextTick()
+  expect(mode.value).toBe('forever')
+  w.unmount()
+})
 
 it('shows the default, and the field without choosing it', () => {
   const { w, mode } = open()

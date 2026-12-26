@@ -82,6 +82,12 @@ type Options struct {
 	WaitTimeout  time.Duration
 	WaitCheck    time.Duration
 	WaitFailures int
+	// CacheDir holds strict mode's package caches, one folder per project
+	// id; without it, none are cleaned up.
+	CacheDir string
+	// CleanupEvery is how often old run data is deleted, besides once at
+	// launch; zero means once a day.
+	CleanupEvery time.Duration
 }
 
 // Core implements contracts/core.Core.
@@ -101,6 +107,10 @@ type Core struct {
 	slots *slots
 	// poll polls connectors for the triggers' events.
 	poll *poller
+	// cleanStop stops the daily cleanup of old run data, and cleanDone
+	// closes when it has.
+	cleanStop context.CancelFunc
+	cleanDone chan struct{}
 }
 
 // wait registers for an answer to an inbox item, delivered in process
@@ -197,6 +207,7 @@ func (c *Core) Launch(ctx context.Context) error {
 	}
 	c.checkWorkflows(ctx)
 	c.startPolling()
+	c.startCleanup()
 	return nil
 }
 
@@ -209,6 +220,7 @@ var retryAfterStop = json.RawMessage(`{"choice":"retry","text":"Retried by Minim
 // marked as left by a planned stop; a crash leaves them unmarked.
 func (c *Core) Shutdown(timeout time.Duration) {
 	c.stopPolling()
+	c.stopCleanup()
 	dbos.Shutdown(c.dbos, timeout)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -384,6 +396,9 @@ func (c *Core) Answer(ctx context.Context, item int64, a corec.Answer) error {
 	}
 	if it == nil {
 		return fmt.Errorf("inbox item %d: %w", item, store.ErrNotFound)
+	}
+	if it.Kind == store.InboxCleanup {
+		return c.answerCleanup(ctx, *it, a)
 	}
 	var body struct {
 		Choices []string `json:"choices"`

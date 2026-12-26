@@ -96,6 +96,7 @@ const action: Record<InboxItem['kind'], string> = {
   interrupted: 'Decide',
   failed: 'Open',
   notice: 'Open',
+  cleanup: 'Open',
 }
 
 // A notice needs no answer: it stays until you dismiss it, even after its
@@ -106,6 +107,16 @@ async function dismissNotice(id: number) {
     open.value = open.value.filter((i) => i.id !== id)
   } catch (e) {
     toast(`Couldn't dismiss: ${e instanceof Error ? e.message : String(e)}`, 'bad')
+  }
+}
+
+// A cleanup item asks whether to delete an old run's data, unpushed work included.
+async function answerCleanup(id: number, choice: 'keep' | 'delete') {
+  try {
+    await api.answer(id, { choice })
+    open.value = open.value.filter((i) => i.id !== id)
+  } catch (e) {
+    toast(`Couldn't answer: ${e instanceof Error ? e.message : String(e)}`, 'bad')
   }
 }
 
@@ -206,6 +217,10 @@ onUnmounted(() => {
         </div>
         <button v-if="item.kind === 'notice' && item.body?.retry" @click.stop="retryNotice(item.id)">Retry</button>
         <button v-if="item.kind === 'notice'" class="negative" @click.stop="dismissNotice(item.id)">Dismiss</button>
+        <template v-if="item.kind === 'cleanup'">
+          <button @click.stop="answerCleanup(item.id, 'keep')">Keep</button>
+          <button class="negative" @click.stop="answerCleanup(item.id, 'delete')">Delete</button>
+        </template>
         <a
           v-if="item.kind === 'notice' && item.body?.link"
           class="button you"
@@ -215,7 +230,7 @@ onUnmounted(() => {
           @click.stop
           >Open ↗</a
         >
-        <button v-else class="you" @click.stop="goTo(item.run)">{{ action[item.kind] }}</button>
+        <button v-else-if="item.kind !== 'cleanup'" class="you" @click.stop="goTo(item.run)">{{ action[item.kind] }}</button>
       </div>
     </div>
 

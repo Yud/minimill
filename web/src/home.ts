@@ -22,7 +22,7 @@ export const recentMs = 24 * 3600 * 1000
 
 // Items waiting for an answer come before failed runs, which only need a
 // look, and notices, which only tell you something.
-const order: Record<InboxItem['kind'], number> = { question: 0, decision: 0, interrupted: 1, failed: 2, notice: 3 }
+const order: Record<InboxItem['kind'], number> = { question: 0, decision: 0, interrupted: 1, failed: 2, notice: 3, cleanup: 3 }
 
 const time = (s?: string) => (s ? new Date(s).getTime() : 0)
 
@@ -119,4 +119,5 @@ export const kindLabel: Record<InboxItem['kind'], string> = {
   interrupted: 'Interrupted',
   failed: 'Failed',
   notice: 'Notice',
+  cleanup: 'Unpushed work',
 }
