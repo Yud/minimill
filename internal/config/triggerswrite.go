@@ -163,9 +163,12 @@ func (r *Registry) editTriggers(hash string, edit func([]contract.Trigger) ([]co
 	if problems.Errors() == nil && id != "" {
 		i := slices.IndexFunc(after, func(t contract.Trigger) bool { return t.ID == id })
 		if i >= 0 {
-			problems = r.workflowProblems(r.Projects(), after[i:i+1]).Errors()
+			// Only the trigger's own problems and its workflow's: another
+			// workflow's mustn't stop you saving this one.
 			if after[i].Broken != "" {
-				problems = append(problems, contract.Problem{Position: after[i].Source, Message: after[i].Broken})
+				problems = contract.Problems{{Position: after[i].Source, Message: after[i].Broken}}
+			} else {
+				problems = r.TriggerProblems(after[i]).Errors()
 			}
 		}
 	}
