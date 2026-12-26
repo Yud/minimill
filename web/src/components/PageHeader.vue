@@ -3,6 +3,7 @@
 // root, the title and its project chip, the actions on the right (secondary
 // first, the primary last), and one line of metadata below.
 import { RouterLink, type RouteLocationRaw } from 'vue-router'
+import CutText from './CutText.vue'
 
 defineProps<{
   title: string
@@ -21,7 +22,7 @@ defineProps<{
       <template v-for="(c, i) in crumbs" :key="i">
         <span v-if="i" class="sep" aria-hidden="true">/</span>
         <RouterLink v-if="c.to && i < crumbs.length - 1" :to="c.to" :class="{ mono: c.mono }">{{ c.label }}</RouterLink>
-        <span v-else :class="{ mono: c.mono }" :aria-current="i === crumbs.length - 1 ? 'page' : undefined">{{ c.label }}</span>
+        <span v-else :class="{ mono: c.mono }" :aria-current="i === crumbs.length - 1 ? 'page' : undefined"><CutText :text="c.label" :mono="c.mono" /></span>
       </template>
     </nav>
     <div class="head-row">
@@ -66,7 +67,10 @@ defineProps<{
   color: var(--text);
   text-decoration: underline;
 }
+/* The last one takes the rest of the line, so a long one is cut there. */
 .crumbs [aria-current] {
+  flex: 1 1 120px;
+  min-width: 0;
   color: var(--text-2);
 }
 .head-row {

@@ -4,12 +4,12 @@ import { useRoute, useRouter } from 'vue-router'
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 import { api, type InboxItem, type Project, type Run, type WorkItem } from '../api'
 import { Clock, Inbox, XCircle } from 'lucide-vue-next'
+import CutText from '../components/CutText.vue'
 import Created from '../components/ResourcesCreated.vue'
 import EmptyState from '../components/EmptyState.vue'
 import HomeHistory from '../components/HomeHistory.vue'
 import ItemText from '../components/ItemText.vue'
 import Kbd from '../components/Kbd.vue'
-import RunName from '../components/RunName.vue'
 import RowActions from '../components/RowActions.vue'
 import Tip from '../components/Tip.vue'
 import When from '../components/When.vue'
@@ -171,7 +171,7 @@ onUnmounted(() => {
         <StatusBadge :status="item.kind === 'failed' ? 'failed' : 'waiting'" :label="kindLabel[item.kind]" />
         <div class="main">
           <div class="title">
-            <RunName :name="run ? runLabel(run) : item.run" />
+            <CutText mono :text="run ? runLabel(run) : item.run" />
           </div>
           <ItemText class="what" :item="item" />
           <div class="faint">
@@ -200,7 +200,7 @@ onUnmounted(() => {
         <div v-for="r in groups.waiting" :key="r.id" class="row item row-link" @click="goTo(r.id)">
           <Clock :size="14" class="clock" aria-hidden="true" />
           <div class="main">
-            <div class="title"><RunName :name="runLabel(r)" /></div>
+            <div class="title"><CutText mono :text="runLabel(r)" /></div>
             <div class="what" @click="keepLinkClick">
               <MarkdownText v-if="homeWaitText(r.route_wait).markdown" :text="homeWaitText(r.route_wait).text" inline />
               <template v-else>{{ homeWaitText(r.route_wait).text }}</template>
@@ -221,7 +221,7 @@ onUnmounted(() => {
       <div v-for="r in groups.running" :key="r.id" class="row item">
         <span class="live-dot" aria-hidden="true" />
         <div class="main">
-          <div class="title"><RunName :name="runLabel(r)" /></div>
+          <div class="title"><CutText mono :text="runLabel(r)" /></div>
           <div class="faint where">
             <span class="project-name">{{ r.project_name || r.project }}</span>
             <span aria-hidden="true">·</span>
@@ -247,7 +247,7 @@ onUnmounted(() => {
         <div v-for="r in groups.queued" :key="r.id" class="row item row-link" @click="goTo(r.id)">
           <Clock :size="14" class="clock" aria-hidden="true" />
           <div class="main">
-            <div class="title"><RunName :name="runLabel(r)" /></div>
+            <div class="title"><CutText mono :text="runLabel(r)" /></div>
             <div class="faint">
               {{ r.workflow }} · {{ r.project_name || r.project }} · queued <When :at="r.created_at" :now="now" /><template v-if="r.waiting_for">
                 · waits for {{ r.waiting_for.workflow }} ({{ readable(r.waiting_for.status).toLowerCase() }}) on the same work item</template
@@ -294,7 +294,7 @@ onUnmounted(() => {
         <tbody>
           <tr v-for="r in groups.done" :key="r.id" @click="goTo(r.id)">
             <td><StatusBadge :status="r.status" /></td>
-            <td class="work"><RunName :name="runLabel(r)" /></td>
+            <td class="work"><CutText mono :text="runLabel(r)" /></td>
             <td>{{ r.workflow }} · {{ r.project_name || r.project }}</td>
             <td>
               {{ r.outcome ? readable(r.outcome) : r.error ? errorWords(r.error) : '' }}
@@ -437,10 +437,8 @@ onUnmounted(() => {
   padding: var(--space-3) var(--space-5);
   border-top: 1px solid var(--border);
 }
-/* No width of its own, so a long name is cut instead of widening the table. */
 .done .work {
-  width: 40%;
-  max-width: 0;
+  max-width: 360px;
 }
 .done tr:hover td {
   background: var(--hover);

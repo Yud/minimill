@@ -9,6 +9,7 @@ import { api, type Project, type Run } from '../api'
 import PageHeader from '../components/PageHeader.vue'
 import Pager from '../components/Pager.vue'
 import Tip from '../components/Tip.vue'
+import CutText from '../components/CutText.vue'
 import StatusBadge from '../components/StatusBadge.vue'
 import SelectBox from '../components/SelectBox.vue'
 import { errorWords, readable, runLabel, shownStatus, took } from '../format'
@@ -94,8 +95,8 @@ const goTo = (id: string) => router.push(`/runs/${encodeURIComponent(id)}`)
             <tr v-for="r in shown.items" :key="r.id" tabindex="0" @click="goTo(r.id)" @keydown.enter="goTo(r.id)">
               <td class="faint when"><When :at="r.started_at ?? r.created_at" /></td>
               <td><StatusBadge :status="shownStatus(r)" /></td>
-              <td class="mono">{{ runLabel(r) }}</td>
-              <td>{{ r.workflow }} · {{ r.project_name || r.project }}</td>
+              <td class="work"><CutText mono :text="runLabel(r)" /></td>
+              <td class="where">{{ r.workflow }} · {{ r.project_name || r.project }}</td>
               <td class="num tnum">{{ took(r.started_at ?? r.created_at, r.ended_at) }}</td>
               <td class="result">
                 <Tip :text="r.error && !r.outcome ? r.error : undefined">
@@ -139,6 +140,12 @@ const goTo = (id: string) => router.push(`/runs/${encodeURIComponent(id)}`)
 }
 .result {
   max-width: 360px;
+}
+.work {
+  max-width: 280px;
+}
+.where {
+  white-space: nowrap;
 }
 .clip {
   display: block;
