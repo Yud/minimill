@@ -48,6 +48,11 @@ func (f *fakeGitHub) handler(t *testing.T) http.Handler {
 			_, _ = w.Write([]byte(`{"login":"sam-rivera"}`))
 		}
 	})
+	mux.HandleFunc("GET /repos/acme/billing", func(w http.ResponseWriter, r *http.Request) {
+		if auth(w, r) {
+			_, _ = w.Write([]byte(`{"default_branch":"main"}`))
+		}
+	})
 	mux.HandleFunc("GET /repos/acme/billing/branches/{branch}", func(w http.ResponseWriter, r *http.Request) {
 		if !auth(w, r) {
 			return

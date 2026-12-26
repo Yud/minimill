@@ -269,8 +269,15 @@ func (c *Core) triggersFor(ctx context.Context, scope string, e store.ConnectorE
 		if !triggerMatches(b.On.Event, m, e.Type) {
 			continue
 		}
-		if len(e.Watches) > 0 && !slices.Contains(e.Watches, WatchID(query, b.On.With)) {
-			continue
+		if len(e.Watches) > 0 {
+			with, err := c.watchWith(ctx, b, m, e.Type)
+			if err != nil {
+				c.o.Logger.Warn("can't match a trigger to an event", "trigger", b.ID, "event", e.Type, "err", err)
+				continue
+			}
+			if !slices.Contains(e.Watches, WatchID(query, with)) {
+				continue
+			}
 		}
 		// A trigger whose project is unknown has no repo; it's kept, to
 		// record why it didn't run.

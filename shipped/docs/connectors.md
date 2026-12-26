@@ -96,7 +96,7 @@ For a `code_host`:
 - Every PR event has `base`, the branch the PR merges into. A run that waits for a blocking ticket wakes when that ticket's PR is merged into the run's own base branch.
 - `pr.get` returns `author`, and `review.submitted` has `pr_author`: the login of who opened the PR. Some hosts don't let that person ask for changes on their own PR, so workflows treat their comments as a request for changes. Use the same form of login as the reviewer's `author`.
 - `pr.conflicted` is reported when a watched PR can't merge because of conflicts with its base branch, with `sha` and `base_sha`, the two commits compared. `pr.get` returns `mergeable`: `mergeable`, `conflicting`, or `unknown` while the host works it out.
-- `branch.updated` is about a branch, not a PR. A trigger on it gives `repo` and `branch`, so its event has a `query` that accepts both. The first poll only records the newest commit and reports nothing. Its payload has `repo`, `branch`, `sha` (the newest commit), `previous_sha` (the newest commit at the check before) and `url`. Several updates between two polls are one event, for the newest commit.
+- `branch.updated` is about a branch, not a PR. Its event has a `query` that takes `repo` and `branch`. Minimill fills in `repo` from the trigger's project. `branch` may be missing: then watch the repo's default branch. The first poll only records the newest commit and reports nothing. Its payload has `repo`, `branch`, `sha` (the newest commit), `previous_sha` (the newest commit at the check before) and `url`. Several updates between two polls are one event, for the newest commit.
 
 For a `knowledge` vault, which a project doesn't need to have:
 

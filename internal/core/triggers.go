@@ -117,9 +117,15 @@ func (c *Core) Connector(ctx context.Context, name, project string) (corec.Conne
 		info := corec.EventInfo{Type: typ, Description: ev.Description, Query: ev.Query, PayloadSchema: ev.PayloadSchema, Example: ev.Example, Interface: m.InterfaceEventOf(typ)}
 		if iface, name, ok := connector.SplitInterface(info.Interface); ok {
 			info.InterfaceInput = connector.Interfaces[iface].Events[name].InputSchema
+			if aboutProjectRepo(m, typ) {
+				info.InterfaceInput = withoutRepo(info.InterfaceInput)
+			}
 		}
 		if ev.Query != "" {
 			info.QueryInput = m.Queries[ev.Query].InputSchema
+			if aboutProjectRepo(m, typ) {
+				info.QueryInput = withoutRepo(info.QueryInput)
+			}
 		} else {
 			// Only an event no query reports is matched by link. A
 			// ticket's event names a resource too (asana's "task"), but
@@ -193,7 +199,11 @@ func (c *Core) CheckTrigger(ctx context.Context, t configc.Trigger) (corec.Trigg
 			return out, nil
 		}
 		if len(def.InputSchema) > 0 {
-			if msg := checkWith(def.InputSchema, t.On.With); msg != "" {
+			takes := def.InputSchema
+			if def.ProjectRepo {
+				takes = withoutRepo(takes)
+			}
+			if msg := checkWith(takes, t.On.With); msg != "" {
 				problem("on.with", fmt.Sprintf("%s's parameters: %s", t.On.Event, msg))
 			}
 		} else if len(t.On.With) > 0 {
@@ -254,7 +264,11 @@ func (c *Core) CheckTrigger(ctx context.Context, t configc.Trigger) (corec.Trigg
 			once("work_item.match", fmt.Sprintf("%s is about a ticket: its work item is found by the ticket's key, not by link (remove match: links)", t.On.Event))
 		}
 		if def.Query != "" && src.own == t.On.Event {
-			if msg := checkWith(src.manifest.Queries[def.Query].InputSchema, t.On.With); msg != "" {
+			takes := src.manifest.Queries[def.Query].InputSchema
+			if aboutProjectRepo(src.manifest, src.own) {
+				takes = withoutRepo(takes)
+			}
+			if msg := checkWith(takes, t.On.With); msg != "" {
 				once("on.with", fmt.Sprintf("%s's parameters: %s", def.Query, msg))
 			}
 		}
@@ -264,11 +278,20 @@ func (c *Core) CheckTrigger(ctx context.Context, t configc.Trigger) (corec.Trigg
 	// connectors, else a connector's example.
 	var latest []store.ConnectorEvent
 	for _, src := range srcs {
+		with := t.On.With
+		if t.Repo != "" {
+			w, err := c.watchWith(ctx, t, src.manifest, src.own)
+			if err != nil {
+				once("project", err.Error())
+				continue
+			}
+			with = w
+		}
 		recent, err := c.o.Store.ReadModel().ConnectorEvents(ctx, store.ConnectorEventFilter{Connector: src.name, Type: src.own, Limit: 50})
 		if err != nil {
 			return out, err
 		}
-		watch := WatchID(src.def.Query, t.On.With)
+		watch := WatchID(src.def.Query, with)
 		latest = append(latest, slices.DeleteFunc(recent, func(e store.ConnectorEvent) bool {
 			return len(e.Watches) > 0 && !slices.Contains(e.Watches, watch)
 		})...)

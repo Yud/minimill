@@ -179,18 +179,48 @@ func TestConnectorOfProject(t *testing.T) {
 	}
 }
 
-// TestCheckInterfaceTriggerWithParameters: an interface event that takes
-// parameters, such as the branch to watch, needs them, and only them.
-func TestCheckInterfaceTriggerWithParameters(t *testing.T) {
+// TestProjectRepoTrigger: an event about the project's repo takes the
+// repo from the project, and the branch too unless the trigger gives one.
+func TestProjectRepoTrigger(t *testing.T) {
 	t.Parallel()
-	e := newEnvWith(t, map[string]string{
-		"work/.minimill.yaml":                             "connectors:\n  github: {}\n",
-		"work/app/.minimill/workflows/pick/workflow.yaml": fmt.Sprintf(echoWorkflow, "pick", "true"),
-	}, false, func(e *env) { e.pollEvery = time.Hour })
+	start := func(t *testing.T, remote, settings, with string) *env {
+		return newEnvWith(t, map[string]string{
+			"work/.minimill.yaml":                             "connectors:\n  github: {}\n",
+			"work/app/.minimill.yaml":                         settings,
+			"work/app/.minimill/workflows/pick/workflow.yaml": fmt.Sprintf(echoWorkflow, "pick", "true"),
+			".minimill/triggers.yaml":                         "- { id: trg_pull, workflow: pick, project: app, on: { event: code_host.branch.updated" + with + " }, work_item: { key: \"{{ event.id }}\" }, inputs: { ticket: x } }\n",
+		}, false, func(e *env) { e.pollEvery, e.ws.remote = 50*time.Millisecond, remote })
+	}
+	const remote = "git@github.com:acme/app.git"
+
+	for _, tc := range []struct{ name, settings, with, want string }{
+		{"the repo's default branch", "", "", `{"repo":"acme/app"}`},
+		{"the settings' base branch", "base: dev\n", "", `{"branch":"dev","repo":"acme/app"}`},
+		{"the trigger's branch", "base: dev\n", ", with: { branch: v2 }", `{"branch":"v2","repo":"acme/app"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			e := start(t, remote, tc.settings, tc.with)
+			var got string
+			for deadline := time.Now().Add(5 * time.Second); got == "" && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+				e.conns.mu.Lock()
+				for _, p := range e.conns.polls {
+					for _, w := range p.Watches {
+						got = string(w.Input)
+					}
+				}
+				e.conns.mu.Unlock()
+			}
+			if got != tc.want {
+				t.Errorf("watched %s, want %s", got, tc.want)
+			}
+		})
+	}
+
 	ctx := context.Background()
-	check := func(with map[string]any) string {
+	check := func(e *env, event string, with map[string]any) string {
 		t.Helper()
-		tr := trigger("code_host.branch.updated", "", map[string]string{"ticket": "{{ event.payload.sha }}"})
+		tr := trigger(event, "", map[string]string{"ticket": "{{ event.payload.sha }}"})
 		tr.WorkItem = configc.WorkItemRule{Key: "{{ event.id }}"}
 		tr.Repo = e.reg.Projects()[0].Path
 		tr.On.With = with
@@ -200,20 +230,19 @@ func TestCheckInterfaceTriggerWithParameters(t *testing.T) {
 		}
 		return problemsText(c)
 	}
-	if got := check(map[string]any{"repo": "acme/app", "branch": "main"}); got != "" {
-		t.Errorf("good: %s", got)
-	}
-	for _, tc := range []struct {
-		with map[string]any
-		want string
-	}{
-		{nil, "on.with: code_host.branch.updated's parameters: "},
-		{map[string]any{"repo": "acme/app"}, "missing property 'branch'"},
-		{map[string]any{"repo": "acme/app", "branch": "main", "tag": "v1"}, "additional properties 'tag' not allowed"},
-	} {
-		if got := check(tc.with); !strings.Contains(got, tc.want) {
-			t.Errorf("%v: got %q, want %q", tc.with, got, tc.want)
+	e := start(t, remote, "", "")
+	for _, event := range []string{"code_host.branch.updated", "github.branch.updated"} {
+		for _, with := range []map[string]any{nil, {"branch": "main"}} {
+			if got := check(e, event, with); got != "" {
+				t.Errorf("%s %v: %s", event, with, got)
+			}
 		}
+		if got := check(e, event, map[string]any{"repo": "acme/other"}); !strings.Contains(got, "additional properties 'repo' not allowed") {
+			t.Errorf("%s with a repo: %q", event, got)
+		}
+	}
+	if got := check(start(t, "/a/folder", "", ""), "code_host.branch.updated", nil); !strings.Contains(got, "project: project app: its origin remote isn't a repo on a code host") {
+		t.Errorf("no remote: %q", got)
 	}
 
 	// The GUI and the chief learn the parameters from the event.
@@ -222,8 +251,9 @@ func TestCheckInterfaceTriggerWithParameters(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, ev := range d.Events {
-		if got := strings.Contains(string(ev.InterfaceInput), `"branch"`); got != (ev.Type == "github.branch.updated") {
-			t.Errorf("%s: interface input %s", ev.Type, ev.InterfaceInput)
+		in := string(ev.InterfaceInput)
+		if strings.Contains(in, `"branch"`) != (ev.Type == "github.branch.updated") || strings.Contains(in, `"repo"`) {
+			t.Errorf("%s: interface input %s", ev.Type, in)
 		}
 	}
 }

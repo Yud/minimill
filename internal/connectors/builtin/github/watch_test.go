@@ -305,8 +305,14 @@ func TestPRGet(t *testing.T) {
 }
 
 func TestPollReportsBranchUpdates(t *testing.T) {
+	t.Run("a branch", func(t *testing.T) { pollBranch(t, `{"repo": "acme/billing", "branch": "main"}`) })
+	t.Run("the default branch", func(t *testing.T) { pollBranch(t, `{"repo": "acme/billing"}`) })
+}
+
+// pollBranch polls a watch on acme/billing's main as it moves.
+func pollBranch(t *testing.T, input string) {
 	h, gh := setup(t)
-	w := connector.Watch{ID: "branch.head#1", Query: github.QueryBranch, Input: json.RawMessage(`{"repo": "acme/billing", "branch": "main"}`), Events: []string{github.EventBranchUpdated}}
+	w := connector.Watch{ID: "branch.head#1", Query: github.QueryBranch, Input: json.RawMessage(input), Events: []string{github.EventBranchUpdated}}
 	var cursor connector.Cursor
 	poll := func(sha string) []connector.Event {
 		t.Helper()

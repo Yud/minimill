@@ -155,7 +155,7 @@ func (c *Connector) Manifest() connectorsdk.Manifest {
 				PayloadSchema: json.RawMessage(prSchema), Example: json.RawMessage(prExample)},
 			EventConflicted: {Resource: "pr", Description: "A watched PR can't merge because of conflicts with its base branch.",
 				PayloadSchema: json.RawMessage(conflictedSchema), Example: json.RawMessage(conflictedExample)},
-			EventBranchUpdated: {Query: QueryBranch, Description: "A branch you chose got new commits, from a merge or a push.",
+			EventBranchUpdated: {Query: QueryBranch, Description: "A branch of the project's repo got new commits, from a merge or a push.",
 				PayloadSchema: json.RawMessage(branchUpdatedSchema), Example: json.RawMessage(branchUpdatedExample)},
 		},
 		Queries: map[string]connectorsdk.Operation{
@@ -201,11 +201,11 @@ const reviewSchema = `{"type": "object", "properties": {` + prProperties + `,
 
 const branchInput = `{
   "type": "object",
-  "required": ["repo", "branch"],
+  "required": ["repo"],
   "additionalProperties": false,
   "properties": {
     ` + repoProp + `,
-    "branch": {"type": "string", "minLength": 1, "description": "the branch to watch, such as main"}
+    "branch": {"type": "string", "description": "the branch to watch; empty for the base branch"}
   }
 }`
 

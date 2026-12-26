@@ -50,6 +50,8 @@ type fakeWorkspaces struct {
 	// strict records each command's Strict; a strict command that fails
 	// is blocked by the fake rule "test rule".
 	strict []bool
+	// remote is your checkout's origin remote.
+	remote string
 }
 
 func (w *fakeWorkspaces) Ensure(ctx context.Context, spec workspace.Spec) (workspace.Workspace, error) {
@@ -114,7 +116,7 @@ func (w *fakeWorkspaces) Commit(context.Context, workspace.Workspace, string) (s
 }
 func (w *fakeWorkspaces) Reset(context.Context, workspace.Workspace, string) error { return nil }
 func (w *fakeWorkspaces) Check(context.Context, workspace.Spec) error              { return w.checkErr }
-func (w *fakeWorkspaces) Remote(context.Context, string) (string, error)           { return "", nil }
+func (w *fakeWorkspaces) Remote(context.Context, string) (string, error)           { return w.remote, nil }
 func (w *fakeWorkspaces) Diff(context.Context, workspace.Workspace, string, string) (string, error) {
 	return "", nil
 }
@@ -176,7 +178,7 @@ func (f *fakeConnectors) Manifest(ctx context.Context, scope base.Scope, name st
 				// A query event: about a branch, not a resource.
 				"github.branch.updated": {Query: "branch.head", PayloadSchema: json.RawMessage(`{"type":"object","properties":{"repo":{"type":"string"},"branch":{"type":"string"},"sha":{"type":"string"},"previous_sha":{"type":"string"},"url":{"type":"string"}}}`)},
 			},
-			Queries: map[string]connector.Operation{"branch.head": {InputSchema: json.RawMessage(`{"type":"object"}`)}},
+			Queries: map[string]connector.Operation{"branch.head": {InputSchema: json.RawMessage(`{"type":"object","required":["repo"],"additionalProperties":false,"properties":{"repo":{"type":"string"},"branch":{"type":"string"}}}`)}},
 			Actions: map[string]connector.Operation{"pr.open": {Outward: true, Creates: "pr", Agent: true}},
 			Implements: map[string]connector.Implementation{connector.CodeHost: {
 				Version: 1,

@@ -226,8 +226,8 @@ describe('paramsOf', () => {
   const event: EventInfo = {
     type: 'github.branch.updated',
     interface: 'code_host.branch.updated',
-    interface_input: { required: ['repo', 'branch'], properties: { repo: {}, branch: {} } },
-    query_input: { properties: { repo: {}, branch: {}, extra: {} } },
+    interface_input: { properties: { branch: {} } },
+    query_input: { properties: { branch: {}, extra: {} } },
   }
   it("gives the interface event's parameters, or the connector's own", () => {
     expect(paramsOf('code_host.branch.updated', event)).toBe(event.interface_input)

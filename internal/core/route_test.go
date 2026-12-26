@@ -185,8 +185,8 @@ func TestBranchEventReachesItsTriggerWhileARunWaits(t *testing.T) {
 		"work/app/.minimill/workflows/fix/workflow.yaml":    fmt.Sprintf(fixChild, "true"),
 		"work/app/.minimill/workflows/merged/workflow.yaml": mergedChild,
 		"work/app/.minimill/workflows/pick/workflow.yaml":   fmt.Sprintf(echoWorkflow, "pick", "true"),
-		".minimill/triggers.yaml":                           "- { id: trg_pull, workflow: pick, project: app, on: { event: code_host.branch.updated, with: { repo: acme/app, branch: main } }, work_item: { key: \"{{ event.id }}\" }, inputs: { ticket: \"{{ event.payload.sha }}\" } }\n",
-	}, false, func(e *env) { e.pollEvery = 100 * time.Millisecond })
+		".minimill/triggers.yaml":                           "- { id: trg_pull, workflow: pick, project: app, on: { event: code_host.branch.updated, with: { branch: main } }, work_item: { key: \"{{ event.id }}\" }, inputs: { ticket: \"{{ event.payload.sha }}\" } }\n",
+	}, false, func(e *env) { e.pollEvery, e.ws.remote = 100*time.Millisecond, "git@github.com:acme/app.git" })
 	run := e.startRun("follow", map[string]any{"ticket": "ACME-1"})
 	e.waiting(run)
 

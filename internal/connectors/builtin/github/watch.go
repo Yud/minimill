@@ -32,7 +32,7 @@ const (
 )
 
 // QueryBranch is the query that watches a branch's newest commit. Its
-// input is the repo and the branch.
+// input is the repo and the branch; without one, it's the repo's default.
 const QueryBranch = "branch.head"
 
 // prRef is a PR's reference: github:{owner}/{repo}#{number}.
@@ -229,8 +229,21 @@ func (c *Connector) pollBranch(ctx context.Context, w connectorsdk.Watch, prev s
 		Repo   string `json:"repo"`
 		Branch string `json:"branch"`
 	}
-	if json.Unmarshal(w.Input, &in) != nil || !repoName.MatchString(in.Repo) || in.Branch == "" {
+	if json.Unmarshal(w.Input, &in) != nil || !repoName.MatchString(in.Repo) {
 		return nil, prev, nil
+	}
+	if in.Branch == "" {
+		var repo struct {
+			DefaultBranch string `json:"default_branch"`
+		}
+		err := c.client().Do(ctx, http.MethodGet, "/repos/"+in.Repo, nil, &repo)
+		if connectorsdk.KindOf(err) == connectorsdk.ErrNotFound {
+			return nil, "", nil // gone: forget it
+		}
+		if err != nil {
+			return nil, "", err
+		}
+		in.Branch = repo.DefaultBranch
 	}
 	var got struct {
 		Commit struct {
