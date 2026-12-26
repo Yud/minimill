@@ -316,6 +316,10 @@ var ErrChanged = errors.New("changed since you looked")
 // any settings name one.
 const DefaultRuntime = "claude-code"
 
+// DefaultKeepRunDays is how many days after a run ended its data is kept,
+// when the project's settings say nothing else.
+const DefaultKeepRunDays = 28
+
 // DefaultAgentLimit is how many agents run at once when your settings
 // don't set limits.agents: low, and you raise it.
 const DefaultAgentLimit = 2
@@ -352,6 +356,13 @@ type Settings struct {
 	// mode in a strict project. It's kept by id, outside workflow.yaml,
 	// which an agent can edit.
 	StrictOff []string `json:"strict_off,omitempty"`
+	// KeepRunDays is how many days after a run ended its data is kept,
+	// from the project's keep_run_data: DefaultKeepRunDays if unset. It
+	// is 0 when KeepRunForever is set.
+	KeepRunDays int `json:"keep_run_days"`
+	// KeepRunForever says the project's run data is never deleted
+	// (keep_run_data: forever).
+	KeepRunForever bool `json:"keep_run_forever,omitempty"`
 	// Runtimes holds settings for agent runtimes, by runtime name.
 	Runtimes map[string]RuntimeSettings `json:"runtimes,omitempty"`
 	// AgentLimits are every limits.agents that applies, outermost first,

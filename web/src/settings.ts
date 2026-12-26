@@ -171,6 +171,10 @@ export interface SettingsForm {
   baseBranch: string
   /** Strict mode for the project's runs. */
   strict: boolean
+  /** Days to keep a run's data after it ended; empty: the default. */
+  keepDays: string
+  /** Never delete the project's run data. */
+  keepForever: boolean
   /** Model logins for strict mode, by runtime. */
   logins: Record<string, LoginForm>
 }
@@ -189,6 +193,8 @@ export function formFromDoc(doc: SettingsDoc): SettingsForm {
     baseRegex: doc.base_from_ticket?.regex ?? '',
     baseBranch: doc.base_from_ticket?.branch ?? '',
     strict: doc.strict === true,
+    keepDays: typeof doc.keep_run_data === 'number' ? String(doc.keep_run_data) : '',
+    keepForever: doc.keep_run_data === 'forever',
     logins: Object.fromEntries(Object.entries(doc.runtimes ?? {}).map(([name, rt]) => [name, loginForm(rt?.login)])),
   }
 }
@@ -237,6 +243,8 @@ export function docFromForm(original: SettingsDoc, form: SettingsForm): Settings
   set('env', prune({ ...doc.env, pass }))
   set('base_from_ticket', baseRuleOf(form))
   set('strict', form.strict || undefined)
+  const days = Number(form.keepDays)
+  set('keep_run_data', form.keepForever ? 'forever' : form.keepDays.trim() && Number.isInteger(days) && days > 0 ? days : undefined)
   const runtimes: NonNullable<SettingsDoc['runtimes']> = { ...doc.runtimes }
   for (const [name, f] of Object.entries(form.logins)) {
     const ref = f.ref.trim()
@@ -365,6 +373,10 @@ export function formProblems(form: SettingsForm): Record<string, string> {
   if (form.agentLimit.trim()) {
     const n = Number(form.agentLimit)
     if (!Number.isInteger(n) || n < 1) out.agentLimit = 'A whole number, 1 or more.'
+  }
+  if (form.keepDays.trim() && !form.keepForever) {
+    const n = Number(form.keepDays)
+    if (!Number.isInteger(n) || n < 1) out.keepDays = 'A whole number of days, 1 or more.'
   }
   const email = form.gitEmail.trim()
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) out.gitEmail = 'An email address, such as you@example.com.'

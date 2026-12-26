@@ -272,6 +272,27 @@ describe('strict mode', () => {
   })
 })
 
+describe('keep run data', () => {
+  it('uses the default when unset, and writes days or forever', () => {
+    const f = formFromDoc(doc)
+    expect(f.keepDays).toBe('')
+    expect(f.keepForever).toBe(false)
+    expect(docFromForm(doc, f).keep_run_data).toBeUndefined()
+    const days = docFromForm(doc, { ...f, keepDays: '10' })
+    expect(days.keep_run_data).toBe(10)
+    expect(formFromDoc(days).keepDays).toBe('10')
+    const forever = docFromForm(doc, { ...f, keepForever: true })
+    expect(forever.keep_run_data).toBe('forever')
+    expect(formFromDoc(forever).keepForever).toBe(true)
+  })
+
+  it('wants a whole number of days, 1 or more', () => {
+    const f = formFromDoc(doc)
+    for (const bad of ['0', '-2', '1.5', 'x']) expect(formProblems({ ...f, keepDays: bad }).keepDays).toBeTruthy()
+    expect(formProblems({ ...f, keepDays: '3' }).keepDays).toBeUndefined()
+  })
+})
+
 describe('base branch from ticket', () => {
   const ruled: SettingsDoc = { ...doc, base_from_ticket: { field: 'project', regex: 'Release (\\d+)', branch: 'release/$1' } }
 

@@ -113,7 +113,7 @@ export interface Attempt {
 }
 
 /** notice: something to know that needs no answer, such as a route step's child that failed while the route keeps waiting. */
-export type InboxKind = 'question' | 'decision' | 'failed' | 'interrupted' | 'notice'
+export type InboxKind = 'question' | 'decision' | 'failed' | 'interrupted' | 'notice' | 'cleanup'
 
 /** What an inbox item's body holds, by kind. */
 export interface ItemBody {
@@ -474,6 +474,8 @@ export interface SettingsDoc {
   strict?: boolean
   /** Ids (wf_…) of workflows that don't run in strict mode while the project's is on. */
   strict_off?: string[]
+  /** Days to keep a run's data after it ended, or "forever". Default: 28 days. */
+  keep_run_data?: number | 'forever'
   /** Keys the settings page doesn't edit (agents, workflows) are kept as they are. */
   [key: string]: unknown
 }

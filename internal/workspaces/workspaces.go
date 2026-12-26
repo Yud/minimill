@@ -719,6 +719,52 @@ func (m *Manager) recordPush(ctx context.Context, mdir string, ws workspace.Work
 	return workspace.PushResult{Commit: commit, UpToDate: upToDate}, nil
 }
 
+// Unpushed implements workspace.Workspaces. Pushes are squashed, so
+// "pushed" means the branch's tree is the one Minimill last pushed. A
+// workspace that was never pushed has nothing to lose when its tree is
+// still the one it started with (ws.Head).
+func (m *Manager) Unpushed(ctx context.Context, ws workspace.Workspace) (string, error) {
+	if !strings.Contains(filepath.ToSlash(ws.Path), "/.minimill/workspaces/") {
+		return "", fmt.Errorf("%s isn't a Minimill workspace", ws.Path)
+	}
+	if _, err := os.Stat(ws.Path); errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	} else if err != nil {
+		return "", err
+	}
+	g := func(args ...string) (string, error) { return m.git(ctx, untrusted, Auth{}, ws.Path, args...) }
+	status, err := g("status", "--porcelain", "--untracked-files=all")
+	if err != nil {
+		return "", err
+	}
+	if status != "" {
+		return "uncommitted changes", nil
+	}
+	tree, err := g("rev-parse", "HEAD^{tree}")
+	if err != nil {
+		return "", err
+	}
+	const lost = "commits that were never pushed"
+	if ws.Remote != "" {
+		if mdir, err := mirrorDir(m.reposDir, ws.Remote); err == nil {
+			if _, err := os.Stat(mdir); err == nil {
+				unlock := m.lock(mdir)
+				defer unlock()
+				if pushed, err := m.git(ctx, mirror, Auth{}, mdir, "rev-parse", "--verify", "--quiet", "refs/minimill/pushed/"+ws.Branch+"^{tree}"); err == nil {
+					if pushed == tree {
+						return "", nil
+					}
+					return lost, nil
+				}
+			}
+		}
+	}
+	if start, err := g("rev-parse", "--verify", "--quiet", ws.Head+"^{tree}"); err == nil && start == tree {
+		return "", nil
+	}
+	return lost, nil
+}
+
 // Release implements workspace.Workspaces.
 func (m *Manager) Release(ctx context.Context, ws workspace.Workspace) error {
 	if !strings.Contains(filepath.ToSlash(ws.Path), "/.minimill/workspaces/") {

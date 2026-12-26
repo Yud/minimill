@@ -242,7 +242,7 @@ func (r *Registry) load(path string) ([]configFile, contract.Problems) {
 		cf := configFile{yamlFile: yf, scope: scope}
 		problems = append(problems, yf.warnings...)
 		problems = append(problems, r.checkRefs(cf)...)
-		for _, key := range []string{"base_from_ticket", "strict", "strict_off"} {
+		for _, key := range []string{"base_from_ticket", "strict", "strict_off", "keep_run_data"} {
 			if doc, _ := yf.doc.(map[string]any); doc[key] != nil {
 				problems = append(problems, contract.Problem{Position: yf.pos([]string{key}), Field: key,
 					Message: key + " is a project's setting: set it in the project's settings"})

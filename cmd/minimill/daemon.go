@@ -183,6 +183,7 @@ func runDaemon(ctx context.Context, addr string, logger *slog.Logger, out io.Wri
 	c, err := core.New(ctx, core.Options{
 		DB: st.DB(), Store: st, Registry: reg, Workspaces: ws, Connectors: conns, Agents: ag, Logger: logger,
 		Sessions: filepath.Join(dir, "sessions"), MCPCommand: []string{self, "mcp", "--dir", dir, "--run"},
+		CacheDir: filepath.Join(dir, "cache"),
 	})
 	if err != nil {
 		return err

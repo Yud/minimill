@@ -84,6 +84,12 @@ func layer(path contract.RepoPath, files []configFile) (contract.Settings, error
 	s.BaseFromTicket = y.BaseFromTicket
 	s.Strict = y.Strict
 	s.StrictOff = y.StrictOff
+	s.KeepRunDays = contract.DefaultKeepRunDays
+	if days, ok := intValue(y.KeepRunData); ok && days > 0 {
+		s.KeepRunDays = days
+	} else if y.KeepRunData == "forever" {
+		s.KeepRunDays, s.KeepRunForever = 0, true
+	}
 	for name, rt := range y.Runtimes {
 		if rt.Login == nil {
 			continue
@@ -175,6 +181,9 @@ type settingsYAML struct {
 	Strict bool `json:"strict"`
 	// StrictOff comes only from the project's settings (load).
 	StrictOff []string `json:"strict_off"`
+	// KeepRunData comes only from the project's settings (load): a number
+	// of days, or "forever".
+	KeepRunData any `json:"keep_run_data"`
 }
 
 // intValue reads a whole number as YAML or JSON decoded it.
