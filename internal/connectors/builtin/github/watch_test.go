@@ -259,8 +259,9 @@ func TestReviewComments(t *testing.T) {
 		Omitted  int
 	}
 	_ = json.Unmarshal(raw, &out)
-	if len(out.Reviews) != 1 || out.Reviews[0]["state"] != "changes_requested" || len(out.Comments) != 1 ||
-		out.Comments[0]["line"] != float64(12) || out.Omitted != 1 { // lee can only read
+	// Plain comments come after the reviews; Minimill's own is skipped.
+	if len(out.Reviews) != 2 || out.Reviews[0]["state"] != "changes_requested" || out.Reviews[1]["body"] != "Also rename it." ||
+		len(out.Comments) != 1 || out.Comments[0]["line"] != float64(12) || out.Omitted != 2 { // lee can only read
 		t.Fatalf("out = %s", raw)
 	}
 }
@@ -379,4 +380,46 @@ func TestPollReportsConflicts(t *testing.T) {
 	want(poll("CONFLICTING", "a1", "b1"), ref+":conflict:a1:b1") // came back
 	want(poll("CONFLICTING", "a1", "b2"), ref+":conflict:a1:b2") // the base moved
 	want(poll("CONFLICTING", "a2", "b2"), ref+":conflict:a2:b2") // a new commit
+}
+
+// TestPlainCommentsAreFeedback: a comment in the PR's conversation is
+// reported like a review with no verdict, and one with Minimill's marker
+// is not.
+func TestPlainCommentsAreFeedback(t *testing.T) {
+	h, gh := setup(t)
+	ctx := context.Background()
+	const ref = "github:acme/billing#481"
+	set := func(comments ...map[string]any) {
+		p := ghPR(481, "OPEN", "a1", "SUCCESS", nil)
+		p["comments"] = map[string]any{"nodes": comments}
+		gh.mu.Lock()
+		gh.prs["acme/billing#481"] = p
+		gh.mu.Unlock()
+	}
+	comment := func(id int, body string) map[string]any {
+		return map[string]any{"databaseId": id, "body": body, "url": "https://github.com/c", "author": map[string]any{"login": "kim"}, "createdAt": "2026-01-01T00:00:00Z"}
+	}
+	var cursor connector.Cursor
+	poll := func() []connector.Event {
+		t.Helper()
+		res, err := h.Poll(ctx, "acme", "github", []connector.Watch{watchPR(ref, github.EventReview)}, cursor)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cursor = res.Cursor
+		return res.Events
+	}
+	set(comment(1, "old"))
+	poll()
+	set(comment(1, "old"), comment(2, "Please rename this."), comment(3, "Done.\n\n"+github.CommentMarker))
+	evs := poll()
+	if got := ids(evs); !slices.Equal(got, []string{ref + ":comment:2"}) {
+		t.Fatalf("comments: %v", got)
+	}
+	if !strings.Contains(string(evs[0].Payload), `"state":"commented"`) || !strings.Contains(string(evs[0].Payload), `"author":"kim"`) {
+		t.Fatalf("payload: %s", evs[0].Payload)
+	}
+	if evs := poll(); len(evs) != 0 {
+		t.Fatalf("unchanged: %v", ids(evs))
+	}
 }

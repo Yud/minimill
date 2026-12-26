@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -119,7 +119,13 @@ func (f *suiteFake) AddTag(name, sha string) {
 func (f *suiteFake) Comments(n int) []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return slices.Clone(f.comments[n])
+	var out []string
+	for _, c := range f.comments[n] {
+		// The marker is checked in TestOwnCommentsAreSkipped.
+		body, _ := strings.CutSuffix(c, "\n\n"+github.CommentMarker)
+		out = append(out, body)
+	}
+	return out
 }
 
 // rest is a PR as the REST list returns it.

@@ -401,7 +401,7 @@ func (c *Connector) Act(ctx context.Context, name string, input json.RawMessage,
 			HTMLURL string `json:"html_url"`
 		}
 		path := fmt.Sprintf("/repos/%s/issues/%d/comments", in.Repo, in.Number)
-		if err := c.client().Do(ctx, http.MethodPost, path, map[string]any{"body": in.Body}, &out); err != nil {
+		if err := c.client().Do(ctx, http.MethodPost, path, map[string]any{"body": in.Body + "\n\n" + CommentMarker}, &out); err != nil {
 			return nil, err
 		}
 		return map[string]any{"url": out.HTMLURL}, nil
