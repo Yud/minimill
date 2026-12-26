@@ -21,15 +21,31 @@ import (
 //go:embed *.md
 var guides embed.FS
 
+//go:embed changelog.yaml
+var changelogFS embed.FS
+
 // Connectors is the topic of the connector guide.
 const Connectors = "connectors"
+
+// Formats is the topic of the file formats guide. Its one file is the
+// changelog, which the config loader reads too.
+const Formats = "formats"
+
+// Changelog is the format changelog's file name.
+const Changelog = "changelog.yaml"
+
+// ChangelogData returns the format changelog, as YAML.
+func ChangelogData() []byte {
+	b, _ := changelogFS.ReadFile(Changelog)
+	return b
+}
 
 // Interfaces is the connector guide's file with the interfaces a connector
 // can implement: their operations and events, with their schemas.
 const Interfaces = "interfaces.json"
 
 // topics are each topic's embedded files, besides its guide.
-var topics = map[string]fs.FS{Connectors: schema.FS()}
+var topics = map[string]fs.FS{Connectors: schema.FS(), Formats: changelogFS}
 
 // generated are each topic's files that are made from the code, by name,
 // so they can't differ from what Minimill checks.

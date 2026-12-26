@@ -435,12 +435,12 @@ func ownTools(ts []agent.Tool) []any {
 func DocsTool(read func(topic, file string) ([]byte, error)) agent.Tool {
 	return agent.Tool{
 		Name:        "docs",
-		Description: "Read Minimill's guides. Topic connectors is the guide to writing a connector; its files are manifest.schema.json, protocol.openrpc.json and interfaces.json, the connector contract.",
+		Description: "Read Minimill's guides. Topic connectors is the guide to writing a connector; its files are manifest.schema.json, protocol.openrpc.json and interfaces.json, the connector contract. Topic formats is the guide to file format versions; its file changelog.yaml lists every breaking change to a kind of file and how to fix it.",
 		InputSchema: map[string]any{
 			"type":     "object",
 			"required": []any{"topic"},
 			"properties": map[string]any{
-				"topic": map[string]any{"type": "string", "description": "The guide's topic: connectors."},
+				"topic": map[string]any{"type": "string", "description": "The guide's topic: connectors or formats."},
 				"file":  map[string]any{"type": "string", "description": "A file that comes with the guide, such as manifest.schema.json or interfaces.json. Leave it out for the guide itself."},
 			},
 		},

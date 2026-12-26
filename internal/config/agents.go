@@ -34,6 +34,12 @@ func (l *wfLoader) agent(name string, at contract.Position) (*contract.Agent, bo
 		l.problems = append(l.problems, problems...)
 		return nil, false
 	}
+	for _, w := range yf.warnings {
+		if w.Line > 0 {
+			w.Line++
+		}
+		l.problems = append(l.problems, w)
+	}
 	doc, _ := yf.doc.(map[string]any)
 	a := &contract.Agent{
 		Name:         str(doc["name"]),

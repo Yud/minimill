@@ -24,6 +24,7 @@ import (
 	"github.com/Yud/minimill/internal/sandbox"
 	"github.com/Yud/minimill/internal/secrets"
 	"github.com/Yud/minimill/shipped"
+	"github.com/Yud/minimill/shipped/docs"
 )
 
 func newRegistry() (*config.Registry, error) {
@@ -37,6 +38,7 @@ func newRegistry() (*config.Registry, error) {
 		AgentTools:   builtinAgentTools(),
 		TicketSchema: builtinTicketSchemas(),
 		Builtin:      shipped.FS(),
+		Changelog:    docs.ChangelogData(),
 		BuiltinConnector: func(name string) bool {
 			_, ok := builtin.New(name)
 			return ok

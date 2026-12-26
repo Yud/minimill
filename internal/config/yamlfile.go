@@ -31,6 +31,9 @@ type yamlFile struct {
 	// doc is the file as JSON values (map[string]any, []any, string,
 	// json.Number, bool, nil), or nil for an empty file.
 	doc any
+	// warnings don't stop the file from loading, such as a field with a
+	// new meaning. The caller adds them to its problems.
+	warnings contract.Problems
 }
 
 // readYAML reads and validates a YAML file against schema. A missing file
@@ -79,8 +82,9 @@ func parseYAML(path string, data []byte, schema *jsonschema.Schema) (*yamlFile, 
 		if !errors.As(err, &ve) {
 			return nil, contract.Problems{{Position: contract.Position{File: path}, Message: err.Error()}}
 		}
-		return nil, yf.schemaProblems(ve)
+		return nil, yf.schemaProblems(ve, schemaKind(schema))
 	}
+	yf.warnings = yf.meaningWarnings(schemaKind(schema))
 	return yf, nil
 }
 
@@ -137,8 +141,10 @@ func yamlProblem(path string, err error) contract.Problem {
 var printer = message.NewPrinter(language.English)
 
 // schemaProblems flattens a validation error into one Problem per failing
-// value, each at its line in the file.
-func (yf *yamlFile) schemaProblems(ve *jsonschema.ValidationError) contract.Problems {
+// value, each at its line in the file. A field that a newer format changed
+// quotes the changelog.
+func (yf *yamlFile) schemaProblems(ve *jsonschema.ValidationError, fileKind string) contract.Problems {
+	version := fileVersion(yf.doc)
 	var out contract.Problems
 	var walk func(e *jsonschema.ValidationError)
 	walk = func(e *jsonschema.ValidationError) {
@@ -155,6 +161,7 @@ func (yf *yamlFile) schemaProblems(ve *jsonschema.ValidationError) contract.Prob
 			loc = append(append([]string{}, loc...), ap.Properties[0])
 			msg = "unknown field"
 		}
+		msg += quote(changesFor(fileKind, version, plainField(loc)))
 		out = append(out, contract.Problem{Position: yf.pos(loc), Field: fieldPath(loc), Message: msg})
 	}
 	walk(ve)

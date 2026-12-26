@@ -201,8 +201,8 @@ func (c *Chief) tools(project string, cv *conv) []agent.Tool {
 	}
 
 	own := []agent.Tool{
-		tool("docs", "Read Minimill's guides. Topic connectors is the guide to writing a connector; its files are manifest.schema.json, protocol.openrpc.json and interfaces.json, the connector contract.", obj(map[string]any{
-			"topic": map[string]any{"type": "string", "description": "The guide's topic: connectors."},
+		tool("docs", "Read Minimill's guides. Topic connectors is the guide to writing a connector; its files are manifest.schema.json, protocol.openrpc.json and interfaces.json, the connector contract. Topic formats is the guide to file format versions; its file changelog.yaml lists every breaking change to a kind of file and how to fix it.", obj(map[string]any{
+			"topic": map[string]any{"type": "string", "description": "The guide's topic: connectors or formats."},
 			"file":  map[string]any{"type": "string", "description": "A file that comes with the guide, such as manifest.schema.json. Leave it out for the guide itself."},
 		}, "topic"), func(api apiClient, a args) (string, error) {
 			topic, err := a.need("topic")

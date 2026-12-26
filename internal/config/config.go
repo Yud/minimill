@@ -85,6 +85,10 @@ type Options struct {
 	// BuiltinConnector reports whether a built-in connector has a name; a
 	// custom connector can't take it. Default: no name is taken.
 	BuiltinConnector func(name string) bool
+	// Changelog is the format changelog (YAML): the breaking changes to
+	// each kind of file, quoted when an old file doesn't load. Default:
+	// none.
+	Changelog []byte
 }
 
 // Registry implements contracts/config.Registry.
@@ -115,6 +119,11 @@ func New(opts Options) (*Registry, error) {
 	if opts.Dir == "" {
 		opts.Dir = filepath.Join(opts.Home, ".minimill")
 	}
+	changes, cerr := parseChangelog(opts.Changelog)
+	if cerr != nil {
+		return nil, cerr
+	}
+	changelog.Store(&changes)
 	if opts.CanonicalRef == nil {
 		opts.CanonicalRef = func(ref string) (string, error) { return ref, nil }
 	}
@@ -231,6 +240,7 @@ func (r *Registry) load(path string) ([]configFile, contract.Problems) {
 			scope = base.Everywhere
 		}
 		cf := configFile{yamlFile: yf, scope: scope}
+		problems = append(problems, yf.warnings...)
 		problems = append(problems, r.checkRefs(cf)...)
 		for _, key := range []string{"base_from_ticket", "strict", "strict_off"} {
 			if doc, _ := yf.doc.(map[string]any); doc[key] != nil {

@@ -1,0 +1,6 @@
+# The format changelog: each breaking change to a kind of file. Minimill
+# reads it when a file doesn't load, and quotes the entries that fit. See
+# formats.md for the fields.
+#
+# Changes before the first release aren't listed.
+changes: []
