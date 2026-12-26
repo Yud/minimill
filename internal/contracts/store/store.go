@@ -55,6 +55,10 @@ type Row interface {
 type Store interface {
 	Writer
 	TriggerWriter
+	// SaveWorkflowHealth records whether a workflow loaded, with the hash
+	// of its files, and its open notice if it has one. It replaces what
+	// was recorded for the project and workflow id.
+	SaveWorkflowHealth(ctx context.Context, q Querier, h WorkflowHealth, at time.Time) error
 	// Tx runs fn in a write transaction of the Store's own, committing if
 	// fn returns nil.
 	Tx(ctx context.Context, fn func(Querier) error) error
@@ -335,6 +339,9 @@ type ReadModel interface {
 	// stream starts when you read a snapshot first.
 	LastEventID(ctx context.Context) (int64, error)
 	Inbox(ctx context.Context, f InboxFilter) ([]InboxItem, error)
+	// WorkflowHealth returns what was recorded about each workflow at the
+	// last check.
+	WorkflowHealth(ctx context.Context) ([]WorkflowHealth, error)
 	// Markers returns the markers left behind, for recovery on startup.
 	Markers(ctx context.Context) ([]Marker, error)
 
@@ -661,4 +668,22 @@ type WorkItem struct {
 	Status    string
 	CreatedAt time.Time
 	ClosedAt  time.Time
+}
+
+// WorkflowHealth is what Minimill remembers about a workflow from its last
+// check at startup: whether it loaded, and the hash of its files. If the
+// files are the same and it no longer loads, Minimill changed.
+type WorkflowHealth struct {
+	// Project is the project id; ID is the workflow id.
+	Project string
+	ID      string
+	// Name is the workflow name when it was checked.
+	Name   string
+	Hash   string
+	Loaded bool
+	// Notice is what is wrong, with the changelog explanation, while the
+	// workflow notice in the inbox is open; empty when there is none.
+	Notice string
+	// NoticeAt is when the notice opened.
+	NoticeAt time.Time
 }

@@ -38,6 +38,8 @@ type fakeCore struct {
 	mu    sync.Mutex
 	calls []string
 	err   error
+	// notices are what WorkflowNotices returns.
+	notices []corec.WorkflowNotice
 }
 
 func (c *fakeCore) record(s string) error {
@@ -70,6 +72,9 @@ func (c *fakeCore) Dismiss(_ context.Context, item int64) error {
 }
 func (c *fakeCore) MarkDone(_ context.Context, run string) error {
 	return c.record("mark-done " + run)
+}
+func (c *fakeCore) WorkflowNotices(context.Context) ([]corec.WorkflowNotice, error) {
+	return c.notices, nil
 }
 func (c *fakeCore) RetryChild(_ context.Context, item int64) error {
 	return c.record(fmt.Sprintf("retry-child %d", item))
@@ -165,6 +170,7 @@ func (f *fakeRead) LastEventID(context.Context) (int64, error) {
 func (f *fakeRead) Inbox(context.Context, store.InboxFilter) ([]store.InboxItem, error) {
 	return []store.InboxItem{{ID: 3, Run: "run1", Step: 7, Attempt: 1, Kind: store.InboxQuestion, Title: "Docker?", Body: json.RawMessage(`{"agent":true}`), Status: store.InboxOpen}}, nil
 }
+func (f *fakeRead) WorkflowHealth(context.Context) ([]store.WorkflowHealth, error)  { return nil, nil }
 func (f *fakeRead) Markers(context.Context) ([]store.Marker, error)                 { return nil, nil }
 func (f *fakeRead) Cursor(context.Context, string, string) (json.RawMessage, error) { return nil, nil }
 func (f *fakeRead) ConnectorEvent(_ context.Context, scope, id string) (store.ConnectorEvent, error) {

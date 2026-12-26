@@ -371,3 +371,43 @@ func orEmptyList(l []string) []string {
 func likeEscape(s string) string {
 	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
 }
+
+// SaveWorkflowHealth implements contract.Store.
+func (s *Store) SaveWorkflowHealth(ctx context.Context, q contract.Querier, h contract.WorkflowHealth, at time.Time) error {
+	if h.Project == "" || h.ID == "" {
+		return errors.New("store: workflow health needs a project and a workflow id")
+	}
+	var noticeAt any
+	if h.Notice != "" {
+		if h.NoticeAt.IsZero() {
+			h.NoticeAt = at
+		}
+		noticeAt = ts(h.NoticeAt)
+	}
+	_, err := q.Exec(ctx, `INSERT INTO workflow_health (project, workflow, name, hash, loaded, notice, notice_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (project, workflow) DO UPDATE SET name = excluded.name, hash = excluded.hash,
+			loaded = excluded.loaded, notice = excluded.notice, notice_at = excluded.notice_at`,
+		h.Project, h.ID, h.Name, h.Hash, h.Loaded, h.Notice, noticeAt)
+	return err
+}
+
+// WorkflowHealth implements contract.ReadModel.
+func (m *readModel) WorkflowHealth(ctx context.Context) ([]contract.WorkflowHealth, error) {
+	rows, err := m.db.QueryContext(ctx, `SELECT project, workflow, name, hash, loaded, notice, notice_at FROM workflow_health ORDER BY project, name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []contract.WorkflowHealth
+	for rows.Next() {
+		var h contract.WorkflowHealth
+		var at sql.NullString
+		if err := rows.Scan(&h.Project, &h.ID, &h.Name, &h.Hash, &h.Loaded, &h.Notice, &at); err != nil {
+			return nil, err
+		}
+		h.NoticeAt = parseTS(at)
+		out = append(out, h)
+	}
+	return out, rows.Err()
+}

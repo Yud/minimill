@@ -2,7 +2,7 @@
 // which project it talks about, and how a proposal opens in an editor.
 import { currentProject, pickProject, setCurrentProject } from './project'
 import { onUnmounted, ref, shallowRef, watchEffect } from 'vue'
-import type { AgentEdit, ChiefMessage, ChiefPage, Project, Proposal, WorkflowEdit, WorkflowFile } from './api'
+import type { AgentEdit, ChiefMessage, ChiefPage, Project, Proposal, WorkflowEdit, WorkflowFile, WorkflowNotice } from './api'
 
 /** What the page on screen shows, sent with each message so "this workflow" means something. */
 export const pageContext = shallowRef<Omit<ChiefPage, 'path'>>({})
@@ -19,6 +19,28 @@ export function usePageContext(get: () => Omit<ChiefPage, 'path'>) {
     // Unless the next page already set its own.
     if (pageContext.value === mine) pageContext.value = {}
   })
+}
+
+/** The message that asks the chief to fix a workflow an update broke. */
+export function fixWorkflowMessage(n: Pick<WorkflowNotice, 'name' | 'problem'>): string {
+  return `The workflow ${n.name} no longer loads since the last update. Minimill says:\n\n${n.problem}\n\nPlease propose a change that fixes it.`
+}
+
+// A message for the workflow's chat to start with, carried across the
+// navigation to the editor, which takes it once.
+let pendingAsk: { project: string; name: string; text: string } | undefined
+
+/** Leaves a message for the chat in a workflow's editor, for you to read and send. */
+export function askAboutWorkflow(project: string, name: string, text: string) {
+  pendingAsk = { project, name, text }
+}
+
+/** The message left for this workflow's chat, if any; it's taken once. */
+export function takeAsk(project: string, name: string): string | undefined {
+  const a = pendingAsk
+  if (!a || a.project !== project || a.name !== name) return undefined
+  pendingAsk = undefined
+  return a.text
 }
 
 /** Counts proposals applied in this tab: pages that list what they change watch it and reload. */

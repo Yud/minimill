@@ -35,6 +35,9 @@ type Core interface {
 	RetryFrom(ctx context.Context, run string, step int64) error
 	// Answer answers an inbox item. The first answer wins.
 	Answer(ctx context.Context, item int64, answer Answer) error
+	// WorkflowNotices lists the workflows that used to load and no longer
+	// do, after an update. A notice closes once its workflow loads again.
+	WorkflowNotices(ctx context.Context) ([]WorkflowNotice, error)
 	// Dismiss closes an inbox item that needs no answer: a failed run's,
 	// once you've seen it.
 	Dismiss(ctx context.Context, item int64) error
@@ -370,4 +373,17 @@ type BaseRuleTest struct {
 	// Branch is the branch the rule gives; empty if it gives none, and
 	// the run uses the repo's base.
 	Branch string `json:"branch,omitempty"`
+}
+
+// WorkflowNotice tells you a workflow that used to load no longer does,
+// after an update.
+type WorkflowNotice struct {
+	// Project is the project name.
+	Project string `json:"project"`
+	// ID is the workflow id; Name is its name now.
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Problem is what is wrong, with the changelog explanation.
+	Problem   string    `json:"problem"`
+	CreatedAt time.Time `json:"created_at"`
 }

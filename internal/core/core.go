@@ -195,6 +195,7 @@ func (c *Core) Launch(ctx context.Context) error {
 	if err := c.resendAnswers(ctx); err != nil {
 		return err
 	}
+	c.checkWorkflows(ctx)
 	c.startPolling()
 	return nil
 }
