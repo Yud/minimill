@@ -140,7 +140,7 @@ func TestCheckInterfaceTrigger(t *testing.T) {
 	}
 
 	c, _ = e.core.CheckTrigger(ctx, trigger("tracker.ticket.nope", "", nil))
-	if !strings.Contains(problemsText(c), "on.event: interface tracker has no event ticket.nope; it has ticket.assigned, ticket.changed, ticket.completed") {
+	if !strings.Contains(problemsText(c), "on.event: interface tracker has no event ticket.nope; it has ticket.assigned, ticket.changed, ticket.commented, ticket.completed, ticket.created") {
 		t.Errorf("unknown event:\n%s", problemsText(c))
 	}
 

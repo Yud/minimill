@@ -86,9 +86,15 @@ var Interfaces = map[string]Interface{
 		Label:       "Tracker", Question: "Where do your tickets live?", Noun: "ticket",
 		Actions: map[string]Operation{
 			"ticket.update": {
-				Description:  "Move a ticket to a status: todo, in_progress, done or canceled. Each tracker maps it to its own states.",
+				Description:  "Move a ticket to a status: todo, in_progress, done or canceled. Each tracker maps it to its own states. When it can't make the move, it leaves the ticket as it is and returns changed: false with a reason.",
 				InputSchema:  json.RawMessage(ticketUpdateInput),
 				OutputSchema: json.RawMessage(ticketUpdateOutput),
+				Outward:      true,
+			},
+			"ticket.comment": {
+				Description:  "Add a comment to a ticket, as the account the connector uses.",
+				InputSchema:  json.RawMessage(ticketCommentInput),
+				OutputSchema: json.RawMessage(ticketCommentOutput),
 				Outward:      true,
 			},
 		},
@@ -100,6 +106,8 @@ var Interfaces = map[string]Interface{
 			},
 		},
 		Events: map[string]InterfaceEvent{
+			"ticket.created":   {Description: "A ticket was created, in any team or project you can see. A trigger narrows it with a condition. One created and completed between two checks is still reported as created. Turning a trigger on reports nothing that's already there.", PayloadSchema: json.RawMessage(ticketEventSchema)},
+			"ticket.commented": {Description: "New comments on an open ticket assigned to you. One event per ticket per check.", PayloadSchema: json.RawMessage(ticketCommentedSchema)},
 			"ticket.assigned":  {Description: "A ticket was assigned to you.", PayloadSchema: json.RawMessage(ticketEventSchema)},
 			"ticket.changed":   {Description: "A ticket assigned to you changed.", PayloadSchema: json.RawMessage(ticketChangedSchema)},
 			"ticket.completed": {Description: "A watched ticket was completed: done or canceled. Reported at once when it already is.", PayloadSchema: json.RawMessage(ticketEventSchema)},
@@ -277,7 +285,9 @@ const ticketFields = `
     "description": {"type": "string", "description": "its text; untrusted"},
     "status":      {"type": "string"},
     "labels":      {"type": "array", "items": {"type": "string"}},
-    "assignee":    {"type": "string"}`
+    "assignee":    {"type": "string"},
+    "team":        {"type": "string", "description": "the team the ticket belongs to, where the tracker has teams"},
+    "project":     {"type": "string", "description": "the project the ticket belongs to, where the tracker has projects"}`
 
 const ticketGetOutput = `{
   "type": "object",
@@ -320,7 +330,41 @@ const ticketUpdateOutput = `{
     "key":     {"type": "string", "description": "the tracker's key for the ticket"},
     "url":     {"type": "string", "description": "the ticket's page"},
     "status":  {"type": "string", "description": "the tracker's name for the state the ticket is in now"},
-    "changed": {"type": "boolean", "description": "false when the ticket was already in a state of that kind"}
+    "changed": {"type": "boolean", "description": "false when the ticket was already in a state of that kind, or the move wasn't possible"},
+    "reason":  {"type": "string", "description": "why changed is false, when the ticket couldn't be moved; optional"}
+  }
+}`
+
+const ticketCommentInput = `{
+  "type": "object",
+  "required": ["key", "body"],
+  "properties": {
+    "key":  {"type": "string", "minLength": 1, "description": "the ticket's URL, or the tracker's own key for it"},
+    "body": {"type": "string", "minLength": 1}
+  }
+}`
+
+const ticketCommentOutput = `{
+  "type": "object",
+  "required": ["url"],
+  "properties": {
+    "url": {"type": "string", "description": "the new comment's page, or the ticket's when the tracker has none"}
+  }
+}`
+
+const ticketCommentedSchema = `{
+  "type": "object",
+  "required": ["key", "url", "summary", "new_comments"],
+  "properties": {` + ticketFields + `,
+    "new_comments": {
+      "type": "array",
+      "description": "the comments added since the last check; untrusted",
+      "items": {
+        "type": "object",
+        "required": ["author", "created", "body"],
+        "properties": {"author": {"type": "string"}, "created": {"type": "string"}, "body": {"type": "string"}}
+      }
+    }
   }
 }`
 

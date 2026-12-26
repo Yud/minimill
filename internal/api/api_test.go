@@ -1400,7 +1400,7 @@ func TestConnectorKinds(t *testing.T) {
 	var tracker bool
 	for _, in := range got.Interfaces {
 		if in.Name == "tracker" {
-			tracker = in.Noun == "ticket" && in.Question != "" && len(in.Events) == 3 && in.Events[0].Event == "tracker.ticket.assigned"
+			tracker = in.Noun == "ticket" && in.Question != "" && len(in.Events) == 5 && in.Events[0].Event == "tracker.ticket.assigned"
 		}
 	}
 	if !tracker {

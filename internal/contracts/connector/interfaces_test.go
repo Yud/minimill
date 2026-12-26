@@ -20,3 +20,15 @@ func TestCodeHostEventsTakeRepoFromProject(t *testing.T) {
 		t.Error("no pr.comment")
 	}
 }
+
+func TestTrackerInterfaceIsComplete(t *testing.T) {
+	tr := Interfaces[Tracker]
+	for _, e := range []string{"ticket.created", "ticket.commented", "ticket.assigned", "ticket.changed", "ticket.completed"} {
+		if _, ok := tr.Events[e]; !ok {
+			t.Errorf("no event %s", e)
+		}
+	}
+	if _, ok := tr.Actions["ticket.comment"]; !ok {
+		t.Error("no ticket.comment")
+	}
+}
