@@ -173,7 +173,8 @@ Minimill runs only an accepted version of the folder. After each change, accept 
 The built-in connectors use the same SDK and contract. Their source is in Minimill's repository, in `internal/connectors/builtin/`:
 
 - `linear/`: a tracker over GraphQL. Its `issue.get`, `issue.update` and `issue.comment` implement `tracker`'s `ticket.get`, `ticket.update` and `ticket.comment`. It watches the tickets assigned to you (and their new comments), every ticket created, and single tickets until they're completed. `issue.comment` ends the comment with a hidden note, `<!-- minimill:comment -->`, and the comment watch skips comments that have it.
-- `jira/` and `asana/`: trackers over REST, with `ticket.get` and the same watching. Jira converts rich text to Markdown (`adf.go`).
+- `asana/`: a tracker over REST. Its `task.get`, `task.update` and `task.comment` implement `ticket.get`, `ticket.update` and `ticket.comment`, and it reports `ticket.commented`. `done` completes a task and `todo` reopens it; `in_progress` and `canceled` change nothing and return a `reason`, as Asana has no such states. A comment is a story of type comment. Asana can't hide a note in one, so the comment watch skips comments made by the connector's own account. It has no `ticket.created` yet.
+- `jira/`: a tracker over REST, with `ticket.get` and the same watching. It converts rich text to Markdown (`adf.go`).
 - `github/`: a code host. `pr.open` checks for an open PR first. `watch.go` polls PRs in one GraphQL query and keeps the last snapshot as the cursor.
 - `gitlab/`: a code host over REST, with `mr.open` mapped to `pr.open` and the whole `code_host` interface.
 - `ticketwatch/`: shared code for watching a query of tickets by comparing listings, and for reporting a watched ticket once it's completed.
