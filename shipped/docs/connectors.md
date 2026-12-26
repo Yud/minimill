@@ -76,7 +76,7 @@ In the Go SDK, implement `connectorsdk.Proxied` (`UseProxy(baseURL)`); the SDK r
 
 ## Interfaces
 
-Workflows never name a connector. They call **interfaces**: `tracker` (`ticket.get`, `ticket.update`, events `ticket.assigned`, `ticket.changed`, `ticket.completed`) and `code_host` (actions `pr.open`, `pr.comment`; reads `pr.get`, `checks.logs`, `pr.review_comments`; events `checks.completed`, `review.submitted`, `pr.merged`, `pr.closed`, `pr.conflicted`, `branch.updated`, `pr.opened`, `pr.ready`, `pr.updated`, `pr.review_requested`, `branch.checks_completed`, `tag.created`) and `knowledge`, where a team keeps its docs (reads `search`, `page.get`; actions `page.create`, `page.update`; no events). A connector that implements one works with the shipped workflows, such as `ticket-to-pr`, unchanged.
+Workflows never name a connector. They call **interfaces**: `tracker` (actions `ticket.update`, `ticket.comment`; read `ticket.get`; events `ticket.assigned`, `ticket.changed`, `ticket.completed`, `ticket.created`, `ticket.commented`) and `code_host` (actions `pr.open`, `pr.comment`; reads `pr.get`, `checks.logs`, `pr.review_comments`; events `checks.completed`, `review.submitted`, `pr.merged`, `pr.closed`, `pr.conflicted`, `branch.updated`, `pr.opened`, `pr.ready`, `pr.updated`, `pr.review_requested`, `branch.checks_completed`, `tag.created`) and `knowledge`, where a team keeps its docs (reads `search`, `page.get`; actions `page.create`, `page.update`; no events). A connector that implements one works with the shipped workflows, such as `ticket-to-pr`, unchanged.
 
 `interfaces.json` has the exact fields. Its own reads, actions and events must accept the interface's inputs and return at least its required fields. When Minimill loads the connector, it checks that the names it maps exist and that its events' examples fit. After that it checks every call: an output without a required field fails the call, and an event without one is dropped, and listed with the connector's polling status.
 
@@ -89,6 +89,12 @@ For a `tracker`:
 - `ticket.get` returns, as strings, every field in the `ref` pattern of the resource `ticket.completed` is about. For `linear:{id}` that is `id`. Minimill fills in the pattern to know which ticket to watch. Without the field, an agent can't wait for the ticket.
 - `ticket.completed` is about one watched resource, so its event has a `resource` and no `query`. Report it for any ticket Minimill watches, whoever it's assigned to, when it's done or canceled. If it already is on the first poll, report it at once, even with no `since`. Otherwise a run that waits for the ticket stays waiting.
 - Put the ticket's URL in each event's `links`.
+- A ticket has optional `team` and `project` fields, as names. Fill them where the service has teams or projects: a trigger's condition can use them, such as `event.payload.team == "core"`.
+- `ticket.created` is about a query, not one resource: every ticket created in any team or project the account can see, whoever it's assigned to. Ask the service for tickets by creation time, whatever their status, and overlap the checks a little. Dedup by the event's id, so the overlap reports nothing twice. A ticket created and completed between two checks is still reported as created. Turning a trigger on reports nothing that's already there.
+- `ticket.commented` is about open tickets assigned to the account. Send one event per ticket per check. The payload has the ticket's fields and `new_comments`, each with `author`, `created` and `body`. The first poll only records what's there.
+- `ticket.comment` takes `key` and `body`, and returns `url`: the comment's page, or the ticket's.
+- When `ticket.update` can't make a move (the service forbids it, or no state of that kind exists), it leaves the ticket as it is and returns `changed: false`, with a `reason` that says why. `reason` is optional. Don't return an error for this.
+- Test the connector with the shared suite, `connectortest.Tracker`, as code host connectors do with `connectortest.CodeHost`. The connector's test gives it a fake of the service, and lists in `Unsupported` what it doesn't support yet.
 
 For a `code_host`:
 

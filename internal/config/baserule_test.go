@@ -12,13 +12,13 @@ import (
 )
 
 // ticketSchemas stands in for the connectors' manifests: tracky is a
-// tracker whose tickets add a project and a list of objects.
+// tracker whose tickets add a sprint and a list of objects.
 func ticketSchemas(name string) (json.RawMessage, bool) {
 	if name != "tracky" {
 		return nil, false
 	}
 	return json.RawMessage(`{"type": "object", "properties": {
-		"project": {"type": "string"},
+		"sprint": {"type": "string"},
 		"watchers": {"type": "array", "items": {"type": "object"}}
 	}}`), true
 }
@@ -61,10 +61,10 @@ func TestSaveBaseFromTicket(t *testing.T) {
 		t.Errorf("effective: %+v", r)
 	}
 
-	// project is tracky's own field: only with tracky configured.
-	_, err = save(map[string]any{"field": "project", "regex": `Release (\d+)`, "branch": "release/$1"})
-	problem(err, "base_from_ticket.field", "project isn't a text field or a list of text in the tracker's tickets")
-	ps, err = save(map[string]any{"field": "project", "regex": `Release (\d+)`, "branch": "release/$1"}, "tracky", "other")
+	// sprint is tracky's own field: only with tracky configured.
+	_, err = save(map[string]any{"field": "sprint", "regex": `Release (\d+)`, "branch": "release/$1"})
+	problem(err, "base_from_ticket.field", "sprint isn't a text field or a list of text in the tracker's tickets")
+	ps, err = save(map[string]any{"field": "sprint", "regex": `Release (\d+)`, "branch": "release/$1"}, "tracky", "other")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -301,7 +301,7 @@ func TestInterfaceEventFields(t *testing.T) {
 
 // TestBaseFromTicketFields: a project's base_from_ticket field is checked
 // against its tracker's tickets as the built-in manifests give them: a
-// field the connector adds, such as Linear's team, is allowed only with
+// field the connector adds, such as Linear's id, is allowed only with
 // that connector configured.
 func TestBaseFromTicketFields(t *testing.T) {
 	home := t.TempDir()
@@ -318,15 +318,15 @@ func TestBaseFromTicketFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rule := map[string]any{"field": "team", "regex": "(.+)"}
+	rule := map[string]any{"field": "id", "regex": "(.+)"}
 	if _, err := reg.SaveProjectSettings("app", map[string]any{"base_from_ticket": rule}, ""); err == nil {
-		t.Error("team was accepted without a tracker that has it")
+		t.Error("id was accepted without a tracker that has it")
 	}
 	ps, err := reg.SaveProjectSettings("app", map[string]any{"base_from_ticket": rule, "connectors": map[string]any{"linear": map[string]any{}}}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ps.Effective.BaseFromTicket == nil || ps.Effective.BaseFromTicket.Field != "team" {
+	if ps.Effective.BaseFromTicket == nil || ps.Effective.BaseFromTicket.Field != "id" {
 		t.Errorf("effective: %+v", ps.Effective.BaseFromTicket)
 	}
 }
