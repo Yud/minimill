@@ -22,6 +22,12 @@ func aboutProjectRepo(m connector.Manifest, own string) bool {
 	return ok && connector.Interfaces[iface].Events[name].ProjectRepo
 }
 
+// takesBranch says a connector's event has a branch parameter.
+func takesBranch(m connector.Manifest, own string) bool {
+	iface, name, ok := connector.SplitInterface(m.InterfaceEventOf(own))
+	return ok && connector.Interfaces[iface].Events[name].TakesBranch()
+}
+
 // watchWith is the parameters of the watch a trigger needs on a
 // connector's event.
 func (c *Core) watchWith(ctx context.Context, t configc.Trigger, m connector.Manifest, own string) (map[string]any, error) {
@@ -42,7 +48,7 @@ func (c *Core) watchWith(ctx context.Context, t configc.Trigger, m connector.Man
 		with = map[string]any{}
 	}
 	with["repo"] = slug
-	if b, _ := with["branch"].(string); b == "" {
+	if b, _ := with["branch"].(string); b == "" && takesBranch(m, own) {
 		delete(with, "branch") // the connector takes the repo's default
 		s, err := c.o.Registry.Settings(t.Repo)
 		if err != nil {

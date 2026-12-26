@@ -94,7 +94,9 @@ func mergeableOf(p pr) string {
 // on GitHub, where commenting after asking for changes still asks.
 func verdictsOf(p pr) map[string]string {
 	out := map[string]string{}
-	for _, r := range p.Reviews.Nodes {
+	// Plain comments come first: they only count when there's no review.
+	nodes := append(plainComments(p), p.Reviews.Nodes...)
+	for _, r := range nodes {
 		if r.Author == nil {
 			continue
 		}
@@ -299,6 +301,13 @@ func (c *Connector) reviewComments(ctx context.Context, in ReviewCommentsInput) 
 	if err := api.Do(ctx, http.MethodGet, base+"/comments?per_page=100", nil, &comments); err != nil {
 		return nil, err
 	}
+	var plain []struct {
+		Body string `json:"body"`
+		User user   `json:"user"`
+	}
+	if err := api.Do(ctx, http.MethodGet, fmt.Sprintf("/repos/%s/issues/%d/comments?per_page=100", in.Repo, in.Number), nil, &plain); err != nil {
+		return nil, err
+	}
 	writers := map[string]bool{}
 	allowed := func(login string) bool {
 		ok, seen := writers[login]
@@ -331,6 +340,17 @@ func (c *Connector) reviewComments(ctx context.Context, in ReviewCommentsInput) 
 			line = cm.OriginalLine
 		}
 		cs = append(cs, map[string]any{"path": cm.Path, "line": line, "author": cm.User.Login, "body": cm.Body, "url": cm.HTMLURL})
+	}
+	// Plain comments in the conversation are reviews with no verdict.
+	for _, cm := range plain {
+		if isOwn(cm.Body) {
+			continue
+		}
+		if !allowed(cm.User.Login) {
+			omitted++
+			continue
+		}
+		rs = append(rs, map[string]any{"state": "commented", "author": cm.User.Login, "body": cm.Body})
 	}
 	return map[string]any{"reviews": rs, "comments": cs, "omitted": omitted}, nil
 }

@@ -76,7 +76,7 @@ In the Go SDK, implement `connectorsdk.Proxied` (`UseProxy(baseURL)`); the SDK r
 
 ## Interfaces
 
-Workflows never name a connector. They call **interfaces**: `tracker` (`ticket.get`, `ticket.update`, events `ticket.assigned`, `ticket.changed`, `ticket.completed`) and `code_host` (`pr.open`, `pr.get`, `checks.logs`, `pr.review_comments`, events `checks.completed`, `review.submitted`, `pr.merged`, `pr.closed`, `pr.conflicted`, `branch.updated`) and `knowledge`, where a team keeps its docs (reads `search`, `page.get`; actions `page.create`, `page.update`; no events). A connector that implements one works with the shipped workflows, such as `ticket-to-pr`, unchanged.
+Workflows never name a connector. They call **interfaces**: `tracker` (`ticket.get`, `ticket.update`, events `ticket.assigned`, `ticket.changed`, `ticket.completed`) and `code_host` (actions `pr.open`, `pr.comment`; reads `pr.get`, `checks.logs`, `pr.review_comments`; events `checks.completed`, `review.submitted`, `pr.merged`, `pr.closed`, `pr.conflicted`, `branch.updated`, `pr.opened`, `pr.ready`, `pr.updated`, `pr.review_requested`, `branch.checks_completed`, `tag.created`) and `knowledge`, where a team keeps its docs (reads `search`, `page.get`; actions `page.create`, `page.update`; no events). A connector that implements one works with the shipped workflows, such as `ticket-to-pr`, unchanged.
 
 `interfaces.json` has the exact fields. Its own reads, actions and events must accept the interface's inputs and return at least its required fields. When Minimill loads the connector, it checks that the names it maps exist and that its events' examples fit. After that it checks every call: an output without a required field fails the call, and an event without one is dropped, and listed with the connector's polling status.
 
@@ -97,6 +97,16 @@ For a `code_host`:
 - `pr.get` returns `author`, and `review.submitted` has `pr_author`: the login of who opened the PR. Some hosts don't let that person ask for changes on their own PR, so workflows treat their comments as a request for changes. Use the same form of login as the reviewer's `author`.
 - `pr.conflicted` is reported when a watched PR can't merge because of conflicts with its base branch, with `sha` and `base_sha`, the two commits compared. `pr.get` returns `mergeable`: `mergeable`, `conflicting`, or `unknown` while the host works it out.
 - `branch.updated` is about a branch, not a PR. Its event has a `query` that takes `repo` and `branch`. Minimill fills in `repo` from the trigger's project. `branch` may be missing: then watch the repo's default branch. The first poll only records the newest commit and reports nothing. Its payload has `repo`, `branch`, `sha` (the newest commit), `previous_sha` (the newest commit at the check before) and `url`. Several updates between two polls are one event, for the newest commit.
+- `pr.comment` takes `repo`, `number` and `body`, adds a comment to the PR, and returns its `url`. Mark it `outward: true`.
+- `review.submitted` is feedback on a watched PR: approved, changes requested, or new comments with no verdict (`state` is `approved`, `changes_requested` or `commented`). Report one event per person per poll. If a person gave several, report their verdict, or else their newest comment.
+- The events below are about the project's whole repo, like `branch.updated`. Each has a `query` that takes `repo`, which Minimill fills in from the trigger's project; a trigger never gives it. The events that take a `branch` are `branch.updated` and `branch.checks_completed`. Minimill fills in `branch` with the project's base branch when the trigger gives none, and only for those two. For every one of them, the first poll only records what is there and reports nothing, and several changes between two polls are one event.
+  - `pr.opened`: a PR was opened, in any state. List the repo's PRs in any state, newest first, down to the last number you saw, so a PR opened and merged between two polls is still reported, with its current `state` (`open`, `merged` or `closed`). Don't compare lists of open PRs.
+  - `pr.ready`: a draft PR was marked ready for review.
+  - `pr.updated`: a PR got new commits. It adds `sha` (the newest) and `previous_sha`.
+  - `pr.review_requested`: someone asked the account whose token the connector uses to review a PR.
+  - Their payloads have the usual PR fields (`key`, `repo`, `number`, `url`, `title`, `branch`, `base`), plus `draft`, `author` and `state`.
+  - `branch.checks_completed`: CI finished on the branch's newest commit. Its payload has `repo`, `branch`, `sha`, `conclusion` (`success` or `failure`), `failed_checks` and `url`.
+  - `tag.created`: a tag was created. Its payload has `repo`, `tag`, `sha` and `url`.
 
 For a `knowledge` vault, which a project doesn't need to have:
 
@@ -112,6 +122,15 @@ For a `knowledge` vault, which a project doesn't need to have:
 - Implement `connectorsdk.Connector`: `Manifest`, `Initialize`, `UpdateCredential`, `Check`, `Read`, `Act`. Add `Proxied` for proxy mode and `Poller` for `poll`.
 - Return errors with `connectorsdk.Errorf(connectorsdk.ErrInvalidInput, "…")` and the other kinds.
 - `main` calls `connectorsdk.Serve(ctx, os.Stdin, os.Stdout, c)`.
+
+## The code host test suite
+
+A connector that implements `code_host` can run a shared suite in its own Go tests: `connectortest.CodeHost` (`internal/connectors/connectortest/codehost.go`). It runs scenarios for each new event and for `pr.comment` against the connector and a fake of the service, and checks every payload against the interface's schema. You give it:
+
+- `Setup`: starts your fake service and returns the connector's `Poll` and `Act`, plus the fake as a `CodeHostFake` (add PRs, reviews, tags and CI results, and change them).
+- `Unsupported`: the events and actions you haven't built yet. The suite skips them and logs the list. It fails if one you list is implemented, or one you leave out isn't.
+
+`github/codehost_test.go` is an example.
 
 ## The conformance suite
 

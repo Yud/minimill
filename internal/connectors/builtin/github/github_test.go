@@ -136,6 +136,11 @@ func (f *fakeGitHub) handler(t *testing.T) http.Handler {
 			_, _ = w.Write([]byte(`[{"path": "round.go", "line": 12, "body": "Off by one?", "html_url": "https://github.com/c/1", "user": {"login": "dana"}}, {"path": "old.go", "line": null, "original_line": 3, "body": "Outdated", "user": {"login": "lee"}}]`))
 		}
 	})
+	mux.HandleFunc("GET /repos/acme/billing/issues/481/comments", func(w http.ResponseWriter, r *http.Request) {
+		if auth(w, r) {
+			_, _ = w.Write([]byte(`[{"body": "Also rename it.", "user": {"login": "dana"}}, {"body": "Pushed.\n\n<!-- minimill:comment -->", "user": {"login": "dana"}}, {"body": "Nice", "user": {"login": "lee"}}]`))
+		}
+	})
 	mux.HandleFunc("GET /repos/acme/billing/collaborators/{login}/permission", func(w http.ResponseWriter, r *http.Request) {
 		if !auth(w, r) {
 			return
