@@ -482,7 +482,10 @@ func newEnv(t *testing.T, web *fstest.MapFS) *env {
 			Display:   connector.Display{Label: "Tasks", Config: []connector.ConfigField{{Key: "site", Label: "Site", Required: true}}, Credential: connector.CredentialHelp{Help: "A token."}},
 			Resources: map[string]connector.Resource{"task": {Ref: "tasks:{key}", Noun: "task", NounPlural: "tasks"}},
 			Reads:     map[string]connector.Operation{"task.get": {}},
-			Events:    map[string]connector.EventDef{"tasks.task.assigned": {Resource: "task", Query: "mine"}},
+			Events: map[string]connector.EventDef{
+				"tasks.task.assigned": {Resource: "task", Query: "mine", PayloadSchema: json.RawMessage(`{"properties": {"key": {}, "url": {}}}`)},
+				"tasks.list.updated":  {Query: "lists", PayloadSchema: json.RawMessage(`{"properties": {"url": {}}}`)},
+			},
 			Implements: map[string]connector.Implementation{connector.Tracker: {Version: 1,
 				Reads: map[string]string{"ticket.get": "task.get"}, Events: map[string]string{"ticket.assigned": "tasks.task.assigned"}}},
 		}}, nil
@@ -1378,8 +1381,11 @@ func TestConnectorKinds(t *testing.T) {
 			Config      []struct{ Key, Label string }
 			Implements  []string
 			Nouns       map[string]struct{ Noun, Plural string }
-			Events      map[string]struct{ Resource, Interface string }
-			Operations  map[string]string
+			Events      map[string]struct {
+				Resource, Interface string
+				NoKey               bool `json:"no_key"`
+			}
+			Operations map[string]string
 		}
 		Interfaces []struct {
 			Name, Label, Question, Noun string
@@ -1394,7 +1400,8 @@ func TestConnectorKinds(t *testing.T) {
 	}
 	k := got.Connectors[0]
 	if k.Label != "Tasks" || k.Config[0].Key != "site" || k.Implements[0] != "tracker" || k.Nouns["task"].Plural != "tasks" ||
-		k.Events["tasks.task.assigned"].Interface != "tracker.ticket.assigned" || k.Operations["tracker.ticket.get"] != "task.get" {
+		k.Events["tasks.task.assigned"].Interface != "tracker.ticket.assigned" || k.Operations["tracker.ticket.get"] != "task.get" ||
+		k.Events["tasks.task.assigned"].NoKey || !k.Events["tasks.list.updated"].NoKey {
 		t.Errorf("connector = %+v", k)
 	}
 	var tracker bool

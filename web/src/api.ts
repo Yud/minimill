@@ -722,8 +722,8 @@ export interface ConnectorKind {
   implements: string[]
   /** What it calls its resources, by resource: task → task/tasks. */
   nouns: Record<string, { noun: string; plural: string }>
-  /** Its event types: the resource each is about, and the interface event it implements. */
-  events: Record<string, { resource?: string; interface?: string }>
+  /** Its event types: the resource each is about, and the interface event it implements. no_key: it's about no item, such as a branch's update. */
+  events: Record<string, { resource?: string; interface?: string; no_key?: boolean }>
   /** The interface operations it implements, to its own: tracker.ticket.get → task.get. */
   operations: Record<string, string>
   /** Its own reads and actions, by name. */

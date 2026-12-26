@@ -389,8 +389,8 @@ func (c *Chief) triggerTools(project string, cv *conv, tool func(string, string,
 					cn := connectorOut{Name: n}
 					for _, e := range d.Connector.Events {
 						ev := event{Type: e.Type, Interface: e.Interface, Description: e.Description, CanTrigger: e.Query != "" || e.Resource != "", InterfaceParameters: e.InterfaceInput, Fields: e.PayloadSchema, Example: e.Example}
-						if e.Resource != "" {
-							ev.OnLinked = "about a " + e.Resource + " a run opened: a trigger on it continues that run's work item (no key, repeat usually always)"
+						if e.Resource != "" && e.Query == "" {
+							ev.OnLinked = "only about a " + e.Resource + " a run opened, never any other: a trigger on it continues that run's work item (no key, repeat usually always)"
 						}
 						if e.Latest != nil {
 							ev.Example = e.Latest.Payload
