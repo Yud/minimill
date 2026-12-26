@@ -378,3 +378,36 @@ func TestTriggerToolSchemas(t *testing.T) {
 		}
 	}
 }
+
+// TestTriggerForANewWorkflow: a conversation creating a workflow has the
+// trigger tools from the start. They refuse until the workflow is saved,
+// then work in the same session.
+func TestTriggerForANewWorkflow(t *testing.T) {
+	s := newChief(t, "claude-code")
+	s.api.triggers = []configc.Trigger{{ID: "trg_old", Enabled: true, Workflow: "gone", Project: shopID, On: configc.TriggerOn{Event: "jira.issue.changed"}}}
+	k := chief.Key{Project: "shop", Topic: "new:ab12"}
+
+	conv := s.sendTo(t, k, "call list_triggers {}\n"+proposeNew+"\n"+
+		`call propose_workflow {"name":"triage","summary":"A new one.","files":[{"path":"workflow.yaml","content":"name: triage\n"}]}`)
+	text := said(conv)
+	if !strings.Contains(text, "[propose_trigger error] this conversation's workflow isn't saved yet") {
+		t.Errorf("before it's saved:\n%s", text)
+	}
+	if !strings.Contains(text, `"this_workflow": false`) {
+		t.Errorf("another workflow's trigger is shown as this one's:\n%s", text)
+	}
+
+	moved, err := s.c.Apply(context.Background(), k, lastProposal(t, conv))
+	if err != nil {
+		t.Fatal(err)
+	}
+	conv = s.sendTo(t, moved, proposeNew)
+	if p := proposal(conv, lastProposal(t, conv)); p.Kind != chief.KindTrigger || p.Trigger == nil || p.Trigger.Workflow != "wf_triage" || p.Name != "triage" {
+		t.Fatalf("proposal: %+v\n%s", p, said(conv))
+	}
+	s.rt.mu.Lock()
+	defer s.rt.mu.Unlock()
+	if len(s.rt.specs) != 1 {
+		t.Errorf("%d sessions, want 1", len(s.rt.specs))
+	}
+}

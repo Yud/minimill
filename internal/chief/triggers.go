@@ -322,9 +322,9 @@ func (c *Chief) triggerTools(project string, cv *conv, tool func(string, string,
 	// workflow is the conversation's workflow: its id (or name, without
 	// one), and its name.
 	workflow := func(api apiClient) (ref, name string, err error) {
-		id, name, ok := workflowRef(api, cv.key.Workflow())
+		id, name, ok := workflowRef(api, c.keyOf(cv).Workflow())
 		if !ok {
-			return "", "", errors.New("this conversation's workflow isn't saved yet: save it first")
+			return "", "", errors.New("this conversation's workflow isn't saved yet: once the human applies your proposal for it, you can propose its trigger")
 		}
 		if id != "" {
 			return id, name, nil
@@ -332,7 +332,7 @@ func (c *Chief) triggerTools(project string, cv *conv, tool func(string, string,
 		return name, name, nil
 	}
 	mine := func(t configc.Trigger, ref, name string) bool {
-		return t.Project == project && (t.WorkflowID == ref || t.Workflow == name)
+		return name != "" && t.Project == project && (t.WorkflowID == ref || t.Workflow == name)
 	}
 
 	return []agent.Tool{
