@@ -124,13 +124,14 @@ export interface ItemBody {
   choices?: string[]
   show?: string[]
   handoff?: unknown
+  /** The raw error, word for word: a failed run's, or a failed child's. */
   error?: string
   failed_step?: number
   /** A route step's item: its timeout question, or a notice about a child. */
   route?: boolean
   /** A notice about a failed child that Retry can run again. */
   retry?: boolean
-  /** A step's notice (notify:): more words, in Markdown, and a link its Open action opens. */
+  /** A notice's details, in Markdown, and the link a step's notice (notify:) opens. */
   body?: string
   link?: string
 }

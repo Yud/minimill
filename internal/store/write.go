@@ -532,9 +532,17 @@ func (s *Store) EndRun(ctx context.Context, q contract.Querier, run contract.Run
 		return err
 	}
 	if end.Status == contract.RunFailed {
+		// The title is one short line; the raw error is in the body.
 		title := "Run failed"
-		if end.Error != "" {
-			title += ": " + end.Error
+		if end.FailedStep != 0 {
+			var id string
+			if err := q.QueryRow(ctx, `SELECT step_id FROM run_steps WHERE id = ?`, int64(end.FailedStep)).Scan(&id); err != nil {
+				return err
+			}
+			title += " at step " + id
+		}
+		if end.Why != "" {
+			title += ": " + end.Why
 		}
 		body, _ := json.Marshal(map[string]any{"error": end.Error, "failed_step": int64(end.FailedStep)})
 		if _, err := openInboxItem(ctx, q, run, end.FailedStep, 0, contract.InboxFailed, title, body, at); err != nil {

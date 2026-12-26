@@ -10,6 +10,7 @@ import { api, type Attempt, type InboxItem } from '../api'
 import { readable, took } from '../format'
 import { repeats, stepLabel, type StepNode } from '../steps'
 import AgentTranscript from './AgentTranscript.vue'
+import ItemText from './ItemText.vue'
 import MarkdownText from './MarkdownText.vue'
 import QuestionBox from './QuestionBox.vue'
 import StatusBadge from './StatusBadge.vue'
@@ -132,15 +133,12 @@ const pretty = (v: unknown) => JSON.stringify(v, null, 2)
       <template v-if="i.answer?.text">: “{{ i.answer.text }}”</template>
     </p>
     <div v-for="n in notices" :key="n.id" class="card notice">
-      <div class="notice-text">
-        <span>{{ n.title }}</span>
-        <MarkdownText v-if="n.body?.body" class="faint" :text="n.body.body" />
-      </div>
-      <span class="notice-actions">
+      <ItemText :item="n" />
+      <div class="notice-actions">
         <button v-if="n.body?.retry" class="small positive" @click="retryChild(n.id)">Retry</button>
         <a v-if="n.body?.link" class="button small" :href="n.body.link" target="_blank" rel="noopener noreferrer">Open ↗</a>
         <button class="small negative" @click="dismiss(n.id)">Dismiss</button>
-      </span>
+      </div>
     </div>
     <p v-if="retryError" class="error">{{ retryError }}</p>
     <div v-if="openItem" :id="`question-${openItem.id}`" class="card you ask">
@@ -249,21 +247,16 @@ const pretty = (v: unknown) => JSON.stringify(v, null, 2)
   margin: var(--space-3) 0;
   background: var(--ask-bg);
 }
+/* Stacked: the column is narrow, so buttons beside the text squeeze it. */
 .notice {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-2) var(--space-3);
-  margin: var(--space-2) 0;
-}
-.notice-text {
-  min-width: 0;
+  padding: var(--space-3) var(--space-4);
+  margin: var(--space-3) 0;
 }
 .notice-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
-  flex-shrink: 0;
+  margin-top: var(--space-3);
 }
 .ask-head {
   color: var(--you);

@@ -77,6 +77,21 @@ workflows:
           }
         }
 
+  # Ends with a notice (notify:), so Home and the run page show one.
+  - name: seed-notice
+    files:
+      workflow.yaml: |
+        name: seed-notice
+        description: "Preview seed: a step that leaves a notice in the inbox."
+        workspace: { source: new_branch }
+        steps:
+          - id: publish
+            shell: echo published
+            notify:
+              title: "The design note is ready to read"
+              body: "It covers the **main button** and the counter. One check failed:\n\n```\nstyle.css: contrast 3.9:1 is below 4.5:1\n```\n\nStill open:\n\n- Should the counter reset when the page reloads?\n- Does `style.css` need a dark theme?"
+              link: "https://example.com/notes/main-button"
+
 # Runs, started one at a time through the API. `script` is the fake agent's
 # prompt: each line is a command. The loader waits for `expect`; with `answer`, it first answers the
 # run's question in the inbox. Keep the run that's left waiting last: its
@@ -123,6 +138,12 @@ runs:
         say Checking the button and keeping a screenshot and the results.
         call set_output {"summary": "Checked the button: 3 of 4 checks pass.", "created": [{"title": "Screenshot", "file": "seed/screen.png"}, {"title": "Check results", "file": "seed/results.csv"}, {"title": "Report", "file": "seed/report.md"}]}
 
+  - name: leaves a notice
+    project: sandbox-1
+    workflow: seed-notice
+    expect: succeeded
+    inputs: {}
+
   - name: waiting on a question
     project: sandbox-2
     workflow: seed-task
@@ -133,6 +154,6 @@ runs:
     inputs:
       script: |
         say Looking at how the counter resets.
-        first: call ask_human {"question": "Should the counter reset when the page reloads?", "choices": ["Reset", "Keep the count"], "handoff": {"goal": "Decide how the counter resets", "done": "Read counter.js", "plans": "Reset: nothing to change. Keep: store the count in localStorage."}}
+        first: call ask_human {"title": "Should the counter reset when the page reloads?", "question": "Should the counter reset when the page reloads? The ticket doesn't say, and the test expects neither:\n\n```\nexpected 0 or 5, got undefined\n```\n\n- **Reset** is what it does now.\n- **Keep the count** needs `localStorage`.", "choices": ["Reset", "Keep the count"], "handoff": {"goal": "Decide how the counter resets", "done": "Read counter.js", "plans": "Reset: nothing to change. Keep: store the count in localStorage."}}
         then: call set_output {"summary": "Followed the answer.", "created": []}
         remind: call set_output {"summary": "Followed the answer.", "created": []}

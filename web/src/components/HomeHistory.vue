@@ -8,6 +8,7 @@ import { runLabel } from '../format'
 import { closedWords, kindLabel, pastItems } from '../home'
 import { useLive } from '../live'
 import { pageFrom, pageOf } from '../pages'
+import CutText from './CutText.vue'
 import Pager from './Pager.vue'
 import StatusBadge from './StatusBadge.vue'
 import Tip from './Tip.vue'
@@ -50,7 +51,7 @@ const words = (item: InboxItem) => item.body?.question ?? item.title
             <td><StatusBadge :status="item.kind === 'failed' ? 'failed' : 'closed'" :label="kindLabel[item.kind]" /></td>
             <td class="what">
               <Tip :text="words(item)"><span class="clamp">{{ words(item) }}</span></Tip>
-              <span class="faint mono">{{ run ? runLabel(run) : item.run }}</span>
+              <div class="faint"><CutText mono :text="run ? runLabel(run) : item.run" /></div>
             </td>
             <td>{{ run ? `${run.workflow} · ${run.project_name || run.project}` : '' }}</td>
             <td class="result"><Tip :text="closedWords(item)"><span class="clamp">{{ closedWords(item) }}</span></Tip></td>
@@ -84,6 +85,7 @@ const words = (item: InboxItem) => item.body?.question ?? item.title
 }
 .what {
   width: 40%;
+  max-width: 360px;
   overflow-wrap: anywhere;
 }
 .result {

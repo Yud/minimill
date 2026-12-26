@@ -206,6 +206,9 @@ type Host interface {
 
 // Question is an agent's ask_human call.
 type Question struct {
+	// Title is the question on one short line, for your inbox. Empty: the
+	// question's own first line.
+	Title    string   `json:"title,omitempty"`
 	Question string   `json:"question"`
 	Choices  []string `json:"choices,omitempty"`
 	// Handoff is what a fresh session needs to carry on if this one is

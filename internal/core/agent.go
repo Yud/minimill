@@ -10,6 +10,7 @@ package core
 // fresh one when the event comes.
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -478,6 +479,12 @@ func (h *agentHost) Permission(context.Context, agent.PermissionRequest) agent.D
 	return agent.AllowOnce
 }
 
+// questionTitle is the title the agent gave its question, on one line, or
+// else the question.
+func questionTitle(q agent.Question) string {
+	return cmp.Or(strings.Join(strings.Fields(q.Title), " "), q.Question)
+}
+
 // AskHuman implements agent.Host: the question goes to your inbox at once,
 // and the session is held for an answer, up to the hold.
 func (h *agentHost) AskHuman(ctx context.Context, q agent.Question) (agent.Answer, error) {
@@ -493,7 +500,7 @@ func (h *agentHost) AskHuman(ctx context.Context, q agent.Question) (agent.Answe
 	var item store.InboxID
 	if err := r.c.o.Store.Tx(ctx, func(tq store.Querier) error {
 		var err error
-		item, err = r.c.o.Store.WaitStep(ctx, tq, r.run, h.step, h.attempt, store.InboxRequest{Kind: store.InboxQuestion, Title: q.Question, Body: body}, time.Now())
+		item, err = r.c.o.Store.WaitStep(ctx, tq, r.run, h.step, h.attempt, store.InboxRequest{Kind: store.InboxQuestion, Title: questionTitle(q), Body: body}, time.Now())
 		return err
 	}); err != nil {
 		return agent.Answer{}, err

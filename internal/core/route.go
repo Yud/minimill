@@ -379,8 +379,13 @@ func (r *runState) routeCase(f *frame, s *configc.Step, step store.StepID, an st
 	if err != nil {
 		return nil, err
 	}
-	notice := func(title string, retry bool) error {
-		b := map[string]any{"message": title, "route": true, "step": int64(cs)}
+	// title is one short line. more is Markdown and raw an error as it
+	// came: the notice shows them when opened.
+	notice := func(title, more, raw string, retry bool) error {
+		b := map[string]any{"message": title, "body": more, "route": true, "step": int64(cs)}
+		if raw != "" {
+			b["error"] = raw
+		}
 		if retry {
 			b["retry"] = true
 		}
@@ -413,7 +418,7 @@ func (r *runState) routeCase(f *frame, s *configc.Step, step store.StepID, an st
 		if err := finish(store.StepFailed, ld.Err); err != nil {
 			return nil, err
 		}
-		return nil, notice(fmt.Sprintf("%s: %s. The route keeps waiting.", s.ID, ld.Err), true)
+		return nil, notice("Couldn't start "+c.Run, stillWaiting, ld.Err, true)
 	}
 	var snap configc.RunSnapshot
 	if err := json.Unmarshal(ld.Snap, &snap); err != nil {
@@ -440,7 +445,11 @@ func (r *runState) routeCase(f *frame, s *configc.Step, step store.StepID, an st
 		if err := finish(store.StepFailed, sf.msg); err != nil {
 			return nil, err
 		}
-		return nil, notice(fmt.Sprintf("%s failed (%s); the route keeps waiting for the next event.", c.Run, sf.msg), true)
+		title := c.Run + " failed"
+		if sf.why != "" {
+			title += ": " + sf.why
+		}
+		return nil, notice(title, stillWaiting, sf.msg, true)
 	case errors.As(walkErr, &ab):
 		return nil, walkErr // you chose Abort: the run ends
 	default:
@@ -458,7 +467,7 @@ func (r *runState) routeCase(f *frame, s *configc.Step, step store.StepID, an st
 		if err := finish(store.StepFailed, err.Error()); err != nil {
 			return nil, err
 		}
-		return nil, notice(fmt.Sprintf("%s: %v; the route keeps waiting.", c.Run, err), true)
+		return nil, notice(c.Run+" ran, but its output couldn't be read", stillWaiting, err.Error(), true)
 	}
 	if outcome != "" && slices.Contains(s.Route.DoneWhen, outcome) {
 		if err := finish(store.StepSucceeded, ""); err != nil {
@@ -470,7 +479,7 @@ func (r *runState) routeCase(f *frame, s *configc.Step, step store.StepID, an st
 		if err := finish(store.StepFailed, fmt.Sprintf("%s ended with %s", c.Run, outcome)); err != nil {
 			return nil, err
 		}
-		return nil, notice(fmt.Sprintf("%s ended with %s, which it counts as failed; the route keeps waiting.", c.Run, outcome), true)
+		return nil, notice(fmt.Sprintf("%s failed: ended with %s", c.Run, outcome), stillWaiting, "", true)
 	}
 	if err := finish(store.StepSucceeded, ""); err != nil {
 		return nil, err
@@ -479,11 +488,15 @@ func (r *runState) routeCase(f *frame, s *configc.Step, step store.StepID, an st
 	// accepted since can end in ways the parent never saw.
 	if frozen := r.snap.Workflows[c.Run]; outcome != "" && frozen != nil {
 		if _, ok := frozen.Outcomes[outcome]; !ok {
-			return nil, notice(fmt.Sprintf("%s ended with %s, which %s doesn't expect: the route keeps waiting. Check %s's outcomes against the route step's done_when.", c.Run, outcome, s.ID, c.Run), false)
+			return nil, notice(fmt.Sprintf("%s ended with %s, which step %s doesn't expect", c.Run, outcome, s.ID),
+				fmt.Sprintf("%s Check `%s`'s outcomes against the `done_when` of step `%s`.", stillWaiting, c.Run, s.ID), "", false)
 		}
 	}
 	return nil, nil
 }
+
+// stillWaiting ends a notice about a route step's child.
+const stillWaiting = "The run is still waiting for the next event."
 
 // human writes a duration in days or hours.
 func human(d time.Duration) string {

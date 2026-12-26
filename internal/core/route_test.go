@@ -212,7 +212,7 @@ func TestRouteChildFails(t *testing.T) {
 	e.waiting(run)
 	e.receiveFrom("github", prEvent("checks:a1:failure", "github.checks.completed", 1))
 	item := e.openItem(run)
-	if item.Kind != store.InboxNotice || !strings.Contains(item.Title, "fix failed") {
+	if item.Kind != store.InboxNotice || item.Title != "fix failed" || !strings.Contains(string(item.Body), `"error":"exited with 3`) {
 		t.Fatalf("inbox item = %+v", item)
 	}
 	e.waiting(run)

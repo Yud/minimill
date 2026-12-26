@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { InboxItem, Run } from './api'
-import { closedWords, groupHome, pastItems } from './home'
+import { closedWords, groupHome, itemWords, pastItems } from './home'
 
 const now = new Date('2026-12-02T12:00:00Z')
 const run = (id: string, status: Run['status'], extra: Partial<Run> = {}): Run => ({
@@ -85,5 +85,40 @@ describe('closedWords', () => {
     expect(closedWords(closed({ status: 'answered', answer: { text: 'Use npm' } }))).toBe('Answered: Use npm')
     expect(closedWords(closed({ status: 'dismissed', answered_at: '2026-12-02T10:00:00Z' }))).toBe('Dismissed')
     expect(closedWords(closed({ status: 'dismissed' }))).toBe('Closed with its run')
+  })
+})
+
+describe('itemWords', () => {
+  const words = (kind: InboxItem['kind'], title: string, body?: InboxItem['body']) =>
+    itemWords({ ...item(1, 'a', kind, '2026-12-02T10:00:00Z'), title, body })
+
+  it('has a notice\'s Markdown body and raw error', () => {
+    expect(words('notice', 'fix-ci failed', { body: 'Still **waiting**.', error: 'dial tcp: no such host' })).toEqual({
+      title: 'fix-ci failed',
+      body: 'Still **waiting**.',
+      error: 'dial tcp: no such host',
+    })
+  })
+
+  it('has nothing to open when the title says it all', () => {
+    expect(words('notice', 'Done')).toEqual({ title: 'Done' })
+    expect(words('notice', 'Done', { body: ' ' })).toEqual({ title: 'Done' })
+    expect(words('failed', 'Run failed: ended with dropped', { error: 'dropped' })).toEqual({ title: 'Run failed: ended with dropped' })
+    expect(words('question', 'Which database?', { question: 'Which database?' })).toEqual({ title: 'Which database?' })
+    expect(words('decision', 'Push it?', { message: 'Push it?' })).toEqual({ title: 'Push it?' })
+  })
+
+  it('opens a question with a title to the whole question', () => {
+    expect(words('question', 'Pick a database', { question: 'Which database?\n\n- Postgres' })).toEqual({
+      title: 'Pick a database',
+      body: 'Which database?\n\n- Postgres',
+    })
+  })
+
+  it('takes the first line of a long question without a title', () => {
+    const q = 'Which database?\n\n- Postgres\n- SQLite'
+    expect(words('question', q, { question: q })).toEqual({ title: 'Which database?', body: q, repeats: true })
+    const line = 'word '.repeat(40).trim()
+    expect(words('decision', line, { message: line })).toEqual({ title: line, body: line, repeats: true })
   })
 })

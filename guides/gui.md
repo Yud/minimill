@@ -71,6 +71,8 @@ Use the shared component when there is one; build new widgets on Reka UI (Dialog
 | Keyboard hint | `Kbd` |
 | Markdown from tickets | `MarkdownText` |
 | Payload and Response tables | `FieldTable` |
+| A notification's title and details | `ItemText` |
+| A run's name, or other text of any length on one line | `CutText` |
 
 ### Buttons
 
@@ -118,6 +120,7 @@ Sticky header in `--muted`, `--text-xs`, not uppercase. 40 px rows. Numbers and 
 
 - **Status badge:** `StatusBadge`, `--text-xs`, pill, icon and text: ✓ Succeeded, ✕ Failed, ● Running (pulsing), ◆ Needs you, ○ Not reached / Cancelled.
 - **Banner:** at most one per page, at the top, with an icon, a title and an action ("Retry step", "Open settings").
+- **Notification** (a question, a failure or a notice): its title is one short, plain line. Details go in the body, which opens on click (`ItemText`): Markdown, and raw errors word for word in a code block. No details, no arrow.
 - **Empty state:** icon, one line saying what goes here, one primary action. If every section of a page is empty, show one empty state for the page.
 
 ### Feedback and motion

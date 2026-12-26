@@ -73,6 +73,39 @@ export function closedWords(item: InboxItem): string {
   return item.answered_at ? 'Dismissed' : 'Closed with its run'
 }
 
+/** A notification's text: its title, and what it shows when opened. */
+export interface ItemWords {
+  title: string
+  /** Markdown. */
+  body?: string
+  /** The raw error, word for word. */
+  error?: string
+  /** The body starts with the title, so the title stays cut when open. */
+  repeats?: boolean
+}
+
+/** A one-line question up to this long shows as it is, with nothing to open. */
+const shortQuestion = 120
+
+/**
+ * A notification in words. It has a body or an error only when its title
+ * doesn't already say it all. A question without a title of its own takes
+ * its first line.
+ */
+export function itemWords(item: InboxItem): ItemWords {
+  const b = item.body
+  if (item.kind === 'notice' || item.kind === 'failed') {
+    const raw = b?.error?.trim()
+    return { title: item.title, body: b?.body?.trim() || undefined, error: raw && !item.title.includes(raw) ? raw : undefined }
+  }
+  const text = (b?.question ?? b?.message ?? item.title).trim()
+  const title = item.title.trim()
+  if (title && title !== text) return { title, body: text }
+  const [first = ''] = text.split('\n')
+  if (first === text && text.length <= shortQuestion) return { title: text }
+  return { title: first.trim(), body: text, repeats: true }
+}
+
 /** What kind of notification it is, in words. */
 export const kindLabel: Record<InboxItem['kind'], string> = {
   question: 'Question',

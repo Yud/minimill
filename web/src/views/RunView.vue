@@ -8,6 +8,7 @@ import { api, runFileUrl, type RunDetail, type RunFile, type Step } from '../api
 import ChatStep from '../components/ChatStep.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import EmptyState from '../components/EmptyState.vue'
+import CutText from '../components/CutText.vue'
 import ErrorText from '../components/ErrorText.vue'
 import FileViewer from '../components/FileViewer.vue'
 import MarkdownText from '../components/MarkdownText.vue'
@@ -21,6 +22,7 @@ import StatusBadge from '../components/StatusBadge.vue'
 import StepDetails from '../components/StepDetails.vue'
 import StepRail from '../components/StepRail.vue'
 import { ended, fullDate, readable, runLabel, shortURL, shownStatus, took, usageRows, usageSummary } from '../format'
+import { itemWords } from '../home'
 import { ticketSummary, useKinds } from '../kinds'
 import { useLive } from '../live'
 import { usePageContext } from '../chief'
@@ -227,6 +229,7 @@ async function doCancel() {
       <header class="top">
         <PageHeader
           class="run-header"
+          :class="{ 'cut-title': !title }"
           :title="title || runLabel(run)"
           :crumbs="[
             { label: 'Runs', to: '/runs' },
@@ -235,7 +238,7 @@ async function doCancel() {
             { label: runLabel(run) },
           ]"
         >
-          <template v-if="title" #title><MarkdownText :text="title" inline /></template>
+          <template #title><MarkdownText v-if="title" :text="title" inline /><CutText v-else :text="runLabel(run)" /></template>
           <template #after-title>
             <StatusBadge :status="shownStatus(run)" />
             <Tip :text="`Copy the run id ${run.id}`">
@@ -259,7 +262,7 @@ async function doCancel() {
             <a v-if="isURL(v)" class="ext-link" :href="v" target="_blank" rel="noopener noreferrer"
               ><code>{{ shortURL(v) }}</code><ExternalLink :size="12" aria-hidden="true"
             /></a>
-            <code v-else>{{ v }}</code>
+            <code v-else class="value"><CutText :text="String(v)" /></code>
           </span>
           <span v-if="base" class="part"><span class="emoji" aria-hidden="true">🌿</span><span class="label">base</span> <code>{{ base }}</code></span>
           <span v-if="detail" class="part"><span class="emoji" aria-hidden="true">{{ strict ? '🔒️' : '🔓️' }}</span><span class="label">strict mode</span> <strong>{{ strict ? 'on' : 'off' }}</strong></span>
@@ -282,7 +285,7 @@ async function doCancel() {
         <div v-if="question" class="banner you banner-row">
           <span>
             <strong>{{ steps.find((s) => s.id === question!.step)?.step_id }} {{ question.kind === 'question' ? 'asks' : 'waits for you' }}:</strong>
-            {{ question.body?.question ?? question.title }}
+            {{ itemWords(question).title }}
           </span>
           <button class="you" @click="scrollTo(`#question-${question.id}`)">Go to question</button>
         </div>
@@ -430,8 +433,22 @@ async function doCancel() {
 .run-header {
   margin-bottom: 0;
 }
+/* A run's name stays on one line, beside the actions. */
+.cut-title :deep(.title-line) {
+  flex: 1 1 320px;
+  flex-wrap: nowrap;
+}
+.cut-title :deep(h1) {
+  min-width: 0;
+}
 .meta {
   margin: var(--space-1) 0 0;
+}
+/* An input can be any text: one line of it here. */
+.value {
+  display: inline-block;
+  max-width: min(100%, 48ch);
+  vertical-align: bottom;
 }
 .wait-details {
   margin-top: var(--space-1);

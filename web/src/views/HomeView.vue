@@ -4,9 +4,11 @@ import { useRoute, useRouter } from 'vue-router'
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 import { api, type InboxItem, type Project, type Run, type WorkItem } from '../api'
 import { Clock, Inbox, XCircle } from 'lucide-vue-next'
+import CutText from '../components/CutText.vue'
 import Created from '../components/ResourcesCreated.vue'
 import EmptyState from '../components/EmptyState.vue'
 import HomeHistory from '../components/HomeHistory.vue'
+import ItemText from '../components/ItemText.vue'
 import Kbd from '../components/Kbd.vue'
 import RowActions from '../components/RowActions.vue'
 import Tip from '../components/Tip.vue'
@@ -96,6 +98,16 @@ async function dismissNotice(id: number) {
   }
 }
 
+// Retry runs a route step's failed child again; its notice closes.
+async function retryNotice(id: number) {
+  try {
+    await api.retryChild(id)
+    open.value = open.value.filter((i) => i.id !== id)
+  } catch (e) {
+    toast(`Couldn't retry: ${e instanceof Error ? e.message : String(e)}`, 'bad')
+  }
+}
+
 const goTo = (run: string) => router.push(`/runs/${encodeURIComponent(run)}`)
 function next() {
   const first = groups.value.needsYou[0]
@@ -159,14 +171,15 @@ onUnmounted(() => {
         <StatusBadge :status="item.kind === 'failed' ? 'failed' : 'waiting'" :label="kindLabel[item.kind]" />
         <div class="main">
           <div class="title">
-            <span class="mono">{{ run ? runLabel(run) : item.run }}</span>
+            <CutText mono :text="run ? runLabel(run) : item.run" />
           </div>
-          <div class="what">{{ item.body?.question ?? item.title }}</div>
+          <ItemText class="what" :item="item" />
           <div class="faint">
             {{ run?.workflow }} · {{ run?.project_name || run?.project }} · <When :at="item.created_at" :now="now" />
           </div>
           <Created :resources="run?.resources" :files="run?.files" />
         </div>
+        <button v-if="item.kind === 'notice' && item.body?.retry" @click.stop="retryNotice(item.id)">Retry</button>
         <button v-if="item.kind === 'notice'" class="negative" @click.stop="dismissNotice(item.id)">Dismiss</button>
         <a
           v-if="item.kind === 'notice' && item.body?.link"
@@ -187,7 +200,7 @@ onUnmounted(() => {
         <div v-for="r in groups.waiting" :key="r.id" class="row item row-link" @click="goTo(r.id)">
           <Clock :size="14" class="clock" aria-hidden="true" />
           <div class="main">
-            <div class="title mono">{{ runLabel(r) }}</div>
+            <div class="title"><CutText mono :text="runLabel(r)" /></div>
             <div class="what" @click="keepLinkClick">
               <MarkdownText v-if="homeWaitText(r.route_wait).markdown" :text="homeWaitText(r.route_wait).text" inline />
               <template v-else>{{ homeWaitText(r.route_wait).text }}</template>
@@ -208,7 +221,7 @@ onUnmounted(() => {
       <div v-for="r in groups.running" :key="r.id" class="row item">
         <span class="live-dot" aria-hidden="true" />
         <div class="main">
-          <div class="title mono">{{ runLabel(r) }}</div>
+          <div class="title"><CutText mono :text="runLabel(r)" /></div>
           <div class="faint where">
             <span class="project-name">{{ r.project_name || r.project }}</span>
             <span aria-hidden="true">·</span>
@@ -234,7 +247,7 @@ onUnmounted(() => {
         <div v-for="r in groups.queued" :key="r.id" class="row item row-link" @click="goTo(r.id)">
           <Clock :size="14" class="clock" aria-hidden="true" />
           <div class="main">
-            <div class="title mono">{{ runLabel(r) }}</div>
+            <div class="title"><CutText mono :text="runLabel(r)" /></div>
             <div class="faint">
               {{ r.workflow }} · {{ r.project_name || r.project }} · queued <When :at="r.created_at" :now="now" /><template v-if="r.waiting_for">
                 · waits for {{ r.waiting_for.workflow }} ({{ readable(r.waiting_for.status).toLowerCase() }}) on the same work item</template
@@ -281,7 +294,7 @@ onUnmounted(() => {
         <tbody>
           <tr v-for="r in groups.done" :key="r.id" @click="goTo(r.id)">
             <td><StatusBadge :status="r.status" /></td>
-            <td class="mono">{{ runLabel(r) }}</td>
+            <td class="work"><CutText mono :text="runLabel(r)" /></td>
             <td>{{ r.workflow }} · {{ r.project_name || r.project }}</td>
             <td>
               {{ r.outcome ? readable(r.outcome) : r.error ? errorWords(r.error) : '' }}
@@ -324,6 +337,10 @@ onUnmounted(() => {
   align-items: center;
   gap: var(--space-4);
   padding: var(--space-4) var(--space-5);
+}
+/* An opened notification is tall: its badge and buttons stay by its title. */
+.item:has(.item-details[data-state='open']) {
+  align-items: flex-start;
 }
 .item > :first-child {
   flex: 0 0 auto;
@@ -419,6 +436,9 @@ onUnmounted(() => {
 .done td {
   padding: var(--space-3) var(--space-5);
   border-top: 1px solid var(--border);
+}
+.done .work {
+  max-width: 360px;
 }
 .done tr:hover td {
   background: var(--hover);
