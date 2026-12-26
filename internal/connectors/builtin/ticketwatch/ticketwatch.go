@@ -29,8 +29,10 @@ import (
 )
 
 // cursorVersion changes when the cursor's format does; an older cursor is
-// treated as none.
-const cursorVersion = 2
+// treated as none. It changes too when a field is added to a ticket's
+// payload: every ticket's fingerprint changes, and the next poll would
+// report them all as changed.
+const cursorVersion = 3
 
 // ChangedFields is the payload field that lists what changed.
 const ChangedFields = "changed_fields"

@@ -62,6 +62,9 @@ type Tracker struct {
 	// when one listed is implemented, and when one that isn't listed is
 	// missing.
 	Unsupported []string
+	// NoTeams is set when the tracker has no teams, so its tickets don't
+	// report one.
+	NoTeams bool
 }
 
 // Run runs the suite.
@@ -212,7 +215,7 @@ func scenarioTicketCreated(t *testing.T, r *trackerRun) {
 	key := f.AddTicket(TicketSpec{Title: "Fix rounding", Team: "core", Project: "billing", Assignee: "kim"})
 	evs := r.expect(t, "ticket.created")
 	e := evs[0]
-	if e["key"] != key || e["summary"] != "Fix rounding" || e["team"] != "core" || e["project"] != "billing" {
+	if e["key"] != key || e["summary"] != "Fix rounding" || (!r.NoTeams && e["team"] != "core") || e["project"] != "billing" {
 		t.Errorf("payload = %v", e)
 	}
 	r.expect(t) // once

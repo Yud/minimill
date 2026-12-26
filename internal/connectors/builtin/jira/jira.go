@@ -1,7 +1,10 @@
 // Package jira is the built-in Jira connector.
 //
-// It checks its login, serves the issue.get read, and watches the issues
-// assigned to you (jira.issue.assigned and jira.issue.changed). Comments come later.
+// It checks its login, serves the issue.get read, serves the issue.update
+// action (tracker.ticket.update), which moves an issue along a transition,
+// and the issue.comment action (tracker.ticket.comment), and watches the
+// issues assigned to you (jira.issue.assigned, jira.issue.changed and
+// jira.issue.commented) and every issue created (jira.issue.created).
 package jira
 
 import (
@@ -73,6 +76,7 @@ const issueGetOutput = `{
     "issue_type":  {"type": "string"},
     "labels":      {"type": "array", "items": {"type": "string"}},
     "assignee":    {"type": "string"},
+    "project":     {"type": "string"},
     "blocked_by": {
       "type": "array",
       "description": "the issues that block this one",
@@ -108,6 +112,10 @@ const (
 	EventAssigned  = "jira.issue.assigned"
 	EventChanged   = "jira.issue.changed"
 	EventCompleted = "jira.issue.completed"
+	EventCreated   = "jira.issue.created"
+	EventCommented = "jira.issue.commented"
+	QueryCreated   = "issues.created"
+	QueryCommented = "issues.commented"
 	// QuerySearch lists the issues a JQL search finds, for triggers on
 	// any issue, not only yours: {jql: "project = ACME"}.
 	QuerySearch        = "issues.search"
@@ -137,7 +145,49 @@ const ticketSchema = `{
     "status":      {"type": "string"},
     "issue_type":  {"type": "string"},
     "labels":      {"type": "array", "items": {"type": "string"}},
-    "assignee":    {"type": "string"}
+    "assignee":    {"type": "string"},
+    "project":     {"type": "string", "description": "the issue's project"}
+  }
+}`
+
+const issueUpdateInput = `{
+  "type": "object",
+  "required": ["key", "status"],
+  "additionalProperties": false,
+  "properties": {
+    "key":    {"type": "string", "minLength": 1, "description": "an issue key such as ACME-123, or a URL containing one"},
+    "status": {"type": "string", "enum": ["todo", "in_progress", "done", "canceled"], "description": "the status category to move to; Jira can't tell canceled from done, so canceled changes nothing and says why"}
+  }
+}`
+
+const issueUpdateOutput = `{
+  "type": "object",
+  "required": ["key", "url", "status", "completed", "changed"],
+  "properties": {
+    "key":       {"type": "string"},
+    "url":       {"type": "string"},
+    "status":    {"type": "string", "description": "the issue's status now, such as Done"},
+    "completed": {"type": "boolean", "description": "its status is in the done category"},
+    "changed":   {"type": "boolean", "description": "false when the issue was already in a status of that category, or the move wasn't possible"},
+    "reason":    {"type": "string", "description": "why changed is false, when the issue couldn't be moved"}
+  }
+}`
+
+const issueCommentInput = `{
+  "type": "object",
+  "required": ["key", "body"],
+  "additionalProperties": false,
+  "properties": {
+    "key":  {"type": "string", "minLength": 1, "description": "an issue key such as ACME-123, or a URL containing one"},
+    "body": {"type": "string", "minLength": 1, "description": "plain text; a blank line starts a new paragraph"}
+  }
+}`
+
+const issueCommentOutput = `{
+  "type": "object",
+  "required": ["url"],
+  "properties": {
+    "url": {"type": "string", "description": "the new comment's page"}
   }
 }`
 
@@ -149,11 +199,16 @@ const ticketExample = `{
   "status": "To Do",
   "issue_type": "Bug",
   "labels": ["agent-ready"],
-  "assignee": "Ada"
+  "assignee": "Ada",
+  "project": "Acme"
 }`
 
 // A change's payload also lists the fields that changed.
 var changedSchema, changedExample = ticketwatch.ChangedSchema(ticketSchema, ticketExample, "status")
+
+// A comment event's payload also lists the new comments.
+var commentedSchema, commentedExample = ticketwatch.CommentedSchema(ticketSchema, ticketExample,
+	ticketwatch.Comment{Author: "Dana", Created: "2026-12-01T11:00:00Z", Body: "Use encoding/json, no new dependency."})
 
 // Manifest describes the connector.
 func (c *Connector) Manifest() connectorsdk.Manifest {
@@ -167,8 +222,12 @@ func (c *Connector) Manifest() connectorsdk.Manifest {
 		Implements: map[string]connectorsdk.Implementation{
 			connectorsdk.Tracker: {
 				Version: 1,
+				Actions: map[string]string{"ticket.update": ActIssueUpdate, "ticket.comment": ActIssueComment},
 				Reads:   map[string]string{"ticket.get": "issue.get"},
-				Events:  map[string]string{"ticket.assigned": EventAssigned, "ticket.changed": EventChanged, "ticket.completed": EventCompleted},
+				Events: map[string]string{
+					"ticket.assigned": EventAssigned, "ticket.changed": EventChanged, "ticket.completed": EventCompleted,
+					"ticket.created": EventCreated, "ticket.commented": EventCommented,
+				},
 			},
 		},
 		Display: connectorsdk.Display{
@@ -205,6 +264,14 @@ func (c *Connector) Manifest() connectorsdk.Manifest {
 				Resource: "issue", PayloadSchema: json.RawMessage(ticketSchema), Example: json.RawMessage(ticketExample),
 				Description: "A watched issue is done (its status category is Done, which includes canceled), whoever it is assigned to. Reported at once if it already is.",
 			},
+			EventCreated: {
+				Resource: "issue", Query: QueryCreated, PayloadSchema: json.RawMessage(ticketSchema), Example: json.RawMessage(ticketExample),
+				Description: "An issue is created, in any project you can see, whoever it is assigned to. One created and completed between two checks is still reported.",
+			},
+			EventCommented: {
+				Resource: "issue", Query: QueryCommented, PayloadSchema: commentedSchema, Example: commentedExample,
+				Description: "New comments on an open issue assigned to you, in one event per issue per check. Comments Minimill posted aren't reported.",
+			},
 			EventMatched: {
 				Resource: "issue", Query: QuerySearch, PayloadSchema: json.RawMessage(ticketSchema), Example: json.RawMessage(ticketExample),
 				Description: "An issue newly matches your search: it was created, or changed so that it matches.",
@@ -222,6 +289,28 @@ func (c *Connector) Manifest() connectorsdk.Manifest {
 			QuerySearch: {
 				Description: "The issues a JQL search finds; at most 1000 are compared each poll.",
 				InputSchema: json.RawMessage(searchInput),
+			},
+			QueryCreated: {
+				Description: "Every issue you can see, by when it was created.",
+				InputSchema: json.RawMessage(`{"type": "object", "additionalProperties": false}`),
+			},
+			QueryCommented: {
+				Description: "The issues assigned to you that aren't done, with their comments.",
+				InputSchema: json.RawMessage(`{"type": "object", "additionalProperties": false}`),
+			},
+		},
+		Actions: map[string]connectorsdk.Operation{
+			ActIssueComment: {
+				Description:  "Add a comment to an issue, as the account the connector uses. A closing line, " + ownFooter + ", marks it as Minimill's own.",
+				InputSchema:  json.RawMessage(issueCommentInput),
+				OutputSchema: json.RawMessage(issueCommentOutput),
+				Outward:      true,
+			},
+			ActIssueUpdate: {
+				Description:  "Move an issue to a status category: todo, in_progress or done. The first available transition to a status of that category is used. Jira can't tell canceled from done, so canceled changes nothing and says why.",
+				InputSchema:  json.RawMessage(issueUpdateInput),
+				OutputSchema: json.RawMessage(issueUpdateOutput),
+				Outward:      true,
 			},
 		},
 		Reads: map[string]connectorsdk.Operation{
@@ -330,8 +419,38 @@ func (c *Connector) Check(ctx context.Context) (connectorsdk.CheckResult, error)
 	return connectorsdk.CheckResult{Account: connectorsdk.AccountName(me.DisplayName, me.EmailAddress)}, err
 }
 
-// Act serves actions. None yet.
-func (c *Connector) Act(_ context.Context, name string, _ json.RawMessage, _ string) (any, error) {
+// The connector's actions.
+const (
+	// ActIssueUpdate moves an issue to another status.
+	ActIssueUpdate = "issue.update"
+	// ActIssueComment adds a comment to an issue.
+	ActIssueComment = "issue.comment"
+)
+
+// Act serves actions.
+func (c *Connector) Act(ctx context.Context, name string, input json.RawMessage, _ string) (any, error) {
+	switch name {
+	case ActIssueUpdate, ActIssueComment:
+		var in struct {
+			Key    string `json:"key"`
+			Status string `json:"status"`
+			Body   string `json:"body"`
+		}
+		if err := json.Unmarshal(input, &in); err != nil {
+			return nil, connectorsdk.Errorf(connectorsdk.ErrInvalidInput, "%s: %v", name, err)
+		}
+		key, ok := ParseKey(in.Key)
+		if !ok {
+			return nil, connectorsdk.Errorf(connectorsdk.ErrInvalidInput, "%s: %q is not a Jira issue key or URL", name, in.Key)
+		}
+		if name == ActIssueComment {
+			return c.commentIssue(ctx, key, in.Body)
+		}
+		if !slices.Contains([]string{"todo", "in_progress", "done", "canceled"}, in.Status) {
+			return nil, connectorsdk.Errorf(connectorsdk.ErrInvalidInput, "issue.update: status %q; it must be one of todo, in_progress, done, canceled", in.Status)
+		}
+		return c.updateIssue(ctx, key, in.Status)
+	}
 	return nil, connectorsdk.Errorf(connectorsdk.ErrUnsupported, "jira has no action %q", name)
 }
 
@@ -377,6 +496,7 @@ type Issue struct {
 	IssueType   string    `json:"issue_type,omitempty"`
 	Labels      []string  `json:"labels"`
 	Assignee    string    `json:"assignee,omitempty"`
+	Project     string    `json:"project,omitempty"`
 	BlockedBy   []Blocker `json:"blocked_by"`
 	Comments    []Comment `json:"comments"`
 }
@@ -402,6 +522,7 @@ type named struct {
 }
 
 type apiIssue struct {
+	ID     string `json:"id"`
 	Key    string `json:"key"`
 	Fields struct {
 		Summary     string          `json:"summary"`
@@ -415,7 +536,9 @@ type apiIssue struct {
 		IssueType  *named   `json:"issuetype"`
 		Labels     []string `json:"labels"`
 		Assignee   *named   `json:"assignee"`
+		Project    *named   `json:"project"`
 		Updated    string   `json:"updated"`
+		Created    string   `json:"created"`
 		IssueLinks []struct {
 			Type struct {
 				Name string `json:"name"`
@@ -436,6 +559,7 @@ type apiIssue struct {
 		} `json:"issuelinks"`
 		Comment struct {
 			Comments []struct {
+				ID      string          `json:"id"`
 				Author  *named          `json:"author"`
 				Created string          `json:"created"`
 				Body    json.RawMessage `json:"body"`
@@ -454,11 +578,12 @@ type Ticket struct {
 	IssueType   string   `json:"issue_type,omitempty"`
 	Labels      []string `json:"labels"`
 	Assignee    string   `json:"assignee,omitempty"`
+	Project     string   `json:"project,omitempty"`
 }
 
 const (
 	assignedJQL  = "assignee = currentUser() AND statusCategory != Done ORDER BY key"
-	searchFields = "summary,description,status,issuetype,labels,assignee,updated"
+	searchFields = "summary,description,status,issuetype,labels,assignee,project,updated,created"
 	// maxListed bounds a poll's listing; past it, the listing is
 	// incomplete.
 	maxListed = 1000
@@ -516,6 +641,25 @@ func (c *Connector) Poll(ctx context.Context, watches []connectorsdk.Watch, curs
 		if !w.Current {
 			next[w.ID] = cur
 		}
+	}
+	// The creation and comment watches have nothing to say about what
+	// matches now.
+	for _, q := range []string{QueryCreated, QueryCommented} {
+		if !slices.ContainsFunc(watches, func(w connectorsdk.Watch) bool {
+			return w.Query == q && !w.Current && len(w.Events) > 0
+		}) {
+			continue
+		}
+		poll := c.pollCreated
+		if q == QueryCommented {
+			poll = c.pollCommented
+		}
+		evs, cur, err := poll(ctx, api, cfg, site, last[q])
+		if err != nil {
+			return connectorsdk.PollResult{}, err
+		}
+		events = append(events, evs...)
+		next[q] = cur
 	}
 	evs, err := c.pollWatched(ctx, api, cfg, site, watches, last, next)
 	if err != nil {
@@ -584,7 +728,7 @@ func (c *Connector) pollWatched(ctx context.Context, api *httpapi.Client, cfg Co
 // exist (deleted, or not visible to you), so a refused search is split in
 // two until the missing keys are on their own.
 func (c *Connector) searchKeys(ctx context.Context, api *httpapi.Client, cfg Config, keys []string) ([]apiIssue, error) {
-	issues, _, err := c.search(ctx, api, cfg, `key in ("`+strings.Join(keys, `","`)+`")`)
+	issues, _, err := c.search(ctx, api, cfg, searchFields, pageSize, `key in ("`+strings.Join(keys, `","`)+`")`)
 	if err == nil || connectorsdk.KindOf(err) != connectorsdk.ErrInvalidInput {
 		return issues, err
 	}
@@ -606,7 +750,7 @@ func (c *Connector) searchKeys(ctx context.Context, api *httpapi.Client, cfg Con
 // list returns the issues a JQL search finds, and whether that's all of
 // them.
 func (c *Connector) list(ctx context.Context, api *httpapi.Client, cfg Config, jql string) ([]ticketwatch.Item, bool, error) {
-	issues, complete, err := c.search(ctx, api, cfg, jql)
+	issues, complete, err := c.search(ctx, api, cfg, searchFields, pageSize, jql)
 	if err != nil {
 		return nil, false, err
 	}
@@ -623,11 +767,11 @@ func (c *Connector) list(ctx context.Context, api *httpapi.Client, cfg Config, j
 
 // search returns the issues a JQL search finds, and whether that's all of
 // them.
-func (c *Connector) search(ctx context.Context, api *httpapi.Client, cfg Config, jql string) ([]apiIssue, bool, error) {
+func (c *Connector) search(ctx context.Context, api *httpapi.Client, cfg Config, fields string, size int, jql string) ([]apiIssue, bool, error) {
 	var items []apiIssue
 	token, startAt := "", 0
 	for {
-		q := url.Values{"jql": {jql}, "fields": {searchFields}, "maxResults": {fmt.Sprint(pageSize)}}
+		q := url.Values{"jql": {jql}, "fields": {fields}, "maxResults": {fmt.Sprint(size)}}
 		path := "/search/jql"
 		if cfg.APIVersion == 2 {
 			// Data Center pages by offset; Cloud's search/jql by token.
@@ -657,6 +801,9 @@ func (c *Connector) search(ctx context.Context, api *httpapi.Client, cfg Config,
 		if !more {
 			return items, true, nil
 		}
+		if size < pageSize {
+			return items, false, nil // only the first few were asked for
+		}
 		if len(items) >= maxListed {
 			return items, false, nil
 		}
@@ -685,12 +832,15 @@ func ticketOf(raw apiIssue, cfg Config) Ticket {
 	if f.Assignee != nil {
 		t.Assignee = f.Assignee.DisplayName
 	}
+	if f.Project != nil {
+		t.Project = f.Project.Name
+	}
 	return t
 }
 
 func (c *Connector) getIssue(ctx context.Context, key string) (Issue, error) {
 	api, cfg := c.client()
-	q := url.Values{"fields": {"summary,description,status,issuetype,labels,assignee,comment,issuelinks"}}
+	q := url.Values{"fields": {"summary,description,status,issuetype,labels,assignee,project,comment,issuelinks"}}
 	var raw apiIssue
 	if err := api.Do(ctx, http.MethodGet, "/issue/"+url.PathEscape(key)+"?"+q.Encode(), nil, &raw); err != nil {
 		return Issue{}, err
@@ -699,7 +849,7 @@ func (c *Connector) getIssue(ctx context.Context, key string) (Issue, error) {
 	t := ticketOf(raw, cfg)
 	out := Issue{
 		Key: t.Key, URL: t.URL, Summary: t.Summary, Description: t.Description, Status: t.Status,
-		IssueType: t.IssueType, Labels: t.Labels, Assignee: t.Assignee, Comments: []Comment{}, BlockedBy: []Blocker{},
+		IssueType: t.IssueType, Labels: t.Labels, Assignee: t.Assignee, Project: t.Project, Comments: []Comment{}, BlockedBy: []Blocker{},
 	}
 	for _, l := range f.IssueLinks {
 		if l.Type.Name != "Blocks" || l.InwardIssue == nil {
