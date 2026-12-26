@@ -70,8 +70,24 @@ func (r *Registry) Agents(project string) ([]contract.AgentInfo, error) {
 			info.DisableExternalMCPs = a.DisableExternalMCPs
 		} else {
 			info.Source = contract.Source{Origin: in[0].Origin, Path: path.Join(in[0].Root, file)}
-			_, body, _ := frontMatter(data)
+			// It doesn't load: give every field that can still be read,
+			// so a fix keeps them.
+			front, body, _ := frontMatter(data)
 			info.Instructions = strings.TrimSpace(string(body))
+			var doc map[string]any
+			if yaml.Unmarshal(front, &doc) == nil {
+				info.Description, info.Runtime, info.Model = str(doc["description"]), str(doc["runtime"]), str(doc["model"])
+				if n, ok := intValue(doc["max_running"]); ok {
+					info.MaxRunning = n
+				}
+				if p, ok := doc["permissions"].(map[string]any); ok {
+					info.Permissions, _ = plainJSON(p).(map[string]any)
+				}
+				for _, t := range asSlice(doc["disable_tools"]) {
+					info.DisableTools = append(info.DisableTools, str(t))
+				}
+				info.DisableExternalMCPs, _ = doc["disable_external_mcps"].(bool)
+			}
 		}
 		if in[0].Origin != contract.OriginBuiltin {
 			info.Source.Path = filepath.Join(in[0].Root, "agents", name+".md")
@@ -146,16 +162,7 @@ func (r *Registry) SaveAgent(project string, e contract.AgentEdit) (contract.Age
 	case e.Hash != "" && (!exists || hashBytes(old) != e.Hash):
 		return contract.AgentInfo{}, fmt.Errorf("agent %s was changed on disk since you opened it; nothing was saved: %w", e.Name, contract.ErrChanged)
 	}
-	var perms any
-	if exists {
-		if front, _, ok := frontMatter(old); ok {
-			var doc map[string]any
-			if yaml.Unmarshal(front, &doc) == nil {
-				perms = doc["permissions"]
-			}
-		}
-	}
-	content, err := renderAgent(e, perms)
+	content, err := renderAgent(e, agentPermissions(old))
 	if err != nil {
 		return contract.AgentInfo{}, err
 	}
@@ -189,6 +196,20 @@ func (r *Registry) SaveAgent(project string, e contract.AgentEdit) (contract.Age
 		}
 	}
 	return contract.AgentInfo{}, fmt.Errorf("agent %s was saved but isn't listed", e.Name)
+}
+
+// agentPermissions is the permissions in an agent file's front matter, or
+// nil: saving keeps them as they are.
+func agentPermissions(file []byte) any {
+	front, _, ok := frontMatter(file)
+	if !ok {
+		return nil
+	}
+	var doc map[string]any
+	if yaml.Unmarshal(front, &doc) != nil {
+		return nil
+	}
+	return doc["permissions"]
 }
 
 // renderAgent writes an agent file: front matter, then the instructions.
