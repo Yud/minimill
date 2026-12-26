@@ -17,6 +17,7 @@ import {
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, type Project } from '../api'
+import { changeCounts, hasChanges, refreshChangeCounts } from '../changes'
 import { currentProject, isProjectPage, pickProject, setCurrentProject } from '../project'
 import AddProjectDialog from './AddProjectDialog.vue'
 
@@ -36,6 +37,7 @@ const shownProject = computed(() => projects.value.find((p) => p.id === shown.va
 async function load() {
   try {
     projects.value = (await api.projects()).data
+    await refreshChangeCounts(projects.value)
   } catch {
     // the pages show errors
   }
@@ -86,6 +88,7 @@ onUnmounted(() => window.removeEventListener('focus', load))
             <DropdownMenuRadioItem v-for="p in projects" :key="p.id" :value="p.id" class="select-item" :title="p.broken ? `${p.path}: ${p.broken}` : p.path">
               <DropdownMenuItemIndicator class="select-check"><Check :size="14" aria-hidden="true" /></DropdownMenuItemIndicator>
               {{ p.name }}<span v-if="p.broken" class="faint">&nbsp;(moved?)</span>
+              <span v-if="p.id !== shown && hasChanges(changeCounts, p.id)" class="waiting">changes waiting</span>
             </DropdownMenuRadioItem>
           </DropdownMenuRadioGroup>
           <DropdownMenuSeparator v-if="projects.length" class="sep" />
@@ -133,6 +136,12 @@ onUnmounted(() => window.removeEventListener('focus', load))
 /* Not scoped: the menu is portalled to <body>. */
 .switcher-menu {
   min-width: 200px;
+}
+.switcher-menu .waiting {
+  margin-left: auto;
+  padding-left: var(--space-3);
+  font-size: var(--text-xs);
+  color: var(--you);
 }
 .switcher-menu .sep {
   height: 1px;

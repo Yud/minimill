@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { Check, Menu, Monitor, Moon, Sun, X } from 'lucide-vue-next'
 import { DropdownMenuContent, DropdownMenuItemIndicator, DropdownMenuPortal, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuRoot, DropdownMenuTrigger } from 'reka-ui'
-import { onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { api, unauthorized } from './api'
+import { api, unauthorized, type Project } from './api'
+import { changeCounts, refreshChangeCounts } from './changes'
+import { currentProject, isProjectPage, pickProject } from './project'
 import ChiefDrawer from './components/ChiefDrawer.vue'
 import ProjectSwitcher from './components/ProjectSwitcher.vue'
 import Toaster from './components/Toaster.vue'
@@ -27,19 +29,24 @@ async function checkSetup() {
 }
 
 // The Needs you count in the sidebar, kept live; and how many files wait
-// to be accepted, across projects, looked at again when you come back.
+// to be accepted in the chosen project, looked at again when you come back.
 const needsYou = ref(0)
-const changes = ref(0)
+const projects = ref<Project[]>([])
 useLive(async () => {
   const r = await api.inbox({ status: 'open' })
   needsYou.value = r.data.length
   return r.lastEvent
 })
+// The project the switcher shows.
+const shown = computed(() => {
+  const fromPage = isProjectPage(route.path) ? String(route.query.project ?? '') : ''
+  return pickProject(fromPage, currentProject.value, projects.value, true)
+})
+const changes = computed(() => changeCounts.value[shown.value] ?? 0)
 async function countChanges() {
   try {
-    const projects = (await api.projects()).data.filter((p) => !p.broken)
-    const all = await Promise.all(projects.map((p) => api.changes(p.id).then((c) => c.data.length).catch(() => 0)))
-    changes.value = all.reduce((a, b) => a + b, 0)
+    projects.value = (await api.projects()).data
+    await refreshChangeCounts(projects.value)
   } catch {
     // the sidebar count is a hint; the page shows errors
   }
@@ -120,7 +127,7 @@ onUnmounted(() => window.removeEventListener('focus', countChanges))
         <ProjectSwitcher />
         <nav aria-label="This project">
           <RouterLink to="/workflows" class="nav">
-            Workflows <Tip v-if="changes" text="Changes waiting for you, across projects"><span class="pill">{{ changes }}</span></Tip>
+            Workflows <Tip v-if="changes" text="Changes waiting for you in this project"><span class="pill">{{ changes }}</span></Tip>
           </RouterLink>
           <RouterLink to="/agents" class="nav">Agents</RouterLink>
           <RouterLink to="/connectors" class="nav" :class="{ 'router-link-exact-active': route.path.startsWith('/connectors/') }">Connectors</RouterLink>
