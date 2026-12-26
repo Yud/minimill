@@ -177,6 +177,7 @@ func (l *wfLoader) workflow(name string, from *contract.Position, at contract.Po
 		l.problems = append(l.problems, problems...)
 		return nil
 	}
+	l.problems = append(l.problems, yf.warnings...)
 	doc, _ := yf.doc.(map[string]any)
 	wf := &contract.Workflow{
 		Name:        str(doc["name"]),
@@ -980,6 +981,7 @@ func (c *wfCheck) pasted(yf *yamlFile, raw map[string]any, loc []string, name st
 		c.l.problems = append(c.l.problems, problems...)
 		return nil
 	}
+	c.l.problems = append(c.l.problems, syf.warnings...)
 	sdoc := syf.doc.(map[string]any)
 	inner, _ := sdoc["step"].(map[string]any)
 	for _, k := range []string{"id", "step"} {
