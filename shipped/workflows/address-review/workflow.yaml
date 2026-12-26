@@ -1,3 +1,4 @@
+version: 1
 name: address-review
 id: wf_vfekrieve36lfktn
 description: Make the changes a reviewer asked for on a PR, and push them to the PR. Ends at once, with not_needed, when the PR is no longer open or the reviewer no longer asks for changes.

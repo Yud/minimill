@@ -240,13 +240,13 @@ func renderTriggers(list []contract.Trigger) ([]byte, error) {
 		}
 		out = append(out, m)
 	}
-	body, err := yaml.Marshal(out)
+	body, err := yaml.Marshal(yaml.MapSlice{{Key: "version", Value: formatVersion}, {Key: "triggers", Value: out}})
 	if err != nil {
 		return nil, err
 	}
 	header := "# Minimill's triggers: on an event, run a workflow on a project.\n# Written by the GUI and the chief.\n"
 	if len(list) == 0 {
-		return []byte(header + "[]\n"), nil
+		return []byte(header + "version: 1\ntriggers: []\n"), nil
 	}
 	return append([]byte(header), body...), nil
 }

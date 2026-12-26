@@ -1,4 +1,5 @@
 ---
+version: 1
 name: chief-of-staff
 description: Minimill's helper in the GUI. Explains workflows, runs and settings, and proposes changes you apply.
 disable_external_mcps: true

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -17,7 +18,7 @@ import (
 )
 
 // topLevel is the order new top-level keys are written in.
-var topLevel = []string{"runtime", "git", "connectors", "env", "agents", "workflows", "limits", "base", "commands", "setup"}
+var topLevel = []string{"version", "runtime", "git", "connectors", "env", "agents", "workflows", "limits", "base", "commands", "setup"}
 
 // ProjectSettings returns a project's own settings file and the settings
 // that apply to it. A moved project's settings can still be read.
@@ -61,6 +62,10 @@ func (r *Registry) ProjectSettings(project string) (contract.ProjectSettings, er
 // nothing is written; ErrChanged if the file changed since.
 func (r *Registry) SaveProjectSettings(project string, settings map[string]any, hash string) (contract.ProjectSettings, error) {
 	return r.writeProjectSettings(project, hash, func(old []byte) ([]byte, error) {
+		if _, ok := settings["version"]; !ok && len(settings) > 0 {
+			settings = maps.Clone(settings)
+			settings["version"] = formatVersion
+		}
 		return renderSettings(old, settings)
 	})
 }

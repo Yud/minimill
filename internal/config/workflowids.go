@@ -21,8 +21,9 @@ import (
 )
 
 var (
-	idLine   = regexp.MustCompile(`(?m)^id:[ \t]*["']?([^"'\s#]*)["']?[ \t]*(#.*)?$`)
-	nameLine = regexp.MustCompile(`(?m)^name:.*$`)
+	idLine      = regexp.MustCompile(`(?m)^id:[ \t]*["']?([^"'\s#]*)["']?[ \t]*(#.*)?$`)
+	nameLine    = regexp.MustCompile(`(?m)^name:.*$`)
+	versionLine = regexp.MustCompile(`(?m)^version:`)
 )
 
 const idAlphabet = "abcdefghijklmnopqrstuvwxyz234567"
@@ -88,14 +89,26 @@ func currentID(tiers []Tier, name string) string {
 // the one the workflow of that name has now (a customized built-in keeps
 // the built-in's), or a new one.
 func assignID(tiers []Tier, name string, files []contract.WorkflowFile) []contract.WorkflowFile {
-	if filesID(files) != "" {
-		return files
+	if filesID(files) == "" {
+		id := currentID(tiers, name)
+		if id == "" {
+			id = newWorkflowID()
+		}
+		files = withID(files, id)
 	}
-	id := currentID(tiers, name)
-	if id == "" {
-		id = newWorkflowID()
+	return withVersion(files)
+}
+
+// withVersion returns files with the format version in workflow.yaml,
+// unless it has one.
+func withVersion(files []contract.WorkflowFile) []contract.WorkflowFile {
+	out := slices.Clone(files)
+	for i, f := range out {
+		if f.Path == "workflow.yaml" && !versionLine.MatchString(f.Content) {
+			out[i].Content = fmt.Sprintf("version: %d\n", formatVersion) + f.Content
+		}
 	}
-	return withID(files, id)
+	return out
 }
 
 // idClashes says which workflows would share an id if written were

@@ -1,3 +1,4 @@
+version: 1
 description: Ask for approval before pushing and opening a PR.
 inputs:
   summary: { type: string, required: true }

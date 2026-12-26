@@ -26,7 +26,7 @@ func TestWorkflowIDs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !anID.MatchString(doc.ID) || !strings.HasPrefix(doc.Files[0].Content, "name: hello\nid: "+doc.ID+"\n") {
+	if !anID.MatchString(doc.ID) || !strings.HasPrefix(doc.Files[0].Content, "version: 1\nname: hello\nid: "+doc.ID+"\n") {
 		t.Fatalf("created: id %q\n%s", doc.ID, doc.Files[0].Content)
 	}
 	// Saved again without the id line: it keeps the one it has.

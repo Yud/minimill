@@ -1,3 +1,4 @@
+version: 1
 name: connector-test-and-fix
 id: wf_ds6kwyjbyzrqtsmt
 description: One round of building a connector and running the conformance suite on it; from the second round, connector-builder fixes the last failures first.

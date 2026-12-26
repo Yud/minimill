@@ -214,7 +214,7 @@ func agentPermissions(file []byte) any {
 
 // renderAgent writes an agent file: front matter, then the instructions.
 func renderAgent(e contract.AgentEdit, perms any) ([]byte, error) {
-	front := yaml.MapSlice{{Key: "name", Value: e.Name}}
+	front := yaml.MapSlice{{Key: "version", Value: formatVersion}, {Key: "name", Value: e.Name}}
 	if e.Description != "" {
 		front = append(front, yaml.MapItem{Key: "description", Value: e.Description})
 	}

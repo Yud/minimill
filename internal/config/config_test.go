@@ -299,6 +299,42 @@ func TestTriggers(t *testing.T) {
 	}
 }
 
+// TestListFileVersion: the projects and triggers files load as a plain
+// list and with a version, a newer version is refused, and the next save
+// writes the new form.
+func TestListFileVersion(t *testing.T) {
+	list := newFixture(t, map[string]string{".minimill/projects.yaml": "- { path: ~/work/a }\n", "work/a/.git/": ""})
+	if ps := list.reg.Projects(); len(ps) != 1 {
+		t.Fatalf("list form: %+v", ps)
+	}
+	if _, err := list.reg.RenameProject("a", "alpha"); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(filepath.Join(list.home, ".minimill/projects.yaml"))
+	if !strings.Contains(string(b), "version: 1\nprojects:\n") {
+		t.Errorf("saved form:\n%s", b)
+	}
+	if ps := list.reg.Projects(); len(ps) != 1 || ps[0].Name != "alpha" {
+		t.Errorf("after save: %+v", ps)
+	}
+
+	newer := newFixture(t, map[string]string{
+		".minimill/projects.yaml": "version: 2\nprojects:\n  - { path: ~/work/a, colour: red }\n",
+		".minimill/triggers.yaml": "version: 2\ntriggers: []\n",
+		"work/a/.git/":            "",
+	})
+	problems := newer.reg.Validate()
+	for _, file := range []string{"projects.yaml", "triggers.yaml"} {
+		found := false
+		for _, p := range problems {
+			found = found || strings.HasSuffix(p.File, file) && strings.Contains(p.Message, "update Minimill")
+		}
+		if !found {
+			t.Errorf("%s: no update-Minimill problem in %v", file, problems)
+		}
+	}
+}
+
 func TestTriggerIDs(t *testing.T) {
 	two := "- { workflow: x, project: r, on: { event: jira.issue.assigned }, work_item: { key: k } }\n" +
 		"- { workflow: x, project: r, on: { event: jira.issue.assigned, if: 'false' }, work_item: { key: k }, enabled: false }\n" +

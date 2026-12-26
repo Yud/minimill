@@ -2,6 +2,20 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/Yud/minimill/schemas/triggers.json",
   "title": "Minimill triggers (~/.minimill/triggers.yaml)",
+  "description": "A version and a list of triggers. A plain list, the form before versions, still loads.",
+  "if": { "type": "array" },
+  "then": { "$ref": "#/$defs/list" },
+  "else": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["triggers"],
+    "properties": {
+      "version": { "type": "integer", "minimum": 1, "description": "The format version of this file. Without it, 1. A file from a newer version than this Minimill knows is refused: update Minimill." },
+      "triggers": { "$ref": "#/$defs/list" }
+    }
+  },
+  "$defs": {
+    "list": {
   "type": "array",
   "items": {
     "type": "object",
@@ -39,6 +53,8 @@
       },
       "repeat": { "enum": ["never", "after_failure", "always"] },
       "when": { "type": "string", "minLength": 1 }
+    }
+  }
     }
   }
 }

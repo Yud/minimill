@@ -1,3 +1,4 @@
+version: 1
 name: build-connector
 id: wf_lqlstpgmmpnlxpft
 description: Build a custom connector for this project from an API's schema or docs, test it with the conformance suite, and install it in your checkout once you approve.

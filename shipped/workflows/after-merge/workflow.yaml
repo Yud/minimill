@@ -1,3 +1,4 @@
+version: 1
 name: after-merge
 id: wf_m3rg3dq7xkzt4vbn
 description: Ends ticket-to-pr's follow step when its PR is merged. Change it to do more on a merge, such as checking a deployment.

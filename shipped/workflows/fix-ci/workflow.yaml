@@ -1,3 +1,4 @@
+version: 1
 name: fix-ci
 id: wf_thsuticyrf2g7tnz
 description: Fix a failed CI run on a PR, and push the fix to the PR. Ends at once, with not_needed, when CI no longer fails there.

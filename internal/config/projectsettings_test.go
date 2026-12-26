@@ -253,7 +253,7 @@ func TestSaveProjectSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ps.YAML != "runtime: codex\ngit:\n  user_name: Ada\nlimits:\n  agents: 2\n" {
+	if ps.YAML != "version: 1\nruntime: codex\ngit:\n  user_name: Ada\nlimits:\n  agents: 2\n" {
 		t.Errorf("created:\n%s", ps.YAML)
 	}
 	if ps.Effective.Runtime != "codex" {
@@ -277,7 +277,7 @@ func TestSaveProjectSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "# Client project\nruntime: cursor # they pay for Codex\ngit:\n  # who commits\n  user_name: Ada\n  user_email: i@a.com\nlimits:\n  agents: 2\n"
+	want := "# Client project\nruntime: cursor # they pay for Codex\ngit:\n  # who commits\n  user_name: Ada\n  user_email: i@a.com\nlimits:\n  agents: 2\nversion: 1\n"
 	if ps.YAML != want {
 		t.Errorf("comments lost:\n%s\nwant:\n%s", ps.YAML, want)
 	}

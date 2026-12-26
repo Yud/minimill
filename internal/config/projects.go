@@ -54,7 +54,8 @@ func (r *Registry) readProjects() ([]contract.Project, contract.Problems) {
 	if len(problems) > 0 || yf == nil || yf.doc == nil {
 		return nil, problems
 	}
-	raw, _ := json.Marshal(yf.doc)
+	items, base := listItems(yf.doc, "projects")
+	raw, _ := json.Marshal(items)
 	var list []struct {
 		ID   string `json:"id"`
 		Name string `json:"name"`
@@ -69,7 +70,7 @@ func (r *Registry) readProjects() ([]contract.Project, contract.Problems) {
 		idx := fmt.Sprint(i)
 		path, err := r.clean(p.Path)
 		if err != nil {
-			problems = append(problems, contract.Problem{Position: yf.pos([]string{idx, "path"}), Field: fieldPath([]string{idx, "path"}), Message: err.Error()})
+			problems = append(problems, contract.Problem{Position: yf.pos(at(base, idx, "path")), Field: fieldPath(at(base, idx, "path")), Message: err.Error()})
 			continue
 		}
 		name := p.Name
@@ -77,12 +78,12 @@ func (r *Registry) readProjects() ([]contract.Project, contract.Problems) {
 			name = filepath.Base(path)
 		}
 		if prev, ok := names[name]; ok {
-			problems = append(problems, contract.Problem{Position: yf.pos([]string{idx}), Field: fieldPath([]string{idx, "name"}),
+			problems = append(problems, contract.Problem{Position: yf.pos(at(base, idx)), Field: fieldPath(at(base, idx, "name")),
 				Message: fmt.Sprintf("project name %q is already used by entry %d; give one of them a name", name, prev+1)})
 			continue
 		}
 		if prev, ok := paths[path]; ok {
-			problems = append(problems, contract.Problem{Position: yf.pos([]string{idx, "path"}), Field: fieldPath([]string{idx, "path"}),
+			problems = append(problems, contract.Problem{Position: yf.pos(at(base, idx, "path")), Field: fieldPath(at(base, idx, "path")),
 				Message: fmt.Sprintf("%s is already project entry %d", path, prev+1)})
 			continue
 		}
@@ -91,17 +92,17 @@ func (r *Registry) readProjects() ([]contract.Project, contract.Problems) {
 		case id == "":
 			id = legacyProjectID(name)
 		case !projectID.MatchString(id):
-			problems = append(problems, contract.Problem{Position: yf.pos([]string{idx, "id"}), Field: fieldPath([]string{idx, "id"}),
+			problems = append(problems, contract.Problem{Position: yf.pos(at(base, idx, "id")), Field: fieldPath(at(base, idx, "id")),
 				Message: fmt.Sprintf("%q isn't a project id: Minimill writes them, as prj_ and 16 letters or digits", id)})
 			continue
 		}
 		if prev, ok := ids[id]; ok {
-			problems = append(problems, contract.Problem{Position: yf.pos([]string{idx, "id"}), Field: fieldPath([]string{idx, "id"}),
+			problems = append(problems, contract.Problem{Position: yf.pos(at(base, idx, "id")), Field: fieldPath(at(base, idx, "id")),
 				Message: fmt.Sprintf("id %s is already project entry %d", id, prev+1)})
 			continue
 		}
 		names[name], paths[path], ids[id] = i, i, i
-		out = append(out, contract.Project{ID: id, Name: name, Path: contract.RepoPath(path), Broken: r.broken(path), Source: yf.pos([]string{idx})})
+		out = append(out, contract.Project{ID: id, Name: name, Path: contract.RepoPath(path), Broken: r.broken(path), Source: yf.pos(at(base, idx))})
 	}
 	return out, problems
 }
@@ -267,7 +268,8 @@ func (r *Registry) rawProjects() ([]any, error) {
 	if yf == nil || yf.doc == nil {
 		return nil, nil
 	}
-	list, _ := plainJSON(yf.doc).([]any)
+	items, _ := listItems(yf.doc, "projects")
+	list, _ := plainJSON(items).([]any)
 	if ps, _ := r.readProjects(); len(ps) != len(list) {
 		return nil, fmt.Errorf("%s has entries Minimill can't read; fix them first", r.ProjectsFile())
 	}
@@ -292,7 +294,7 @@ func (r *Registry) writeProjects(list []any) error {
 		}
 		m["id"] = legacyProjectID(name)
 	}
-	b, err := yaml.Marshal(list)
+	b, err := yaml.Marshal(yaml.MapSlice{{Key: "version", Value: formatVersion}, {Key: "projects", Value: list}})
 	if err != nil {
 		return err
 	}

@@ -484,7 +484,8 @@ func (r *Registry) readTriggers() ([]contract.Trigger, contract.Problems) {
 	if len(problems) > 0 || yf == nil || yf.doc == nil {
 		return nil, problems
 	}
-	raw, err := json.Marshal(yf.doc)
+	items, base := listItems(yf.doc, "triggers")
+	raw, err := json.Marshal(items)
 	if err != nil {
 		return nil, contract.Problems{{Position: contract.Position{File: yf.path}, Message: err.Error()}}
 	}
@@ -507,13 +508,13 @@ func (r *Registry) readTriggers() ([]contract.Trigger, contract.Problems) {
 			WorkItem: contract.WorkItemRule{Key: b.WorkItem.Key, Create: createWorkItem(b.WorkItem.Create, b.WorkItem.Match), Match: b.WorkItem.Match},
 			Repeat:   b.Repeat,
 			When:     b.When,
-			Source:   yf.pos([]string{idx}),
+			Source:   yf.pos(at(base, idx)),
 		}
 		if cb.ID == "" {
 			cb.ID = derivedTriggerID(b.Project, b.Workflow, b.On.Event, ids)
 		}
 		if ids[cb.ID] {
-			problems = append(problems, contract.Problem{Position: yf.pos([]string{idx, "id"}), Field: idx + ".id",
+			problems = append(problems, contract.Problem{Position: yf.pos(at(base, idx, "id")), Field: fieldPath(at(base, idx, "id")),
 				Message: fmt.Sprintf("id %s is used by another trigger", cb.ID)})
 		}
 		ids[cb.ID] = true

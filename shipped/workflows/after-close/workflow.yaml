@@ -1,3 +1,4 @@
+version: 1
 name: after-close
 id: wf_cl2s3dpw5hfry6ja
 description: Ends ticket-to-pr's follow step when its PR is closed without merging.
