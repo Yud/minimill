@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -44,6 +45,8 @@ type mrSnapshot struct {
 	// were reported, so each event has an id of its own.
 	Reviews map[string]string `json:"reviews,omitempty"`
 	Count   int               `json:"count,omitempty"`
+	// Note is the newest note's id, so newer ones are reported.
+	Note int64 `json:"note,omitempty"`
 	// Mergeable is mergeable or conflicting, the last known: a status
 	// GitLab hasn't worked out yet leaves it as it was. Conflict is the
 	// "sha:base_sha" of the conflict last seen, empty when there is none,
@@ -56,6 +59,13 @@ type mrSnapshot struct {
 // reference.
 type cursor struct {
 	MRs map[string]mrSnapshot `json:"mrs"`
+	// Branches is each watched branch's newest commit seen, Checks its
+	// "sha:result", Tags each watched project's tag names, and Repos its
+	// merge request marks, all by watch id.
+	Branches map[string]string     `json:"branches,omitempty"`
+	Checks   map[string]string     `json:"checks,omitempty"`
+	Tags     map[string][]string   `json:"tags,omitempty"`
+	Repos    map[string]repoCursor `json:"repos,omitempty"`
 }
 
 // mr is a merge request as the API returns it.
@@ -68,6 +78,9 @@ type mr struct {
 	TargetBranch string `json:"target_branch"`
 	SHA          string `json:"sha"`
 	Author       user   `json:"author"`
+	Draft        bool   `json:"draft"`
+	UpdatedAt    string `json:"updated_at"`
+	Reviewers    []user `json:"reviewers"`
 	// DetailedMergeStatus is "conflict" when the merge request can't
 	// merge because of conflicts; HasConflicts is the older field, the
 	// fallback.
@@ -99,9 +112,20 @@ func (c *Connector) Poll(ctx context.Context, watches []connectorsdk.Watch, raw 
 	next := cursor{MRs: map[string]mrSnapshot{}}
 	events := []connectorsdk.Event{}
 	for _, w := range watches {
+		if w.Query != "" {
+			if w.Current {
+				continue
+			}
+			evs, err := c.pollQuery(ctx, w, last, &next)
+			if err != nil {
+				return connectorsdk.PollResult{}, err
+			}
+			events = append(events, evs...)
+			continue
+		}
 		m := mrRef.FindStringSubmatch(w.Resource)
 		if m == nil {
-			continue // only merge requests can be watched, for now
+			continue // only merge requests and queries can be watched
 		}
 		repo := m[1]
 		iid, _ := strconv.Atoi(m[2])
@@ -136,12 +160,78 @@ func (c *Connector) Poll(ctx context.Context, watches []connectorsdk.Watch, raw 
 	return connectorsdk.PollResult{Events: events, Cursor: b}, nil
 }
 
+// pollQuery polls a query watch, and records what to keep in next.
+func (c *Connector) pollQuery(ctx context.Context, w connectorsdk.Watch, last cursor, next *cursor) ([]connectorsdk.Event, error) {
+	switch {
+	case w.Query == QueryBranch && slices.Contains(w.Events, EventBranchUpdated):
+		ev, sha, err := c.pollBranch(ctx, w, last.Branches[w.ID])
+		if err != nil {
+			return nil, err
+		}
+		if sha != "" {
+			if next.Branches == nil {
+				next.Branches = map[string]string{}
+			}
+			next.Branches[w.ID] = sha
+		}
+		if ev != nil {
+			return []connectorsdk.Event{*ev}, nil
+		}
+	case w.Query == QueryBranchChecks && slices.Contains(w.Events, EventBranchChecks):
+		ev, mark, err := c.pollBranchChecks(ctx, w, last.Checks[w.ID])
+		if err != nil {
+			return nil, err
+		}
+		if mark != "" {
+			if next.Checks == nil {
+				next.Checks = map[string]string{}
+			}
+			next.Checks[w.ID] = mark
+		}
+		if ev != nil {
+			return []connectorsdk.Event{*ev}, nil
+		}
+	case w.Query == QueryTags && slices.Contains(w.Events, EventTagCreated):
+		prev, seen := last.Tags[w.ID]
+		evs, tags, err := c.pollTags(ctx, w, prev, seen)
+		if err != nil {
+			return nil, err
+		}
+		if tags != nil {
+			if next.Tags == nil {
+				next.Tags = map[string][]string{}
+			}
+			next.Tags[w.ID] = tags
+		}
+		return evs, nil
+	case w.Query == QueryMRs:
+		var prev *repoCursor
+		if p, ok := last.Repos[w.ID]; ok {
+			prev = &p
+		}
+		evs, rc, err := c.pollMRs(ctx, w, prev)
+		if err != nil {
+			return nil, err
+		}
+		if rc != nil {
+			if next.Repos == nil {
+				next.Repos = map[string]repoCursor{}
+			}
+			next.Repos[w.ID] = *rc
+		}
+		return evs, nil
+	}
+	return nil, nil
+}
+
 // current is what a poll fetched about a merge request.
 type current struct {
 	mr mr
 	// reviews are the verdicts by username: approved, requested_changes,
 	// reviewed, or unreviewed.
 	reviews map[string]string
+	// notes are the newest notes, newest first.
+	notes []note
 }
 
 func (c *Connector) fetch(ctx context.Context, repo string, iid int) (current, error) {
@@ -164,6 +254,10 @@ func (c *Connector) fetch(ctx context.Context, repo string, iid int) (current, e
 		} `json:"approved_by"`
 	}
 	if err := api.Do(ctx, http.MethodGet, path+"/approvals", nil, &approvals); err != nil {
+		return current{}, err
+	}
+	npath := path + "/notes?sort=desc&order_by=created_at&per_page=50"
+	if err := api.Do(ctx, http.MethodGet, npath, nil, &cur.notes); err != nil {
 		return current{}, err
 	}
 	cur.reviews = map[string]string{}
@@ -190,7 +284,7 @@ var verdicts = map[string]string{"approved": "approved", "requested_changes": "c
 // reported: a fast pipeline can finish before the first poll.
 func compare(ref, repo string, cur current, prev mrSnapshot, seen bool, since time.Time) (mrSnapshot, []connectorsdk.Event) {
 	m := cur.mr
-	snap := mrSnapshot{SHA: m.SHA, CI: "none", State: m.State, Reviews: cur.reviews, Count: prev.Count,
+	snap := mrSnapshot{SHA: m.SHA, CI: "none", State: m.State, Reviews: cur.reviews, Count: prev.Count, Note: prev.Note,
 		Mergeable: prev.Mergeable, Conflict: prev.Conflict}
 	base := map[string]any{"key": ref, "repo": repo, "number": m.IID, "url": m.WebURL, "title": m.Title, "branch": m.SourceBranch, "base": m.TargetBranch}
 	event := func(id, typ string, extra map[string]any) connectorsdk.Event {
@@ -215,15 +309,42 @@ func compare(ref, repo string, cur current, prev mrSnapshot, seen bool, since ti
 			map[string]any{"sha": snap.SHA, "conclusion": snap.CI, "failed_checks": []string{}, "pipeline_url": m.HeadPipeline.WebURL}))
 	}
 
+	for _, n := range cur.notes {
+		snap.Note = max(snap.Note, n.ID)
+	}
 	if seen || !since.IsZero() {
+		// Feedback is a reviewer's new verdict, or a new note. A person
+		// has one event per poll: their verdict as it is now, or else a
+		// comment. A new note from someone who has a verdict is a new
+		// round of it, so it's reported with the same verdict.
+		people := map[string]string{} // by username: the verdict this poll, or "" for a note
 		for _, name := range slices.Sorted(maps.Keys(cur.reviews)) {
-			v, ok := verdicts[cur.reviews[name]]
-			if !ok || prev.Reviews[name] == cur.reviews[name] {
+			if v, ok := verdicts[cur.reviews[name]]; ok && prev.Reviews[name] != cur.reviews[name] {
+				people[name] = v
+			}
+		}
+		for _, n := range cur.notes {
+			if n.System || isOwn(n.Body) || strings.TrimSpace(n.Body) == "" {
 				continue
+			}
+			if seen && n.ID <= prev.Note || !seen && !createdAfter(n.CreatedAt, since) {
+				continue
+			}
+			if _, ok := people[n.Author.Username]; !ok {
+				people[n.Author.Username] = ""
+			}
+		}
+		for _, name := range slices.Sorted(maps.Keys(people)) {
+			state := people[name]
+			if state == "" {
+				state = "commented"
+				if v, ok := verdicts[cur.reviews[name]]; ok {
+					state = v
+				}
 			}
 			snap.Count++
 			out = append(out, event(fmt.Sprintf("review:%d", snap.Count), EventReview,
-				map[string]any{"state": v, "author": name, "pr_author": m.Author.Username, "body": "", "review_url": m.WebURL}))
+				map[string]any{"state": state, "author": name, "pr_author": m.Author.Username, "body": "", "review_url": m.WebURL}))
 		}
 	}
 
@@ -276,11 +397,7 @@ func (c *Connector) fill(ctx context.Context, repo string, cur current, e *conne
 		}
 		payload["failed_checks"] = names
 	case e.Type == EventReview:
-		body, err := c.newestNote(ctx, repo, cur.mr.IID, payload["author"].(string))
-		if err != nil {
-			return err
-		}
-		payload["body"] = body
+		payload["body"] = newestNote(cur.notes, payload["author"].(string))
 		payload["author_can_write"] = c.canWrite(ctx, repo, payload["author"].(string))
 	default:
 		return nil
@@ -293,19 +410,22 @@ func (c *Connector) fill(ctx context.Context, repo string, cur current, e *conne
 	return nil
 }
 
-// newestNote is a user's newest comment on a merge request, or empty.
-func (c *Connector) newestNote(ctx context.Context, repo string, iid int, username string) (string, error) {
-	var notes []note
-	path := fmt.Sprintf("%s/merge_requests/%d/notes?sort=desc&order_by=created_at&per_page=50", project(repo), iid)
-	if err := c.client().Do(ctx, http.MethodGet, path, nil, &notes); err != nil {
-		return "", err
-	}
+// newestNote is a user's newest comment among the notes (newest first), or
+// empty. GitLab's own notes and Minimill's are left out.
+func newestNote(notes []note, username string) string {
 	for _, n := range notes {
-		if !n.System && n.Author.Username == username {
-			return n.Body, nil
+		if !n.System && !isOwn(n.Body) && n.Author.Username == username {
+			return n.Body
 		}
 	}
-	return "", nil
+	return ""
+}
+
+// createdAfter says a note's time is after t. A time that can't be read
+// is not.
+func createdAfter(s string, t time.Time) bool {
+	at, err := time.Parse(time.RFC3339, s)
+	return err == nil && at.After(t)
 }
 
 // mergeableOf is mergeable, conflicting or unknown. GitLab's detailed

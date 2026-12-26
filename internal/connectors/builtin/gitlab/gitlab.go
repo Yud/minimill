@@ -19,7 +19,7 @@ import (
 )
 
 // Version of this connector.
-const Version = "0.1.0"
+const Version = "0.2.0"
 
 const defaultBase = "https://gitlab.com"
 
@@ -50,7 +50,8 @@ func New() *Connector { return &Connector{} }
 
 // Operation names.
 const (
-	ActOpenMR = "mr.open"
+	ActOpenMR  = "mr.open"
+	ActComment = "mr.comment"
 )
 
 // A project's path on its GitLab: a namespace, maybe nested groups, and
@@ -94,11 +95,13 @@ func (c *Connector) Manifest() connectorsdk.Manifest {
 		Implements: map[string]connectorsdk.Implementation{
 			connectorsdk.CodeHost: {
 				Version: 1,
-				Actions: map[string]string{"pr.open": ActOpenMR},
+				Actions: map[string]string{"pr.open": ActOpenMR, "pr.comment": ActComment},
 				Reads:   map[string]string{"checks.logs": ReadJobLogs, "pr.review_comments": ReadReviewComments, "pr.get": ReadMRGet},
 				Events: map[string]string{
 					"checks.completed": EventPipeline, "review.submitted": EventReview,
 					"pr.merged": EventMerged, "pr.closed": EventClosed, "pr.conflicted": EventConflicted,
+					"branch.updated": EventBranchUpdated, "pr.opened": EventMROpened, "pr.ready": EventMRReady, "pr.updated": EventMRUpdated,
+					"pr.review_requested": EventMRReviewRequired, "branch.checks_completed": EventBranchChecks, "tag.created": EventTagCreated,
 				},
 			},
 		},
@@ -134,6 +137,12 @@ func (c *Connector) Manifest() connectorsdk.Manifest {
 				Outward:      true,
 				Creates:      "mr",
 			},
+			ActComment: {
+				Description:  "Add a comment to a merge request.",
+				InputSchema:  json.RawMessage(mrCommentInput),
+				OutputSchema: json.RawMessage(mrCommentOutput),
+				Outward:      true,
+			},
 		},
 		Reads: map[string]connectorsdk.Operation{
 			ReadJobLogs: {Description: "The jobs that failed in a commit's newest pipeline, with the end of each one's log.",
@@ -154,6 +163,38 @@ func (c *Connector) Manifest() connectorsdk.Manifest {
 				PayloadSchema: json.RawMessage(mrSchema), Example: json.RawMessage(mrExample)},
 			EventConflicted: {Resource: "mr", Description: "A watched merge request can't merge because of conflicts with its target branch.",
 				PayloadSchema: json.RawMessage(conflictedSchema), Example: json.RawMessage(conflictedExample)},
+			EventBranchUpdated: {Query: QueryBranch, Description: "A branch of the project got new commits, from a merge or a push.",
+				PayloadSchema: json.RawMessage(branchUpdatedSchema), Example: json.RawMessage(branchUpdatedExample)},
+			EventMROpened: {Query: QueryMRs, Description: "A merge request was opened in the project, in any state.",
+				PayloadSchema: json.RawMessage(repoMRSchema), Example: json.RawMessage(repoMRExample)},
+			EventMRReady: {Query: QueryMRs, Description: "A draft merge request was marked ready for review.",
+				PayloadSchema: json.RawMessage(repoMRSchema), Example: json.RawMessage(repoMRExample)},
+			EventMRUpdated: {Query: QueryMRs, Description: "A merge request got new commits.",
+				PayloadSchema: json.RawMessage(mrUpdatedSchema), Example: json.RawMessage(mrUpdatedExample)},
+			EventMRReviewRequired: {Query: QueryMRs, Description: "Someone asked the account whose token is used to review a merge request.",
+				PayloadSchema: json.RawMessage(repoMRSchema), Example: json.RawMessage(repoMRExample)},
+			EventBranchChecks: {Query: QueryBranchChecks, Description: "The pipeline on a branch's newest commit finished: it passed or failed.",
+				PayloadSchema: json.RawMessage(branchChecksSchema), Example: json.RawMessage(branchChecksExample)},
+			EventTagCreated: {Query: QueryTags, Description: "A tag was created in the project.",
+				PayloadSchema: json.RawMessage(tagCreatedSchema), Example: json.RawMessage(tagCreatedExample)},
+		},
+		Queries: map[string]connectorsdk.Operation{
+			QueryBranch: {
+				Description: "The newest commit of a branch, in a project.",
+				InputSchema: json.RawMessage(branchInput),
+			},
+			QueryBranchChecks: {
+				Description: "How the pipeline went on the newest commit of a branch, in a project.",
+				InputSchema: json.RawMessage(branchInput),
+			},
+			QueryMRs: {
+				Description: "The merge requests of a project, in any state.",
+				InputSchema: json.RawMessage(repoOnlyInput),
+			},
+			QueryTags: {
+				Description: "The tags of a project.",
+				InputSchema: json.RawMessage(repoOnlyInput),
+			},
 		},
 		Auth:         []connectorsdk.CredentialKind{connectorsdk.CredentialToken},
 		AuthMode:     "direct",
@@ -313,8 +354,37 @@ func (c *Connector) Act(ctx context.Context, name string, input json.RawMessage,
 			return nil, connectorsdk.Errorf(connectorsdk.ErrInvalidInput, "%s: %v", name, err)
 		}
 		return c.openMR(ctx, in)
+	case ActComment:
+		var in struct {
+			Repo   string `json:"repo"`
+			Number int    `json:"number"`
+			Body   string `json:"body"`
+		}
+		if err := json.Unmarshal(input, &in); err != nil {
+			return nil, connectorsdk.Errorf(connectorsdk.ErrInvalidInput, "%s: %v", name, err)
+		}
+		return c.comment(ctx, in.Repo, in.Number, in.Body)
 	}
 	return nil, connectorsdk.Errorf(connectorsdk.ErrUnsupported, "gitlab has no action %q", name)
+}
+
+// comment adds a note to a merge request, with the hidden marker that
+// makes the connector skip it when it reads feedback. It returns the
+// note's link.
+func (c *Connector) comment(ctx context.Context, repo string, iid int, body string) (map[string]any, error) {
+	api := c.client()
+	path := fmt.Sprintf("%s/merge_requests/%d", project(repo), iid)
+	var m mergeRequest
+	if err := api.Do(ctx, http.MethodGet, path, nil, &m); err != nil {
+		return nil, err
+	}
+	var n struct {
+		ID int64 `json:"id"`
+	}
+	if err := api.Do(ctx, http.MethodPost, path+"/notes", map[string]any{"body": body + "\n\n" + CommentMarker}, &n); err != nil {
+		return nil, err
+	}
+	return map[string]any{"url": fmt.Sprintf("%s#note_%d", m.WebURL, n.ID)}, nil
 }
 
 // MROpenInput is the input of mr.open.
