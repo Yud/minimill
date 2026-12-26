@@ -27,6 +27,8 @@ type fakeGitHub struct {
 	// returns them; queries counts its requests.
 	prs     map[string]map[string]any
 	queries int
+	// branches are the newest commits the branch endpoint serves, by branch.
+	branches map[string]string
 }
 
 func (f *fakeGitHub) handler(t *testing.T) http.Handler {
@@ -45,6 +47,20 @@ func (f *fakeGitHub) handler(t *testing.T) http.Handler {
 		if auth(w, r) {
 			_, _ = w.Write([]byte(`{"login":"sam-rivera"}`))
 		}
+	})
+	mux.HandleFunc("GET /repos/acme/billing/branches/{branch}", func(w http.ResponseWriter, r *http.Request) {
+		if !auth(w, r) {
+			return
+		}
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		sha, ok := f.branches[r.PathValue("branch")]
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"message":"Branch not found"}`))
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"commit": map[string]any{"sha": sha, "html_url": "https://github.com/acme/billing/commit/" + sha}})
 	})
 	mux.HandleFunc("GET /repos/acme/billing/pulls", func(w http.ResponseWriter, r *http.Request) {
 		if !auth(w, r) {
@@ -162,7 +178,7 @@ func itoa(n int) string { b, _ := json.Marshal(n); return string(b) }
 
 func setup(t *testing.T) (*host.Host, *fakeGitHub) {
 	t.Helper()
-	gh := &fakeGitHub{token: "ghp_test", pulls: map[string]int{}, prs: map[string]map[string]any{}}
+	gh := &fakeGitHub{token: "ghp_test", pulls: map[string]int{}, prs: map[string]map[string]any{}, branches: map[string]string{}}
 	srv := httptest.NewServer(gh.handler(t))
 	t.Cleanup(srv.Close)
 

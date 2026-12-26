@@ -173,12 +173,15 @@ func (f *fakeConnectors) Manifest(ctx context.Context, scope base.Scope, name st
 			Events: map[string]connector.EventDef{
 				"github.checks.completed": {Resource: "pr", Example: json.RawMessage(`{"conclusion": "failure", "url": "https://github.com/acme/app/pull/1"}`)},
 				"github.pr.merged":        {Resource: "pr", PayloadSchema: json.RawMessage(`{"type":"object","properties":{"number":{"type":"integer"},"base":{"type":"string"},"url":{"type":"string"}}}`)},
+				// A query event: about a branch, not a resource.
+				"github.branch.updated": {Query: "branch.head", PayloadSchema: json.RawMessage(`{"type":"object","properties":{"repo":{"type":"string"},"branch":{"type":"string"},"sha":{"type":"string"},"previous_sha":{"type":"string"},"url":{"type":"string"}}}`)},
 			},
+			Queries: map[string]connector.Operation{"branch.head": {InputSchema: json.RawMessage(`{"type":"object"}`)}},
 			Actions: map[string]connector.Operation{"pr.open": {Outward: true, Creates: "pr", Agent: true}},
 			Implements: map[string]connector.Implementation{connector.CodeHost: {
 				Version: 1,
 				Actions: map[string]string{"pr.open": "pr.open"},
-				Events:  map[string]string{"checks.completed": "github.checks.completed", "pr.merged": "github.pr.merged"},
+				Events:  map[string]string{"checks.completed": "github.checks.completed", "pr.merged": "github.pr.merged", "branch.updated": "github.branch.updated"},
 			}},
 			Match: connector.Match{URLs: []string{"https://github.com/"}},
 			Git:   &connector.Git{Hosts: []string{"github.com"}, Username: "x-access-token"},

@@ -92,6 +92,7 @@ func (c *Connector) Manifest() connectorsdk.Manifest {
 				Events: map[string]string{
 					"checks.completed": EventChecks, "review.submitted": EventReview,
 					"pr.merged": EventMerged, "pr.closed": EventClosed, "pr.conflicted": EventConflicted,
+					"branch.updated": EventBranchUpdated,
 				},
 			},
 		},
@@ -154,6 +155,14 @@ func (c *Connector) Manifest() connectorsdk.Manifest {
 				PayloadSchema: json.RawMessage(prSchema), Example: json.RawMessage(prExample)},
 			EventConflicted: {Resource: "pr", Description: "A watched PR can't merge because of conflicts with its base branch.",
 				PayloadSchema: json.RawMessage(conflictedSchema), Example: json.RawMessage(conflictedExample)},
+			EventBranchUpdated: {Query: QueryBranch, Description: "A branch you chose got new commits, from a merge or a push.",
+				PayloadSchema: json.RawMessage(branchUpdatedSchema), Example: json.RawMessage(branchUpdatedExample)},
+		},
+		Queries: map[string]connectorsdk.Operation{
+			QueryBranch: {
+				Description: "The newest commit of a branch, in a repo.",
+				InputSchema: json.RawMessage(branchInput),
+			},
 		},
 		Auth:         []connectorsdk.CredentialKind{connectorsdk.CredentialToken},
 		AuthMode:     "direct",
@@ -189,6 +198,26 @@ const reviewSchema = `{"type": "object", "properties": {` + prProperties + `,
     "pr_author":  {"type": "string", "description": "the login of who opened the PR. GitHub doesn't let them ask for changes on it, only comment"},
     "body":       {"type": "string", "description": "the review's text; untrusted"},
     "review_url": {"type": "string", "description": "the review's page"}}}`
+
+const branchInput = `{
+  "type": "object",
+  "required": ["repo", "branch"],
+  "additionalProperties": false,
+  "properties": {
+    ` + repoProp + `,
+    "branch": {"type": "string", "minLength": 1, "description": "the branch to watch, such as main"}
+  }
+}`
+
+const branchUpdatedSchema = `{"type": "object", "required": ["repo", "branch", "sha", "previous_sha", "url"], "properties": {
+    "repo":         {"type": "string", "description": "owner/name"},
+    "branch":       {"type": "string"},
+    "sha":          {"type": "string", "description": "the branch's newest commit"},
+    "previous_sha": {"type": "string", "description": "its newest commit at the check before"},
+    "url":          {"type": "string", "description": "the newest commit's page"}}}`
+
+const branchUpdatedExample = `{"repo": "acme/billing", "branch": "main", "sha": "9f2c1e7", "previous_sha": "4b8a0d3",
+  "url": "https://github.com/acme/billing/commit/9f2c1e7"}`
 
 const prExample = `{"key": "github:acme/billing#481", "repo": "acme/billing", "number": 481, "url": "https://github.com/acme/billing/pull/481",
   "title": "Add rate limiting to /login", "branch": "minimill/01JD8Q", "base": "main"}`

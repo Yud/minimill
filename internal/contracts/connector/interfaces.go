@@ -118,6 +118,7 @@ var Interfaces = map[string]Interface{
 			"pr.merged":        {Description: "A watched PR was merged.", PayloadSchema: json.RawMessage(prSchema)},
 			"pr.closed":        {Description: "A watched PR was closed without merging.", PayloadSchema: json.RawMessage(prSchema)},
 			"pr.conflicted":    {Description: "A watched PR can't merge because of conflicts with its base branch.", PayloadSchema: json.RawMessage(conflictedSchema)},
+			"branch.updated":   {Description: "A branch you chose got new commits, from a merge or a push. Several updates between two checks are one event, for the newest commit.", PayloadSchema: json.RawMessage(branchUpdatedSchema)},
 		},
 	},
 	Knowledge: {
@@ -508,6 +509,13 @@ const prFields = `
 const prRequired = `"key", "repo", "number", "url", "branch", "base"`
 
 const prSchema = `{"type": "object", "required": [` + prRequired + `], "properties": {` + prFields + `}}`
+
+const branchUpdatedSchema = `{"type": "object", "required": ["repo", "branch", "sha", "previous_sha", "url"], "properties": {
+    "repo":         {"type": "string", "description": "owner/name"},
+    "branch":       {"type": "string"},
+    "sha":          {"type": "string", "description": "the branch's newest commit"},
+    "previous_sha": {"type": "string", "description": "its newest commit at the check before"},
+    "url":          {"type": "string", "description": "the newest commit's page"}}}`
 
 const checksSchema = `{"type": "object", "required": [` + prRequired + `, "sha", "conclusion", "failed_checks"], "properties": {` + prFields + `,
     "sha":           {"type": "string", "description": "the commit CI ran on"},

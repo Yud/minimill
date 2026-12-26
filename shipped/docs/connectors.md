@@ -76,7 +76,7 @@ In the Go SDK, implement `connectorsdk.Proxied` (`UseProxy(baseURL)`); the SDK r
 
 ## Interfaces
 
-Workflows never name a connector. They call **interfaces**: `tracker` (`ticket.get`, `ticket.update`, events `ticket.assigned`, `ticket.changed`, `ticket.completed`) and `code_host` (`pr.open`, `pr.get`, `checks.logs`, `pr.review_comments`, events `checks.completed`, `review.submitted`, `pr.merged`, `pr.closed`, `pr.conflicted`) and `knowledge`, where a team keeps its docs (reads `search`, `page.get`; actions `page.create`, `page.update`; no events). A connector that implements one works with the shipped workflows, such as `ticket-to-pr`, unchanged.
+Workflows never name a connector. They call **interfaces**: `tracker` (`ticket.get`, `ticket.update`, events `ticket.assigned`, `ticket.changed`, `ticket.completed`) and `code_host` (`pr.open`, `pr.get`, `checks.logs`, `pr.review_comments`, events `checks.completed`, `review.submitted`, `pr.merged`, `pr.closed`, `pr.conflicted`, `branch.updated`) and `knowledge`, where a team keeps its docs (reads `search`, `page.get`; actions `page.create`, `page.update`; no events). A connector that implements one works with the shipped workflows, such as `ticket-to-pr`, unchanged.
 
 `interfaces.json` has the exact fields. Its own reads, actions and events must accept the interface's inputs and return at least its required fields. When Minimill loads the connector, it checks that the names it maps exist and that its events' examples fit. After that it checks every call: an output without a required field fails the call, and an event without one is dropped, and listed with the connector's polling status.
 
@@ -96,6 +96,7 @@ For a `code_host`:
 - Every PR event has `base`, the branch the PR merges into. A run that waits for a blocking ticket wakes when that ticket's PR is merged into the run's own base branch.
 - `pr.get` returns `author`, and `review.submitted` has `pr_author`: the login of who opened the PR. Some hosts don't let that person ask for changes on their own PR, so workflows treat their comments as a request for changes. Use the same form of login as the reviewer's `author`.
 - `pr.conflicted` is reported when a watched PR can't merge because of conflicts with its base branch, with `sha` and `base_sha`, the two commits compared. `pr.get` returns `mergeable`: `mergeable`, `conflicting`, or `unknown` while the host works it out.
+- `branch.updated` is about a branch, not a PR. Its payload has `repo`, `branch`, `sha` (the newest commit), `previous_sha` (the newest commit at the check before) and `url`. Several updates between two polls are one event, for the newest commit.
 
 For a `knowledge` vault, which a project doesn't need to have:
 

@@ -304,6 +304,42 @@ func TestPRGet(t *testing.T) {
 	}
 }
 
+func TestPollReportsBranchUpdates(t *testing.T) {
+	h, gh := setup(t)
+	w := connector.Watch{ID: "branch.head#1", Query: github.QueryBranch, Input: json.RawMessage(`{"repo": "acme/billing", "branch": "main"}`), Events: []string{github.EventBranchUpdated}}
+	var cursor connector.Cursor
+	poll := func(sha string) []connector.Event {
+		t.Helper()
+		gh.mu.Lock()
+		gh.branches["main"] = sha
+		gh.mu.Unlock()
+		res, err := h.Poll(context.Background(), "acme", "github", []connector.Watch{w}, cursor)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cursor = res.Cursor
+		return res.Events
+	}
+	if evs := poll("a1"); len(evs) != 0 {
+		t.Fatalf("the first poll only records: %v", ids(evs))
+	}
+	if evs := poll("a1"); len(evs) != 0 {
+		t.Fatalf("no new commit: %v", ids(evs))
+	}
+	// Several commits between two polls are one event, for the newest.
+	evs := poll("a4")
+	if len(evs) != 1 || evs[0].ID != "acme/billing:main:a4" || evs[0].Type != github.EventBranchUpdated || !slices.Equal(evs[0].Watches, []string{w.ID}) {
+		t.Fatalf("got %+v", evs)
+	}
+	var p map[string]any
+	if err := json.Unmarshal(evs[0].Payload, &p); err != nil || p["sha"] != "a4" || p["previous_sha"] != "a1" || p["branch"] != "main" || p["repo"] != "acme/billing" || p["url"] != "https://github.com/acme/billing/commit/a4" {
+		t.Fatalf("payload %s", evs[0].Payload)
+	}
+	if evs := poll("a4"); len(evs) != 0 {
+		t.Fatalf("reported twice: %v", ids(evs))
+	}
+}
+
 func TestPollReportsConflicts(t *testing.T) {
 	h, gh := setup(t)
 	const ref = "github:acme/billing#481"

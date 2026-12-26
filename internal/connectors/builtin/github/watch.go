@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"github.com/Yud/minimill/connectorsdk"
 	"net/http"
+	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -25,7 +27,13 @@ const (
 	EventMerged     = "github.pr.merged"
 	EventClosed     = "github.pr.closed"
 	EventConflicted = "github.pr.conflicted"
+	// EventBranchUpdated is a query event: QueryBranch's watch reports it.
+	EventBranchUpdated = "github.branch.updated"
 )
+
+// QueryBranch is the query that watches a branch's newest commit. Its
+// input is the repo and the branch.
+const QueryBranch = "branch.head"
 
 // prRef is a PR's reference: github:{owner}/{repo}#{number}.
 var prRef = regexp.MustCompile(`^github:([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)#([0-9]+)$`)
@@ -54,6 +62,8 @@ type prSnapshot struct {
 // cursor is the poll's cursor: each watched PR's snapshot, by reference.
 type cursor struct {
 	PRs map[string]prSnapshot `json:"prs"`
+	// Branches is each watched branch's newest commit seen, by watch id.
+	Branches map[string]string `json:"branches,omitempty"`
 }
 
 // pr is a PR as the GraphQL query returns it.
@@ -144,8 +154,23 @@ func (c *Connector) Poll(ctx context.Context, watches []connectorsdk.Watch, raw 
 		ws = append(ws, watched{ref: w.Resource, owner: m[1], repo: m[2], number: n, wanted: wanted, since: w.Since})
 	}
 
-	next := cursor{PRs: map[string]prSnapshot{}}
+	next := cursor{PRs: map[string]prSnapshot{}, Branches: map[string]string{}}
 	events := []connectorsdk.Event{}
+	for _, w := range watches {
+		if w.Query != QueryBranch || w.Current || !slices.Contains(w.Events, EventBranchUpdated) {
+			continue
+		}
+		ev, sha, err := c.pollBranch(ctx, w, last.Branches[w.ID])
+		if err != nil {
+			return connectorsdk.PollResult{}, err
+		}
+		if sha != "" {
+			next.Branches[w.ID] = sha
+		}
+		if ev != nil {
+			events = append(events, *ev)
+		}
+	}
 	for start := 0; start < len(ws); start += prsPerQuery {
 		chunk := ws[start:min(start+prsPerQuery, len(ws))]
 		var q strings.Builder
@@ -192,6 +217,47 @@ func (c *Connector) Poll(ctx context.Context, watches []connectorsdk.Watch, raw 
 	}
 	return connectorsdk.PollResult{Events: events, Cursor: b}, nil
 }
+
+// pollBranch checks a branch's newest commit against the last one seen.
+// The first time, it only records it, so turning a trigger on doesn't
+// start a run for the commit that's already there. When it moved, it
+// reports one event for the newest commit, however many came in between.
+// It returns the commit to keep in the cursor: empty when the branch is
+// gone, and the old one when the watch's input can't be read.
+func (c *Connector) pollBranch(ctx context.Context, w connectorsdk.Watch, prev string) (*connectorsdk.Event, string, error) {
+	var in struct {
+		Repo   string `json:"repo"`
+		Branch string `json:"branch"`
+	}
+	if json.Unmarshal(w.Input, &in) != nil || !repoName.MatchString(in.Repo) || in.Branch == "" {
+		return nil, prev, nil
+	}
+	var got struct {
+		Commit struct {
+			SHA     string `json:"sha"`
+			HTMLURL string `json:"html_url"`
+		} `json:"commit"`
+	}
+	err := c.client().Do(ctx, http.MethodGet, fmt.Sprintf("/repos/%s/branches/%s", in.Repo, url.PathEscape(in.Branch)), nil, &got)
+	if connectorsdk.KindOf(err) == connectorsdk.ErrNotFound {
+		return nil, "", nil // gone: forget it
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	sha := got.Commit.SHA
+	if prev == "" || prev == sha {
+		return nil, sha, nil
+	}
+	payload, _ := json.Marshal(map[string]any{"repo": in.Repo, "branch": in.Branch, "sha": sha, "previous_sha": prev, "url": got.Commit.HTMLURL})
+	return &connectorsdk.Event{
+		ID: in.Repo + ":" + in.Branch + ":" + sha, Type: EventBranchUpdated,
+		Payload: payload, Watches: []string{w.ID},
+	}, sha, nil
+}
+
+// repoName is a repo as owner/name.
+var repoName = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 
 // withWriteAccess adds author_can_write to a review event's payload: whether
 // the reviewer can push to the repo. Workflows only act on reviews from people who can.
