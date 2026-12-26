@@ -221,7 +221,7 @@ func TestProjectRepoTrigger(t *testing.T) {
 	check := func(e *env, event string, with map[string]any) string {
 		t.Helper()
 		tr := trigger(event, "", map[string]string{"ticket": "{{ event.payload.sha }}"})
-		tr.WorkItem = configc.WorkItemRule{Key: "{{ event.id }}"}
+		tr.WorkItem = configc.WorkItemRule{Create: true} // no key: each event is its own
 		tr.Repo = e.reg.Projects()[0].Path
 		tr.On.With = with
 		c, err := e.core.CheckTrigger(ctx, tr)

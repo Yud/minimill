@@ -70,16 +70,23 @@ export function eventSource(kinds: Kinds | undefined, event: string): string {
 
 /**
  * What an event's item is called: the interface's noun (ticket, PR) for an
- * interface event, the connector's for its own (task, issue). 'ticket'
- * when nothing says.
+ * interface event, the connector's for its own (task, issue). 'event' for
+ * one about no item of its own, such as a branch's update. 'ticket' when
+ * nothing says.
  */
 export function eventNoun(kinds: Kinds | undefined, event: string): string {
   const k = kinds ?? empty
   const iface = interfaceOf(k, event)
+  const defs = k.connectors.flatMap((c) => Object.entries(c.events ?? {}).filter(([name, e]) => name === event || e.interface === event).map(([, e]) => e))
+  if (defs.length && defs.every((e) => e.no_key)) return 'event'
   if (iface) return k.interfaces.find((i) => i.name === iface)?.noun || 'ticket'
   const kind = kindOf(k, event.split('.')[0] ?? '')
   const res = kind?.events[event]?.resource
-  return (res && kind?.nouns[res]?.noun) || 'ticket'
+  const own = res && kind?.nouns[res]?.noun
+  if (own) return own
+  // It names no resource, such as a PR opened in the repo: the interface's word.
+  const of = kind?.events[event]?.interface
+  return of ? eventNoun(k, of) : 'ticket'
 }
 
 /** What a connector's items are called, when it has one kind: Asana's tasks. */

@@ -53,6 +53,9 @@ const isNew = !props.trigger.id
 const linked = !!props.event.resource
 form.value.work_item = fitWorkItem(form.value, linked)
 const fields = fieldsOf(props.event.payload_schema)
+// An event about no ticket, such as a branch's update, has no key: each is
+// its own work item, unless you give a key.
+const perEvent = !linked && !fields.some((f) => f.name === 'key')
 const kinds = useKinds()
 // What the event is about (PR, task), from the manifests. A linked
 // trigger's work item is the ticket whose run opened the PR.
@@ -321,7 +324,7 @@ async function save() {
                 <input v-model="c.value" aria-label="Value" class="value" />
                 <Tip text="Remove this condition"><button class="icon small" aria-label="Remove this condition" @click="rows.splice(i, 1)"><X :size="14" aria-hidden="true" /></button></Tip>
               </div>
-              <p v-if="!rows.length" class="faint small">Every {{ noun }} the event reports.</p>
+              <p v-if="!rows.length" class="faint small">{{ perEvent ? 'Every time it happens.' : `Every ${noun} the event reports.` }}</p>
               <div class="links">
                 <button class="small" :disabled="!fields.length" @click="addRow">+ Add a condition</button>
                 <button class="small link" @click="showAsText">Write an expression</button>
@@ -383,9 +386,10 @@ async function save() {
             <template v-if="!linked">
               <label for="t-key">Work item key</label>
               <div>
-                <input id="t-key" v-model="form.work_item.key" class="wide mono" placeholder="{{ event.payload.key }}" />
-                <p class="faint small">Tells runs on the same {{ noun }} apart, for "how often".</p>
-                <CheckBox :model-value="!!form.work_item.create" class="check" @update:model-value="(v: boolean) => (form.work_item.create = v)">Start tracking the {{ noun }} when Minimill hasn't seen it yet</CheckBox>
+                <input id="t-key" v-model="form.work_item.key" class="wide mono" :placeholder="perEvent ? '{{ event.id }}' : '{{ event.payload.key }}'" />
+                <p v-if="perEvent" class="faint small">Each event has its own. Give a key to count several as one, for "how often".</p>
+                <p v-else class="faint small">Tells runs on the same {{ noun }} apart, for "how often".</p>
+                <CheckBox v-if="!perEvent" :model-value="!!form.work_item.create" class="check" @update:model-value="(v: boolean) => (form.work_item.create = v)">Start tracking the {{ noun }} when Minimill hasn't seen it yet</CheckBox>
                 <p v-for="(p, i) in problemsFor('work_item')" :key="i" class="error small">{{ p.message }}</p>
               </div>
             </template>

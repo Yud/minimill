@@ -223,7 +223,7 @@ func TestTriggerTools(t *testing.T) {
 	// names the workflow as you know it.
 	p := proposal(conv, lastProposal(t, conv))
 	if p.Kind != chief.KindTrigger || p.Trigger == nil || p.TriggerBefore != nil || p.Trigger.Workflow != "wf_fix" || !p.Trigger.Enabled ||
-		p.Trigger.WorkItem.Key != "{{ event.payload.key }}" || !p.Trigger.WorkItem.Create || p.Name != "fix" {
+		p.Trigger.WorkItem.Key != "" || !p.Trigger.WorkItem.Create || p.Name != "fix" {
 		t.Fatalf("proposal: %+v", p)
 	}
 	if !strings.Contains(p.Diff, "+workflow: fix") || !strings.Contains(p.Diff, "new file mode") {
@@ -278,7 +278,7 @@ func TestInterfaceTicketTrigger(t *testing.T) {
 		t.Fatalf("not proposed:\n%s", said(conv))
 	}
 	p := proposal(conv, lastProposal(t, conv))
-	if p.Trigger == nil || p.Trigger.WorkItem.Match != "" || p.Trigger.WorkItem.Key == "" {
+	if p.Trigger == nil || p.Trigger.WorkItem.Match != "" || p.Trigger.WorkItem.Key != "" || !p.Trigger.WorkItem.Create {
 		t.Fatalf("proposal: %+v", p.Trigger)
 	}
 }
@@ -291,7 +291,7 @@ func TestApplyAndUndoTrigger(t *testing.T) {
 	ctx := context.Background()
 	s.api.triggers = []configc.Trigger{
 		{ID: "trg_fix", Enabled: false, Workflow: "fix", WorkflowID: "wf_fix", Project: shopID, On: configc.TriggerOn{Event: "jira.issue.changed"},
-			WorkItem: configc.WorkItemRule{Key: "{{ event.payload.key }}", Create: true}, Inputs: map[string]string{"ticket": "{{ event.payload.url }}"}},
+			WorkItem: configc.WorkItemRule{Create: true}, Inputs: map[string]string{"ticket": "{{ event.payload.url }}"}},
 		{ID: "trg_ship", Enabled: true, Workflow: "ship", Project: shopID, ProjectName: "shop", On: configc.TriggerOn{Event: "jira.issue.changed"}},
 	}
 

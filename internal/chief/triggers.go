@@ -224,8 +224,6 @@ func (c *Chief) draftTrigger(a args, project, workflow, resource string) (config
 	}
 	if resource != "" {
 		t.WorkItem = configc.WorkItemRule{Match: "links"}
-	} else if t.WorkItem.Key == "" {
-		t.WorkItem.Key = "{{ event.payload.key }}"
 	}
 	if raw, ok := a["with"]; ok && raw != nil {
 		with, ok := raw.(map[string]any)
@@ -311,7 +309,7 @@ func triggerArgs() map[string]any {
 			"additionalProperties": str,
 		},
 		"repeat":           map[string]any{"type": "string", "description": "never (once per ticket, the default), after_failure (again if the run failed) or always."},
-		"work_item_key":    map[string]any{"type": "string", "description": "The work item's key. Default {{ event.payload.key }}."},
+		"work_item_key":    map[string]any{"type": "string", "description": "The work item's key. Leave out for the default: the ticket's key, or for an event about no ticket, such as a branch's update, one work item per event."},
 		"create_work_item": map[string]any{"type": "boolean", "description": "Create the work item when none has the key. Default true."},
 		"when":             map[string]any{"type": "string", "description": "A condition on the work item, checked before starting. Rarely needed."},
 		"enabled":          map[string]any{"type": "boolean", "description": "Whether it's on. Default true."},
@@ -391,8 +389,8 @@ func (c *Chief) triggerTools(project string, cv *conv, tool func(string, string,
 					cn := connectorOut{Name: n}
 					for _, e := range d.Connector.Events {
 						ev := event{Type: e.Type, Interface: e.Interface, Description: e.Description, CanTrigger: e.Query != "" || e.Resource != "", InterfaceParameters: e.InterfaceInput, Fields: e.PayloadSchema, Example: e.Example}
-						if e.Resource != "" {
-							ev.OnLinked = "about a " + e.Resource + " a run opened: a trigger on it continues that run's work item (no key, repeat usually always)"
+						if e.Resource != "" && e.Query == "" {
+							ev.OnLinked = "only about a " + e.Resource + " a run opened, never any other: a trigger on it continues that run's work item (no key, repeat usually always)"
 						}
 						if e.Latest != nil {
 							ev.Example = e.Latest.Payload

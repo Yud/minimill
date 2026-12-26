@@ -282,7 +282,7 @@ func (c *Core) checkWorkItem(ctx context.Context, t configc.Trigger, e store.Con
 		}
 		return ch, nil
 	}
-	tmpl := workItemKeyTemplate(t)
+	tmpl := workItemKeyTemplate(t, data)
 	ch.Expr = tmpl
 	key, err := renderText(tmpl, data)
 	key = strings.TrimSpace(key)

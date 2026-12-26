@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"maps"
 	"net/http"
 	"slices"
@@ -29,7 +30,8 @@ type kindJSON struct {
 	// Events are its event types: the resource each is about, the query
 	// that reports it (a ticket's event; an event with none is about a
 	// resource a run linked, such as a PR), and the interface event it
-	// implements.
+	// implements. NoKey says its payload has no key: it's about no item,
+	// such as a branch's update.
 	Events map[string]kindEventJSON `json:"events"`
 	// Operations map the interface operations it implements
 	// (tracker.ticket.get) to its own (task.get).
@@ -44,6 +46,7 @@ type kindEventJSON struct {
 	Resource  string `json:"resource,omitempty"`
 	Query     string `json:"query,omitempty"`
 	Interface string `json:"interface,omitempty"`
+	NoKey     bool   `json:"no_key,omitempty"`
 }
 
 type nounJSON struct {
@@ -64,6 +67,18 @@ type ifaceEventJSON struct {
 	// Event is the full name a trigger gives: tracker.ticket.assigned.
 	Event       string `json:"event"`
 	Description string `json:"description"`
+}
+
+// noKey says a payload schema lists its fields, and key isn't one.
+func noKey(schema json.RawMessage) bool {
+	var s struct {
+		Properties map[string]json.RawMessage `json:"properties"`
+	}
+	if json.Unmarshal(schema, &s) != nil || len(s.Properties) == 0 {
+		return false
+	}
+	_, ok := s.Properties["key"]
+	return !ok
 }
 
 func (s *Server) connectorKinds(w http.ResponseWriter, r *http.Request) {
@@ -91,7 +106,7 @@ func (s *Server) connectorKinds(w http.ResponseWriter, r *http.Request) {
 		}
 		k.Events, k.Operations = map[string]kindEventJSON{}, map[string]string{}
 		for typ, ev := range m.Events {
-			k.Events[typ] = kindEventJSON{Resource: ev.Resource, Query: ev.Query, Interface: m.InterfaceEventOf(typ)}
+			k.Events[typ] = kindEventJSON{Resource: ev.Resource, Query: ev.Query, Interface: m.InterfaceEventOf(typ), NoKey: noKey(ev.PayloadSchema)}
 		}
 		for iface, impl := range m.Implements {
 			for op, own := range impl.Actions {

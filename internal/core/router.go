@@ -438,9 +438,19 @@ func eventData(e store.ConnectorEvent) (map[string]any, error) {
 	return map[string]any{"event": ev}, nil
 }
 
-func workItemKeyTemplate(t configc.Trigger) string {
+// workItemKeyTemplate is the template of a trigger's work item key: its
+// own, else the ticket's key. An event about no ticket, such as a branch's
+// update, has no key: each event is its own work item.
+func workItemKeyTemplate(t configc.Trigger, data map[string]any) string {
 	if t.WorkItem.Key != "" {
 		return t.WorkItem.Key
+	}
+	if ev, ok := data["event"].(map[string]any); ok {
+		if p, ok := ev["payload"].(map[string]any); ok {
+			if _, ok := p["key"]; !ok {
+				return "{{ event.id }}"
+			}
+		}
 	}
 	return "{{ event.payload.key }}"
 }
