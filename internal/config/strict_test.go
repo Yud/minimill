@@ -37,6 +37,41 @@ func TestStrictIsAProjectSetting(t *testing.T) {
 	}
 }
 
+func TestKeepRunData(t *testing.T) {
+	f := newFixture(t, map[string]string{
+		".minimill/projects.yaml": "- { path: ~/work/api }\n",
+		"work/api/.git/":          "",
+	})
+	check := func(value any, days int, forever bool) {
+		t.Helper()
+		ps, err := f.reg.ProjectSettings("api")
+		if err != nil {
+			t.Fatal(err)
+		}
+		settings := map[string]any{}
+		if value != nil {
+			settings["keep_run_data"] = value
+		}
+		ps, err = f.reg.SaveProjectSettings("api", settings, ps.Hash)
+		if err != nil {
+			t.Fatalf("keep_run_data: %v: %v", value, err)
+		}
+		if got := ps.Effective; got.KeepRunDays != days || got.KeepRunForever != forever {
+			t.Errorf("keep_run_data %v: %d days, forever %v", value, got.KeepRunDays, got.KeepRunForever)
+		}
+	}
+	check(nil, contract.DefaultKeepRunDays, false)
+	check(10, 10, false)
+	check("forever", 0, true)
+	check(1, 1, false)
+	for _, bad := range []any{0, -3, 1.5, "soon", true} {
+		ps, _ := f.reg.ProjectSettings("api")
+		if _, err := f.reg.SaveProjectSettings("api", map[string]any{"keep_run_data": bad}, ps.Hash); err == nil {
+			t.Errorf("keep_run_data: %v was saved", bad)
+		}
+	}
+}
+
 func TestStrictInAFolderConfig(t *testing.T) {
 	f := newFixture(t, map[string]string{
 		".minimill/projects.yaml": "- { path: ~/work/api }\n",

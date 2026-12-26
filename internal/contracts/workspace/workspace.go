@@ -75,6 +75,11 @@ type Workspaces interface {
 	// if it never pushed. recreated says which. ws is the run's recorded
 	// workspace; the result has Head set to where it is now.
 	Reopen(ctx context.Context, ws Workspace) (reopened Workspace, recreated bool, err error)
+	// Unpushed says, without touching the network, what Release would
+	// lose: "uncommitted changes", "commits that were never pushed", or
+	// empty if the workspace is gone or all its work is on the remote
+	// (or it has none). ws is the run's recorded workspace.
+	Unpushed(ctx context.Context, ws Workspace) (string, error)
 	// Release deletes the workspace and Minimill's refs for its branch in
 	// the mirror. The remote branch is left alone.
 	Release(ctx context.Context, ws Workspace) error

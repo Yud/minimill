@@ -57,6 +57,7 @@ const sections = [
   { id: 'git', label: 'Git' },
   { id: 'commands', label: 'Commands' },
   { id: 'limits', label: 'Limits and environment' },
+  { id: 'run-data', label: 'Run data' },
   { id: 'strict', label: 'Strict mode' },
   { id: 'files', label: 'Settings file' },
 ]
@@ -144,8 +145,9 @@ async function testRule() {
 const identity = ref<'default' | 'custom'>('default')
 const baseMode = ref<'default' | 'custom'>('default')
 const limitMode = ref<'default' | 'custom'>('default')
+const keepMode = ref<'default' | 'custom' | 'forever'>('default')
 const ticketRule = ref(false)
-const kept = { gitName: '', gitEmail: '', base: '', agentLimit: '', baseField: '', baseRegex: '', baseBranch: '' }
+const kept = { gitName: '', gitEmail: '', base: '', agentLimit: '', baseField: '', baseRegex: '', baseBranch: '', keepDays: '' }
 function keep(keys: (keyof typeof kept)[], on: boolean) {
   for (const k of keys) {
     if (on) form[k] ||= kept[k]
@@ -158,7 +160,16 @@ function keep(keys: (keyof typeof kept)[], on: boolean) {
 watch(identity, (m) => keep(['gitName', 'gitEmail'], m === 'custom'))
 watch(baseMode, (m) => keep(['base'], m === 'custom'))
 watch(limitMode, (m) => keep(['agentLimit'], m === 'custom'))
+watch(keepMode, (m) => {
+  form.keepForever = m === 'forever'
+  keep(['keepDays'], m === 'custom')
+})
 // Only a whole number above 0 can be typed: anything else is undone.
+function typeDays(e: Event) {
+  const input = e.target as HTMLInputElement
+  if (wholeNumber(input.value) === undefined) input.value = form.keepDays
+  else form.keepDays = input.value
+}
 function typeLimit(e: Event) {
   const input = e.target as HTMLInputElement
   if (wholeNumber(input.value) === undefined) input.value = form.agentLimit
@@ -199,8 +210,9 @@ function fill(next: ProjectSettings) {
   identity.value = f.gitName || f.gitEmail ? 'custom' : 'default'
   baseMode.value = f.base ? 'custom' : 'default'
   limitMode.value = f.agentLimit ? 'custom' : 'default'
+  keepMode.value = f.keepForever ? 'forever' : f.keepDays ? 'custom' : 'default'
   ticketRule.value = !!(f.baseField || f.baseRegex || f.baseBranch)
-  Object.assign(kept, { gitName: '', gitEmail: '', base: '', agentLimit: '', baseField: '', baseRegex: '', baseBranch: '' })
+  Object.assign(kept, { gitName: '', gitEmail: '', base: '', agentLimit: '', baseField: '', baseRegex: '', baseBranch: '', keepDays: '' })
   Object.assign(form, f)
   addLogins()
   stale.value = false
@@ -538,6 +550,26 @@ onMounted(async () => {
           >
             <input v-model="form.envPass" class="mono" />
           </Field>
+        </div>
+      </section>
+
+      <section id="run-data">
+        <header class="sec-head">
+          <h2>Run data</h2>
+          <p>Minimill deletes what a run left behind once it's old: its workspace, files, transcripts and history. Runs that are active or waiting for you are never touched.</p>
+        </header>
+        <div class="card pad stack">
+          <DefaultChoice
+            v-model="keepMode"
+            label="Keep run data"
+            info="Counted from when the run ended. A workspace with work that was never pushed isn't deleted unasked: Minimill asks in your inbox. Branches and pull requests on the remote are never touched."
+            custom-label="Use custom (days)"
+            forever-label="Keep forever"
+            default-value="4 weeks"
+            :error="invalid.keepDays"
+          >
+            <input :value="form.keepDays" inputmode="numeric" autocomplete="off" aria-label="Days" @input="typeDays" />
+          </DefaultChoice>
         </div>
       </section>
 

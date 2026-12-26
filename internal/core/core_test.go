@@ -52,6 +52,11 @@ type fakeWorkspaces struct {
 	strict []bool
 	// remote is your checkout's origin remote.
 	remote string
+	// released are the workspaces Release deleted; releaseErr makes one
+	// fail; unpushed says what Unpushed finds, by workspace.
+	released   []string
+	releaseErr map[string]error
+	unpushed   map[string]string
 }
 
 func (w *fakeWorkspaces) Ensure(ctx context.Context, spec workspace.Spec) (workspace.Workspace, error) {
@@ -126,7 +131,20 @@ func (w *fakeWorkspaces) Push(context.Context, workspace.Workspace, workspace.Pu
 func (w *fakeWorkspaces) Merge(context.Context, workspace.Workspace) (workspace.MergeResult, error) {
 	return workspace.MergeResult{Clean: true}, nil
 }
-func (w *fakeWorkspaces) Release(context.Context, workspace.Workspace) error { return nil }
+func (w *fakeWorkspaces) Release(_ context.Context, ws workspace.Workspace) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.releaseErr[ws.Path] != nil {
+		return w.releaseErr[ws.Path]
+	}
+	w.released = append(w.released, ws.Path)
+	return nil
+}
+func (w *fakeWorkspaces) Unpushed(_ context.Context, ws workspace.Workspace) (string, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.unpushed[ws.Path], nil
+}
 func (w *fakeWorkspaces) Reopen(_ context.Context, ws workspace.Workspace) (workspace.Workspace, bool, error) {
 	return ws, false, nil
 }
@@ -406,7 +424,7 @@ func (e *env) start() {
 	e.stop = stop
 	e.t.Cleanup(stop)
 	c, err := core.New(ctx, core.Options{DB: e.st.DB(), Store: e.st, Registry: e.reg, Workspaces: ws, Connectors: e.conns, Agents: e.agents, Hold: e.hold,
-		Sessions: filepath.Join(e.home, ".minimill", "sessions"), MCPCommand: []string{"/bin/minimill", "mcp", "--run"},
+		Sessions: filepath.Join(e.home, ".minimill", "sessions"), CacheDir: filepath.Join(e.home, ".minimill", "cache"), MCPCommand: []string{"/bin/minimill", "mcp", "--run"},
 		PollEvery: e.pollEvery, PollTick: 20 * time.Millisecond,
 		WaitTimeout: e.waitTimeout, WaitCheck: e.waitCheck, WaitFailures: e.waitFailures})
 	if err != nil {

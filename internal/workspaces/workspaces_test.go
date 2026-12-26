@@ -664,6 +664,56 @@ func TestExec(t *testing.T) {
 	}
 }
 
+func TestUnpushed(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	ws := e.ensure(workspace.Spec{})
+	unpushed := func() string {
+		t.Helper()
+		s, err := e.m.Unpushed(ctx, ws)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	if s := unpushed(); s != "" {
+		t.Errorf("a fresh workspace has %q", s)
+	}
+	e.write(ws.Path, "a.txt", "a")
+	if s := unpushed(); s != "uncommitted changes" {
+		t.Errorf("a new file: %q", s)
+	}
+	head, err := e.m.Commit(ctx, ws, "step")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := unpushed(); s != "commits that were never pushed" {
+		t.Errorf("a commit: %q", s)
+	}
+	if _, err := e.m.Push(ctx, ws, workspace.PushSpec{Commit: head}); err != nil {
+		t.Fatal(err)
+	}
+	if s := unpushed(); s != "" {
+		t.Errorf("after the push: %q", s)
+	}
+	e.write(ws.Path, "b.txt", "b")
+	if _, err := e.m.Commit(ctx, ws, "more"); err != nil {
+		t.Fatal(err)
+	}
+	if s := unpushed(); s != "commits that were never pushed" {
+		t.Errorf("a commit after the push: %q", s)
+	}
+	if err := e.m.Release(ctx, ws); err != nil {
+		t.Fatal(err)
+	}
+	if s := unpushed(); s != "" {
+		t.Errorf("a deleted workspace has %q", s)
+	}
+	if _, err := e.m.Unpushed(ctx, workspace.Workspace{Path: e.checkout}); err == nil {
+		t.Error("looked at your own checkout")
+	}
+}
+
 func TestRelease(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()

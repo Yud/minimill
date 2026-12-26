@@ -112,6 +112,13 @@
       "uniqueItems": true,
       "description": "In a project's settings only: ids of workflows that don't run in strict mode when the project's strict mode is on. A run reads it when it starts. Default: none."
     },
+    "keep_run_data": {
+      "oneOf": [
+        { "type": "integer", "minimum": 1 },
+        { "const": "forever" }
+      ],
+      "description": "In a project's settings only: how many days after a run ended its data (workspace, files, transcripts and history) is deleted, or forever to keep it. Default: 28."
+    },
     "repos": {
       "type": "object",
       "description": "Settings for repos beneath this folder, keyed by their path relative to it (backend or services/backend).",

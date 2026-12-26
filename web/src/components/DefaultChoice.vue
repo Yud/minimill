@@ -1,12 +1,13 @@
-<script setup lang="ts">
+<script setup lang="ts" generic="M extends string = 'default' | 'custom'">
 // A setting that uses its default, shown with its value, or your own: one
 // field in the slot, on the radio button's row, or several in #fields below it.
+// With foreverLabel, a third choice, "forever", follows the custom one.
 import { RadioGroupIndicator, RadioGroupItem, RadioGroupRoot } from 'reka-ui'
 import { ref, useId } from 'vue'
 import InfoTip from './InfoTip.vue'
 
-defineProps<{ label: string; customLabel: string; defaultValue?: string | number; info?: string; error?: string; wide?: boolean }>()
-const mode = defineModel<'default' | 'custom'>({ required: true })
+defineProps<{ label: string; customLabel: string; foreverLabel?: string; defaultValue?: string | number; info?: string; error?: string; wide?: boolean }>()
+const mode = defineModel<M>({ required: true })
 const id = useId()
 const own = ref<HTMLElement>()
 </script>
@@ -27,7 +28,13 @@ const own = ref<HTMLElement>()
           <span>{{ customLabel }}</span>
         </RadioGroupItem>
         <!-- Clicking or typing in the field chooses it; tabbing past doesn't. -->
-        <span v-if="$slots.default" ref="own" class="own" :class="{ wide }" @pointerdown="mode = 'custom'" @input="mode = 'custom'"><slot /></span>
+        <span v-if="$slots.default" ref="own" class="own" :class="{ wide }" @pointerdown="mode = 'custom' as M" @input="mode = 'custom' as M"><slot /></span>
+      </div>
+      <div v-if="foreverLabel" class="option">
+        <RadioGroupItem value="forever" class="choice">
+          <span class="radio"><RadioGroupIndicator class="dot" /></span>
+          <span>{{ foreverLabel }}</span>
+        </RadioGroupItem>
       </div>
       <div v-if="$slots.fields && mode === 'custom'" class="fields"><slot name="fields" /></div>
     </RadioGroupRoot>

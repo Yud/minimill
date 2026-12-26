@@ -178,6 +178,51 @@ func (s *Store) Notify(ctx context.Context, q contract.Querier, run contract.Run
 	return item, appendEvent(ctx, q, run, evInboxOpened, step, attempt, map[string]any{"inbox": int64(item), "kind": req.Kind, "title": req.Title}, at)
 }
 
+// RequestCleanup opens a cleanup item on an ended run.
+func (s *Store) RequestCleanup(ctx context.Context, q contract.Querier, run contract.RunID, req contract.InboxRequest, at time.Time) (contract.InboxID, error) {
+	var ended sql.NullString
+	err := q.QueryRow(ctx, `SELECT ended_at FROM runs WHERE id = ?`, string(run)).Scan(&ended)
+	switch {
+	case isNoRows(err):
+		return 0, fmt.Errorf("store: run %s: %w", run, contract.ErrNotFound)
+	case err != nil:
+		return 0, err
+	case !ended.Valid:
+		return 0, fmt.Errorf("store: run %s is active: %w", run, contract.ErrNotAllowed)
+	}
+	item, err := openInboxItem(ctx, q, run, 0, 0, contract.InboxCleanup, req.Title, req.Body, at)
+	if err != nil {
+		return 0, err
+	}
+	return item, appendEvent(ctx, q, run, evInboxOpened, 0, 0, map[string]any{"inbox": int64(item), "kind": contract.InboxCleanup, "title": req.Title}, at)
+}
+
+// DeleteRun deletes a run's rows. What points at the run from outside
+// its own tables stays, without the pointer: a trigger decision is the
+// record that an event was handled, so it must outlive the run.
+func (s *Store) DeleteRun(ctx context.Context, q contract.Querier, run contract.RunID) error {
+	if err := live(ctx, q, run); err == nil {
+		return fmt.Errorf("store: run %s is active: %w", run, contract.ErrNotAllowed)
+	} else if !errors.Is(err, contract.ErrRunEnded) {
+		return err
+	}
+	for _, stmt := range []string{
+		`UPDATE trigger_decisions SET run_id = NULL WHERE run_id = ?`,
+		`UPDATE work_items SET owner_run = '' WHERE owner_run = ?`,
+		`DELETE FROM route_waits WHERE run_id = ?`,
+		// The rest cascades. run_events and inbox_items point at steps
+		// without a cascade, so they go first.
+		`DELETE FROM run_events WHERE run_id = ?`,
+		`DELETE FROM inbox_items WHERE run_id = ?`,
+		`DELETE FROM runs WHERE id = ?`,
+	} {
+		if _, err := q.Exec(ctx, stmt, string(run)); err != nil {
+			return fmt.Errorf("store: deleting run %s: %w", run, err)
+		}
+	}
+	return nil
+}
+
 // WaitForEvents marks a route step waiting for events.
 func (s *Store) WaitForEvents(ctx context.Context, q contract.Querier, w contract.RouteWait, attempt int, at time.Time) error {
 	if err := live(ctx, q, w.Run); err != nil {
@@ -252,9 +297,9 @@ func (s *Store) EndRouteWait(ctx context.Context, q contract.Querier, run contra
 // AnswerItem records your answer to an open inbox item. Core does this
 // when you answer, before it tells the waiting run; ResumeStep follows when the run takes the answer.
 func (s *Store) AnswerItem(ctx context.Context, q contract.Querier, item contract.InboxID, answer json.RawMessage, at time.Time) error {
-	var run, status string
+	var run, kind, status string
 	var step, attempt sql.NullInt64
-	err := q.QueryRow(ctx, `SELECT run_id, status, step, attempt FROM inbox_items WHERE id = ?`, int64(item)).Scan(&run, &status, &step, &attempt)
+	err := q.QueryRow(ctx, `SELECT run_id, kind, status, step, attempt FROM inbox_items WHERE id = ?`, int64(item)).Scan(&run, &kind, &status, &step, &attempt)
 	if isNoRows(err) {
 		return fmt.Errorf("store: inbox item %d: %w", item, contract.ErrNotFound)
 	}
@@ -264,8 +309,11 @@ func (s *Store) AnswerItem(ctx context.Context, q contract.Querier, item contrac
 	if status != contract.InboxOpen {
 		return fmt.Errorf("store: inbox item %d: %w", item, contract.ErrAlreadyAnswered)
 	}
-	if err := live(ctx, q, contract.RunID(run)); err != nil {
-		return err
+	// A cleanup item is about an ended run.
+	if kind != contract.InboxCleanup {
+		if err := live(ctx, q, contract.RunID(run)); err != nil {
+			return err
+		}
 	}
 	answer = orEmptyObject(answer)
 	if err := mustAffect(q.Exec(ctx, `UPDATE inbox_items SET status = ?, answer = ?, answered_at = ? WHERE id = ? AND status = ?`,
