@@ -38,3 +38,18 @@ Prefer a general mechanism plus a workflow the user can tailor over a shipped sp
 ## API
 
 Any GUI action has an API endpoint, so the chief (Minimill's own helper agent) can do it too.
+
+## Breaking changes to a file format
+
+The files people write (workflows, agents, shared steps, settings, `projects.yaml`, `triggers.yaml`) have a schema in `internal/config/schemas/` and a `version`. A change that can stop an old file from loading needs a new version and a changelog entry. That means a removed field, a new required field, or a narrower type, enum, pattern or limit.
+
+CI runs `go run ./cmd/schemadiff`. It compares the schemas with the newest git tag (the last release). It fails unless, for each break, the kind's version went up and `shipped/docs/changelog.yaml` has an entry for that kind and field. The failure names the field and lists the steps. Until there is a tag, it passes and says so. `make ci` runs it too.
+
+To make a breaking change:
+
+1. Change the schema and the Go code.
+2. Raise `formatVersion` in `internal/config/yamlfile.go`. It is one number for all kinds for now.
+3. Add an entry to `shipped/docs/changelog.yaml`: the kind, the new version, the field, what changed and how to fix an old file. Set `new_meaning: true` if the field still loads but means something else. `shipped/docs/formats.md` has the fields.
+4. Add sample files for the new version in `internal/config/testdata/formats/<kind>/v<N>/`, with `version: <N>`. Keep the older samples: `TestFormatSamples` loads each one, and one that no longer loads must fail with its changelog entry.
+
+The samples must use every field of the schema, which also covers rules that are in Go code and not in a schema. When you add a field, add it to a sample. The tool can't tell if a pattern change only widens the pattern: it flags any change, so add an entry or undo the change.

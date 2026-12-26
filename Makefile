@@ -31,6 +31,8 @@ ci: web-deps
 	@$(MAKE) --no-print-directory secrets
 	@echo "== gofmt"
 	@test -z "$$(gofmt -l .)" || (gofmt -l . && exit 1)
+	@echo "== file format changes since the last release"
+	go run ./cmd/schemadiff
 	@echo "== go vet"
 	go vet ./...
 	@echo "== go test -race (includes internal/archtest, the module import rules)"

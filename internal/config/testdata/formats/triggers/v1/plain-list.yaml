@@ -1,0 +1,12 @@
+- id: trg_abc123
+  enabled: true
+  workflow: w
+  project: proj
+  on:
+    event: tracker.ticket.assigned
+    with: { assignee: me }
+    if: "event.payload.key != ''"
+  work_item: { key: "{{ event.payload.key }}", create: true, match: key }
+  inputs: { title: hi, size: 3, fast: true }
+  repeat: after_failure
+  when: "true"

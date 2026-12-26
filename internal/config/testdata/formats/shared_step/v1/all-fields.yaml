@@ -1,0 +1,11 @@
+version: 1
+description: Ask before pushing.
+inputs:
+  summary: { type: string }
+step:
+  ask_human:
+    message: "Ready to push?"
+    show: [diff, "{{ inputs.summary }}"]
+    choices:
+      - approve
+      - reject: { end: rejected }
