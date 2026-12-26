@@ -9,6 +9,7 @@ import { Pencil, Play, Search, Trash2, Workflow } from 'lucide-vue-next'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { applied } from '../chief'
+import { setChangeCount } from '../changes'
 import { api, type Change, type Project, type WorkflowDoc, type WorkflowInfo } from '../api'
 import ChangeItem from '../components/ChangeItem.vue'
 import CheckBox from '../components/CheckBox.vue'
@@ -95,6 +96,7 @@ async function load() {
     const [w, c] = await Promise.all([api.workflows(project.value), api.changes(project.value)])
     workflows.value = w.data
     changes.value = c.data
+    setChangeCount(project.value, c.data.length)
     error.value = undefined
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
