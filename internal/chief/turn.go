@@ -327,14 +327,18 @@ How to work:
 - Keep answers short and plain. Say what a proposal changes in a sentence or two; the human sees the diff.`, project)
 }
 
+// triggerGuide says how to propose a trigger, in a conversation about a
+// workflow.
+const triggerGuide = "Read the events with list_connectors and the triggers there are with list_triggers. Check a draft with check_trigger until it has no errors, then propose it with propose_trigger. The inputs map the event's fields to the workflow's inputs. To see why a ticket did or didn't start a run, read list_connector_events."
+
 // topicGuide says what the conversation is about, when it's about one
 // workflow.
 func topicGuide(k Key, name string) string {
 	switch {
 	case name != "":
-		return fmt.Sprintf("\n\nThis conversation is about the workflow %q, open in the editor beside you. Propose changes to it and its child workflows only; for anything else, say where in Minimill to do it. If it's renamed, the page you're sent with each message has its new name.\n\nYou can also propose triggers that start this workflow when a connector reports an event, such as a ticket assigned to the human. Read the events with list_connectors and the triggers there are with list_triggers. Check a draft with check_trigger until it has no errors, then propose it with propose_trigger. The inputs map the event's fields to the workflow's inputs. To see why a ticket did or didn't start a run, read list_connector_events.", name)
+		return fmt.Sprintf("\n\nThis conversation is about the workflow %q, open in the editor beside you. Propose changes to it and its child workflows only; for anything else, say where in Minimill to do it. If it's renamed, the page you're sent with each message has its new name.\n\nYou can also propose triggers that start this workflow when a connector reports an event, such as a ticket assigned to the human. "+triggerGuide, name)
 	case k.creating():
-		return "\n\nThe human is creating a new workflow with you. Ask what it should do if that isn't clear, then propose it with a new name. Once they apply it, this conversation is about that workflow."
+		return "\n\nThe human is creating a new workflow with you. Ask what it should do if that isn't clear, then propose it with a new name. Once they apply it, this conversation is about that workflow.\n\nYou can also propose triggers that start the workflow when a connector reports an event, but only once it's saved. If it's meant to run on an event, say so when you propose it: they apply it, then ask you for its trigger, and you propose that here too. " + triggerGuide
 	}
 	return ""
 }

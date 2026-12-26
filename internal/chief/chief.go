@@ -573,6 +573,14 @@ func (c *Chief) move(cv *conv, to Key) {
 	c.o.OnChange(from)
 }
 
+// keyOf is the conversation's key now: applying a new workflow changes it,
+// also while the agent answers.
+func (c *Chief) keyOf(cv *conv) Key {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return cv.key
+}
+
 func (cv *conv) find(id string) *Message {
 	for i := range cv.messages {
 		if cv.messages[i].ID == id {

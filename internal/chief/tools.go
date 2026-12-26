@@ -377,7 +377,7 @@ func (c *Chief) tools(project string, cv *conv) []agent.Tool {
 			if err != nil {
 				return "", err
 			}
-			if ref := cv.key.Workflow(); ref != "" {
+			if ref := c.keyOf(cv).Workflow(); ref != "" {
 				wf := ref
 				if _, n, ok := workflowRef(api, ref); ok {
 					wf = n
@@ -386,7 +386,7 @@ func (c *Chief) tools(project string, cv *conv) []agent.Tool {
 					return "", fmt.Errorf("this conversation is about the workflow %s: propose changes to it and its child workflows only", wf)
 				}
 			}
-			cs, err := c.changeSet(api, cv.key, name, a.origin(), fs, a)
+			cs, err := c.changeSet(api, c.keyOf(cv), name, a.origin(), fs, a)
 			if err != nil {
 				return "", err
 			}
@@ -516,8 +516,9 @@ func (c *Chief) tools(project string, cv *conv) []agent.Tool {
 		}),
 	}
 	// Triggers start a workflow: only its own conversation proposes them,
-	// for now.
-	if cv.key.Workflow() != "" {
+	// for now. One creating a workflow has the tools from the start: its
+	// session goes on when the workflow is saved.
+	if k := c.keyOf(cv); k.Workflow() != "" || k.creating() {
 		own = append(own, c.triggerTools(project, cv, tool)...)
 	}
 	return own
