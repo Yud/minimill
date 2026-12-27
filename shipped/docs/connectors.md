@@ -166,7 +166,7 @@ connectors:
     config: { base_url: "https://api.bitbucket.org" }
 ```
 
-Minimill runs only an accepted version of the folder. After each change, accept it again. `minimill connector share <project> <name>` copies it to `~/.minimill/connectors/`, for every project.
+Minimill runs only an accepted version of the folder. After each change, accept it again. To use it in every project, click **Share this connector with other projects** on its page in the GUI, which copies it to `~/.minimill/connectors/`. You can also delete it there.
 
 ## Examples: the built-in connectors
 
