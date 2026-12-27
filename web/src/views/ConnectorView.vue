@@ -26,8 +26,9 @@ import { FlaskConical, Trash2 } from 'lucide-vue-next'
 import FieldTable from '../components/FieldTable.vue'
 import { exampleFrom } from '../schema'
 import TriggerDialog from '../components/TriggerDialog.vue'
-import { connectorForms, connectorProblems, credentialWords, docWithConnectors, needsLogin, runTest, saveConnectors, type ConnectorForm } from '../settings'
+import { connectorForms, connectorProblems, credentialWords, docWithConnectors, needsLogin, saveConnectors, type ConnectorForm } from '../settings'
 import { toast } from '../toast'
+import { checkLogin, forgetLogin, lastLogin } from '../loginCheck'
 import { connectorLabel, eventNoun, eventSource, kindOf, loadKinds, useKinds } from '../kinds'
 import { byLink, canTrigger, everyWords, filterWords, loginSource, newTrigger, relative, repeatWords, ticketWords } from '../triggers'
 
@@ -221,6 +222,8 @@ async function saveSetup() {
   try {
     fillSettings(await saveConnectors(project.value, settings.value, forms.value, formKinds.value, ps.value?.hash))
     setupOpen.value = false
+    forgetLogin(project.value, props.name)
+    health.value = undefined
     toast('Saved', 'ok')
     await load()
     void checkHealth()
@@ -237,10 +240,14 @@ async function saveSetup() {
 
 // The login check, as on the Connectors page: the Connected badge.
 const health = ref<TestResult>()
+const checking = ref(false)
 async function checkHealth() {
   health.value = undefined
   if (!project.value || !ps.value?.effective?.connectors?.[props.name]) return
-  health.value = await runTest(() => api.testConnector(project.value, props.name))
+  health.value = lastLogin(project.value, props.name)
+  checking.value = true
+  health.value = await checkLogin(project.value, props.name)
+  checking.value = false
 }
 
 /** The project, for the trigger form: a new trigger runs on it. */
@@ -432,6 +439,7 @@ onUnmounted(() => {
             <Tip v-else-if="health" :text="health.error">
               <span class="login-badge"><StatusBadge status="failed" :label="needsLogin(kind) ? `Can't log in` : 'Test failed'" /></span>
             </Tip>
+            <StatusBadge v-else-if="checking" status="checking" label="Checking…" class="login-badge" />
             <button v-if="i === 0 && !setupOpen" class="small change" :disabled="!form" @click="openSetup">Change</button>
           </dd>
           <dt v-if="!eventless">Polling</dt>
