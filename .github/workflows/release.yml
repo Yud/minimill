@@ -138,7 +138,9 @@ jobs:
     secrets: inherit # zizmor: ignore[secrets-inherit]
 
   mac-smoke:
-    # Starts the arm64 Mac binary on a Mac runner.
+    # Starts the arm64 Mac binary on a Mac runner. No job waits for this one,
+    # because Mac runners are often not available. Look at its result before
+    # you approve. If it didn't run, start the draft's Mac binary yourself.
     needs: build
     runs-on: macos-latest
     permissions:
@@ -179,7 +181,7 @@ jobs:
           fi
 
   attest:
-    needs: [build, e2e, mac-smoke]
+    needs: [build, e2e]
     runs-on: ubuntu-latest
     # Only this job gets these permissions.
     permissions:
@@ -196,7 +198,7 @@ jobs:
           subject-path: dist/*.tar.gz
 
   draft:
-    needs: [build, e2e, mac-smoke, attest]
+    needs: [build, e2e, attest]
     runs-on: ubuntu-latest
     permissions:
       contents: write
