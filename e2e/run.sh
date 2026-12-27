@@ -13,8 +13,38 @@
 # The accounts that own the test apps come from E2E_GITHUB_OWNER and
 # E2E_GITLAB_OWNER, and the Cloudflare previews' workers.dev subdomain from
 # E2E_CF_SUBDOMAIN (optional), set the same way.
+#
+# Options, before the Playwright args:
+#   --binary PATH     Test this prebuilt Linux minimill binary, not one built
+#                     from this checkout. The fake agent is still built here.
+#   --require-tokens  Fail, before anything is built, if a token or an app
+#                     owner is missing. Without it, the stages that need them
+#                     are skipped.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+binary=""
+require_tokens=0
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --binary)
+      [[ $# -ge 2 ]] || { echo "--binary needs a path." >&2; exit 2; }
+      binary="$2"
+      shift 2
+      ;;
+    --require-tokens)
+      require_tokens=1
+      shift
+      ;;
+    *) break ;;
+  esac
+done
+if [[ -n "$binary" ]]; then
+  [[ -f "$binary" ]] || { echo "No file at $binary." >&2; exit 2; }
+  # The container is Linux: an ELF file starts with 0x7f "ELF".
+  [[ "$(head -c 4 "$binary" | od -An -c | tr -d ' ')" == '177ELF' ]] ||
+    { echo "$binary is not a Linux binary." >&2; exit 2; }
+fi
 
 if [[ -f e2e/.env ]]; then
   set -a
@@ -32,9 +62,33 @@ keychain() { # service account
 : "${E2E_ASANA_TOKEN:=$(keychain minimill asana)}"
 export E2E_GITHUB_TOKEN E2E_GITLAB_TOKEN E2E_ASANA_TOKEN
 
+if [[ "$require_tokens" == 1 ]]; then
+  missing=()
+  for v in E2E_GITHUB_TOKEN E2E_GITLAB_TOKEN E2E_ASANA_TOKEN E2E_GITHUB_OWNER E2E_GITLAB_OWNER; do
+    [[ -n "${!v:-}" ]] || missing+=("$v")
+  done
+  if [[ ${#missing[@]} -gt 0 ]]; then
+    echo "Missing: ${missing[*]}. Stages that need them would be skipped." >&2
+    exit 2
+  fi
+  if [[ "${E2E_LOCAL_APPS:-}" == 1 ]]; then
+    echo "E2E_LOCAL_APPS=1 skips the live stages. Unset it." >&2
+    exit 2
+  fi
+fi
+
 # Pinned by digest: this container holds the real tokens.
 MITMPROXY_IMAGE=mitmproxy/mitmproxy:11.1.3@sha256:e0deb0df7edf9f909053f274a067cd1cacb90f5c17d74459e1693179c0b98d8f
-docker build -f e2e/Dockerfile -t minimill-e2e .
+build_args=()
+bin_dir=""
+if [[ -n "$binary" ]]; then
+  bin_dir="$(mktemp -d)"
+  cp "$binary" "$bin_dir/minimill"
+  chmod 755 "$bin_dir/minimill"
+  build_args+=(--build-arg MINIMILL=prebuilt --build-context "prebuilt=$bin_dir")
+fi
+docker build -f e2e/Dockerfile ${build_args[@]+"${build_args[@]}"} -t minimill-e2e . || { rm -rf "$bin_dir"; exit 1; }
+rm -rf "$bin_dir"
 
 # Empty the output folder, but keep the folder itself: replacing it just
 # before the mount once left the container a stale mount point.

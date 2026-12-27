@@ -1,0 +1,132 @@
+name: E2E
+
+# Runs every e2e stage, with the real test accounts, on a prebuilt Linux
+# binary. Started by hand or by another workflow (a release), only on main.
+# Never add `pull_request` here: the `e2e` environment holds real tokens.
+on:
+  workflow_dispatch:
+    inputs:
+      artifact:
+        description: >-
+          Name of an artifact of this run that holds the linux/amd64 `minimill`
+          binary. Empty: build one from this commit.
+        type: string
+        default: ''
+  workflow_call:
+    inputs:
+      artifact:
+        description: >-
+          Name of an artifact of the calling run that holds the linux/amd64
+          `minimill` binary. Empty: build one from this commit.
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+# One run at a time: the stages use the same test accounts.
+concurrency:
+  group: e2e
+  cancel-in-progress: false
+
+# Actions are pinned to full commit hashes, because tags can be moved.
+jobs:
+  e2e:
+    # The environment is limited to main too. This is a second lock.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: e2e
+    env:
+      # The tokens are set per step, only where needed. The build steps never see them.
+      E2E_GITHUB_OWNER: ${{ vars.E2E_GITHUB_OWNER }}
+      E2E_GITLAB_OWNER: ${{ vars.E2E_GITLAB_OWNER }}
+      E2E_CF_SUBDOMAIN: ${{ vars.E2E_CF_SUBDOMAIN }} # optional
+      ARTIFACT: ${{ inputs.artifact }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Before anything else. A failed run uploads its output only if this
+      # passed, so a run without tokens never uploads.
+      - name: Check the tokens
+        id: tokens
+        env:
+          E2E_GITHUB_TOKEN: ${{ secrets.E2E_GITHUB_TOKEN }}
+          E2E_GITLAB_TOKEN: ${{ secrets.E2E_GITLAB_TOKEN }}
+          E2E_ASANA_TOKEN: ${{ secrets.E2E_ASANA_TOKEN }}
+        run: |
+          missing=()
+          for v in E2E_GITHUB_TOKEN E2E_GITLAB_TOKEN E2E_ASANA_TOKEN E2E_GITHUB_OWNER E2E_GITLAB_OWNER; do
+            [[ -n "${!v}" ]] || missing+=("$v")
+          done
+          if [[ ${#missing[@]} -gt 0 ]]; then
+            echo "::error::Missing in the e2e environment: ${missing[*]}"
+            exit 1
+          fi
+
+      - name: Get the binary from the artifact
+        if: env.ARTIFACT != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.artifact }}
+          path: ${{ runner.temp }}/bin
+
+      # By hand, with no artifact: build one from this commit, with the GUI.
+      - name: Set up Go
+        if: env.ARTIFACT == ''
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Build the binary
+        if: env.ARTIFACT == ''
+        env:
+          RUNNER_TEMP_DIR: ${{ runner.temp }}
+        run: |
+          make web
+          mkdir -p "$RUNNER_TEMP_DIR/bin"
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o "$RUNNER_TEMP_DIR/bin/minimill" ./cmd/minimill
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+
+      - name: Run the e2e tests
+        id: first
+        continue-on-error: true
+        env:
+          RUNNER_TEMP_DIR: ${{ runner.temp }}
+          E2E_GITHUB_TOKEN: ${{ secrets.E2E_GITHUB_TOKEN }}
+          E2E_GITLAB_TOKEN: ${{ secrets.E2E_GITLAB_TOKEN }}
+          E2E_ASANA_TOKEN: ${{ secrets.E2E_ASANA_TOKEN }}
+        run: e2e/run.sh --binary "$RUNNER_TEMP_DIR/bin/minimill" --require-tokens
+
+      # A flaky run gets one more try. run.sh makes new containers each time.
+      - name: Run the e2e tests again
+        if: steps.first.outcome == 'failure'
+        env:
+          RUNNER_TEMP_DIR: ${{ runner.temp }}
+          E2E_GITHUB_TOKEN: ${{ secrets.E2E_GITHUB_TOKEN }}
+          E2E_GITLAB_TOKEN: ${{ secrets.E2E_GITLAB_TOKEN }}
+          E2E_ASANA_TOKEN: ${{ secrets.E2E_ASANA_TOKEN }}
+        run: e2e/run.sh --binary "$RUNNER_TEMP_DIR/bin/minimill" --require-tokens
+
+      # The output may hold a real token. Upload it only if it doesn't.
+      - name: Check the output for tokens
+        id: leaks
+        if: failure() && steps.tokens.outcome == 'success'
+        env:
+          E2E_GITHUB_TOKEN: ${{ secrets.E2E_GITHUB_TOKEN }}
+          E2E_GITLAB_TOKEN: ${{ secrets.E2E_GITLAB_TOKEN }}
+          E2E_ASANA_TOKEN: ${{ secrets.E2E_ASANA_TOKEN }}
+        run: node e2e/lib/leakcheck.ts e2e/out
+
+      - name: Upload the output
+        if: failure() && steps.tokens.outcome == 'success' && steps.leaks.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-out
+          path: e2e/out
+          if-no-files-found: ignore
+          retention-days: 7

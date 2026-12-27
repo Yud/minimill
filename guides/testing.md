@@ -10,6 +10,8 @@
   - Tokens come from `e2e/.env`, the environment, or on macOS the Keychain (service `minimill-e2e`, accounts `github`, `gitlab`, `asana`). See `e2e/run.sh`.
   - The test container only holds placeholders. A mitmproxy container (`e2e/proxy/addon.py`) swaps in the real tokens for GitHub, GitLab and Asana. After the run, `e2e/lib/leakcheck.ts` fails the run if `e2e/out` holds a real token, plain or base64.
   - `E2E_GITHUB_OWNER` and `E2E_GITLAB_OWNER` name the accounts that own the test apps. `E2E_CF_SUBDOMAIN` is the `workers.dev` subdomain of the Cloudflare previews; without it, previews aren't checked. Set them in `e2e/.env` or the environment. `E2E_LOCAL_APPS=1` makes the test apps from `e2e/apps/` with local repos as origin.
+  - `e2e/run.sh --binary PATH` tests a prebuilt Linux `minimill` instead of building one (the fake agent is still built). `--require-tokens` fails when a token or app owner is missing, instead of skipping stages 6–10.
+  - `.github/workflows/e2e.yml` runs every stage on a prebuilt binary, with `--require-tokens`. It starts by hand or from another workflow, only on `main`, in the `e2e` GitHub environment (tokens as secrets, `E2E_GITHUB_OWNER`, `E2E_GITLAB_OWNER` and optional `E2E_CF_SUBDOMAIN` as variables). A failed run is tried once more; `e2e/out` is uploaded if the output holds no token.
   - Output goes to `e2e/out/` (git-ignored): the report, traces, screenshots of a failed stage, Minimill's log and a copy of its home.
   - `make ci` only typechecks `e2e/` and runs its unit tests.
 
