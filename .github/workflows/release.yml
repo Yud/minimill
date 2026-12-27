@@ -134,7 +134,8 @@ jobs:
     uses: ./.github/workflows/e2e.yml
     with:
       artifact: minimill-linux-amd64
-    secrets: inherit # without it the e2e tokens are empty
+    # Without this the e2e tokens are empty. The called workflow is our own.
+    secrets: inherit # zizmor: ignore[secrets-inherit]
 
   mac-smoke:
     # Starts the arm64 Mac binary on a Mac runner.
