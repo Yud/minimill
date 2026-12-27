@@ -11,9 +11,10 @@ import { useRoute, useRouter } from 'vue-router'
 import PageHeader from '../components/PageHeader.vue'
 import StatusBadge from '../components/StatusBadge.vue'
 import Tip from '../components/Tip.vue'
-import { api, type ConnectorSummary, type Credential, type Project, type ProjectConnector } from '../api'
+import { api, type ConnectorSummary, type Credential, type Project, type ProjectConnector, type TestResult } from '../api'
 import { availabilityWords, availableConnectors, byName, notFound, typeWords, waitsForApproval } from '../connectorOrigin'
 import { abilityWords, connectorLabel, hasEvents, kindOf, useKinds } from '../kinds'
+import { checkLogin, lastLogin } from '../loginCheck'
 import { currentProject, includesProject, pickProject, projectName, setCurrentProject } from '../project'
 import { credentialWords, needsLogin } from '../settings'
 import { loginSource, relative } from '../triggers'
@@ -43,7 +44,8 @@ const available = computed(() =>
 )
 const tab = ref<'enabled' | 'available'>('enabled')
 const others = (c: ConnectorSummary) => c.projects.filter((r) => !includesProject([r], project.value, projects.value))
-const health = ref<Record<string, { ok: boolean; error?: string } | undefined>>({})
+/** Each connector's login check: the last one that worked, until this visit's answers. */
+const health = ref<Record<string, TestResult | undefined>>({})
 const error = ref<string>()
 const loaded = ref(false)
 const now = ref(Date.now())
@@ -55,6 +57,7 @@ const open = (c: { name: string }) => router.push(to(c))
 async function load() {
   try {
     all.value = (await api.connectors()).data.connectors
+    checkHealth()
     error.value = undefined
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
@@ -69,19 +72,19 @@ async function load() {
 }
 
 // The login check Settings has, once per connector, for this project. For
-// a connector that needs no login, it's its Test.
-async function checkHealth() {
+// a connector that needs no login, it's its Test. Each reload calls this,
+// so a connector added since gets its check too.
+const checked = new Set<string>()
+function checkHealth() {
   const p = project.value
   if (!p) return
-  await Promise.all(
-    list.value.map(async (c) => {
-      try {
-        health.value[key(c)] = (await api.testConnector(p, c.name)).data
-      } catch (e) {
-        health.value[key(c)] = { ok: false, error: e instanceof Error ? e.message : String(e) }
-      }
-    }),
-  )
+  for (const c of list.value) {
+    const k = key(c)
+    if (checked.has(k)) continue
+    checked.add(k)
+    health.value[k] = lastLogin(p, c.name)
+    void checkLogin(p, c.name).then((r) => (health.value[k] = r))
+  }
 }
 
 async function loadCredentials() {
@@ -109,7 +112,6 @@ onMounted(async () => {
   await load()
   // A project with no connectors yet starts on the ones it can turn on.
   if (project.value && !list.value.length) tab.value = 'available'
-  void checkHealth()
   void loadCredentials()
   window.addEventListener('focus', onFocus)
   timer = setInterval(load, 30_000)
@@ -156,6 +158,7 @@ onUnmounted(() => {
                 <Tip v-else-if="health[key(c)]" :text="health[key(c)]?.error">
                   <span><StatusBadge status="failed" :label="needsLogin(kindOf(kinds, c.name)) ? `Can't log in` : 'Test failed'" /></span>
                 </Tip>
+                <StatusBadge v-else status="checking" label="Checking…" />
                 <template v-if="!eventless(c.name)">
                   <StatusBadge v-if="!c.poll" status="cancelled" label="Not polled" />
                   <Tip v-else-if="c.poll.last_error" :text="c.poll.last_error">

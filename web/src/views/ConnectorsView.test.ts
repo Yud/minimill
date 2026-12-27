@@ -17,7 +17,12 @@ const kinds = {
   interfaces: [],
 }
 
+/** Answers the login checks, once released. */
+let answer: (r: object) => void
+
 beforeEach(() => {
+  localStorage.clear()
+  const tested = new Promise<object>((resolve) => (answer = resolve))
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string) => {
@@ -31,18 +36,29 @@ beforeEach(() => {
           ],
         })
       }
+      if (url.endsWith('/test')) return Response.json(await tested)
       return Response.json({})
     }),
   )
 })
-afterEach(() => vi.unstubAllGlobals())
+afterEach(async () => {
+  // A check still running is shared with the next visit: end it.
+  answer({ ok: true })
+  await flushPromises()
+  vi.unstubAllGlobals()
+})
 
-it('shows what agents can do with a connector that has no events, and no triggers or polling', async () => {
+async function open() {
   const page = { template: '<div />' }
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/:rest(.*)', component: page }] })
   await router.push('/connectors?project=prj_1')
   const w = mount({ render: () => h(TooltipProvider, () => h(ConnectorsView)) }, { global: { plugins: [router] } })
   await flushPromises()
+  return w
+}
+
+it('shows what agents can do with a connector that has no events, and no triggers or polling', async () => {
+  const w = await open()
   const rows = w.findAll('.conn')
   const vault = rows.find((r) => r.text().includes('vault'))!
   const board = rows.find((r) => r.text().includes('board'))!
@@ -51,4 +67,29 @@ it('shows what agents can do with a connector that has no events, and no trigger
   expect(board.text()).toContain('Not polled')
   expect(board.text()).toContain('0 triggers')
   expect(board.text()).not.toContain('Agents can')
+})
+
+it('says it is checking a login until the first answer', async () => {
+  const w = await open()
+  expect(w.find('.conn').text()).toContain('Checking…')
+  answer({ ok: true })
+  await flushPromises()
+  expect(w.find('.conn').text()).toContain('Connected')
+  expect(w.text()).not.toContain('Checking…')
+  w.unmount()
+})
+
+it('shows a login that worked last time at once, then what the new check says', async () => {
+  localStorage.setItem('minimill.logins.ok', JSON.stringify(['prj_1/vault', 'prj_1/board']))
+  const w = await open()
+  expect(w.find('.conn').text()).toContain('Connected')
+  answer({ ok: false, error: 'token expired' })
+  await flushPromises()
+  expect(w.find('.conn').text()).toContain("Can't log in")
+  w.unmount()
+
+  // A failure isn't remembered: the next visit checks again.
+  const again = await open()
+  expect(again.find('.conn').text()).not.toContain('Connected')
+  again.unmount()
 })
