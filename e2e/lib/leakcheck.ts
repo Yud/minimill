@@ -17,7 +17,7 @@ export function forms(token: string): string[] {
   const len = Buffer.byteLength(token)
   for (let pad = 0; pad < 3; pad++) {
     const enc = Buffer.from(' '.repeat(pad) + token).toString('base64').replace(/=+$/, '')
-    const start = [0, 2, 3][pad]
+    const start = [0, 2, 3][pad]!
     const end = (pad + len) % 3 === 0 ? enc.length : enc.length - 1
     if (end - start < 8) continue
     const core = enc.slice(start, end)

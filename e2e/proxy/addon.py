@@ -6,6 +6,10 @@ the hosts of its service, in the Authorization or PRIVATE-TOKEN header.
 Git sends its token base64-encoded in a Basic header, so that value is
 decoded, swapped and encoded again.
 
+Requests come in two ways: through HTTPS_PROXY, or straight to port 443 from
+programs that don't know about the proxy (see e2e/run.sh). For the second kind,
+the name the client asked for in the TLS handshake says which service it is.
+
 It never logs a header or a token.
 """
 import base64
@@ -21,6 +25,7 @@ SERVICES = [
     ("e2e-placeholder-asana-token", "E2E_ASANA_TOKEN", {"app.asana.com"}),
 ]
 HEADERS = ("authorization", "private-token")
+DIRECT_HOSTS = set().union(*(hosts for _, _, hosts in SERVICES))
 
 
 def swap(value: str, placeholder: str, real: str) -> str:
@@ -35,6 +40,17 @@ def swap(value: str, placeholder: str, real: str) -> str:
         if placeholder in decoded:
             return "Basic " + base64.b64encode(decoded.replace(placeholder, real).encode()).decode()
     return value
+
+
+def requestheaders(flow: http.HTTPFlow) -> None:
+    if flow.client_conn.proxy_mode.type_name != "reverse":
+        return
+    sni = flow.client_conn.sni
+    if sni not in DIRECT_HOSTS:
+        flow.response = http.Response.make(502, b"e2e proxy: unknown service")
+        return
+    flow.request.scheme, flow.request.host, flow.request.port = "https", sni, 443
+    flow.request.host_header = sni
 
 
 def request(flow: http.HTTPFlow) -> None:

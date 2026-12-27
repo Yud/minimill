@@ -45,6 +45,11 @@ find e2e/out -mindepth 1 -delete
 # holds the real tokens and swaps them in for GitHub, GitLab and Asana
 # (e2e/proxy/addon.py). Its certificate authority is made for this run, and
 # the test container's network has no way out except the proxy.
+#
+# Minimill starts connectors with no environment, and git with little, so
+# they never see HTTPS_PROXY. For them, the services' names lead straight to
+# the proxy, on port 443. The tests' own calls use HTTPS_PROXY, on port 8080,
+# which also reaches other hosts, such as the Cloudflare previews.
 run_id="$$-$(date +%s)"
 net="minimill-e2e-net-$run_id"
 out_net="minimill-e2e-out-$run_id"
@@ -65,7 +70,9 @@ docker network create "$out_net" >/dev/null
 docker run -d --name "$proxy" --network "$net" \
   -e E2E_GITHUB_TOKEN -e E2E_GITLAB_TOKEN -e E2E_ASANA_TOKEN \
   -v "$PWD/e2e/proxy/addon.py:/addon.py:ro" \
-  "$MITMPROXY_IMAGE" mitmdump -s /addon.py --set flow_detail=0 --set termlog_verbosity=warn >/dev/null
+  "$MITMPROXY_IMAGE" mitmdump -s /addon.py \
+  --mode regular@8080 --mode reverse:https://api.github.com@443 \
+  --set keep_host_header=true --set connection_strategy=lazy --set flow_detail=0 --set termlog_verbosity=warn >/dev/null
 # The proxy needs a way out too. Not the default bridge: other containers
 # there could use the proxy.
 docker network connect "$out_net" "$proxy"
@@ -76,14 +83,20 @@ done
 docker exec "$proxy" cat /home/mitmproxy/.mitmproxy/mitmproxy-ca-cert.pem >"$certs/ca.pem"
 [[ -s "$certs/ca.pem" ]] || { echo "The proxy made no certificate." >&2; exit 1; }
 chmod 644 "$certs/ca.pem"
+# In the test container only: the proxy itself must find the real services.
+proxy_ip="$(docker inspect -f "{{(index .NetworkSettings.Networks \"$net\").IPAddress}}" "$proxy")"
+[[ -n "$proxy_ip" ]] || { echo "The proxy has no address." >&2; exit 1; }
+hosts=()
+for h in github.com api.github.com gitlab.com app.asana.com; do hosts+=(--add-host "$h:$proxy_ip"); done
 
 # A token that is set becomes its placeholder. An empty one stays empty: the
 # tests count it as unset.
 ph() { if [[ -n "$2" ]]; then echo "e2e-placeholder-$1-token"; fi; }
 status=0
-# Go reads SSL_CERT_FILE, git GIT_SSL_CAINFO and Node NODE_EXTRA_CA_CERTS.
+# The proxy's certificate authority replaces the system's list, which Go and
+# git read without any setting. Node has its own list: NODE_EXTRA_CA_CERTS.
 # NODE_USE_ENV_PROXY makes Node's fetch use the proxy.
-docker run --rm --network "$net" \
+docker run --rm --network "$net" "${hosts[@]}" \
   -e E2E_GITHUB_TOKEN="$(ph github "$E2E_GITHUB_TOKEN")" \
   -e E2E_GITLAB_TOKEN="$(ph gitlab "$E2E_GITLAB_TOKEN")" \
   -e E2E_ASANA_TOKEN="$(ph asana "$E2E_ASANA_TOKEN")" \
@@ -91,9 +104,9 @@ docker run --rm --network "$net" \
   -e HTTP_PROXY="http://$proxy:8080" -e HTTPS_PROXY="http://$proxy:8080" \
   -e http_proxy="http://$proxy:8080" -e https_proxy="http://$proxy:8080" \
   -e NO_PROXY=localhost,127.0.0.1 -e no_proxy=localhost,127.0.0.1 \
-  -e SSL_CERT_FILE=/etc/e2e-ca.pem -e GIT_SSL_CAINFO=/etc/e2e-ca.pem \
   -e NODE_EXTRA_CA_CERTS=/etc/e2e-ca.pem -e NODE_USE_ENV_PROXY=1 \
   -v "$certs/ca.pem:/etc/e2e-ca.pem:ro" \
+  -v "$certs/ca.pem:/etc/ssl/certs/ca-certificates.crt:ro" \
   -v "$PWD/e2e/out:/e2e/out" \
   minimill-e2e npx playwright test "$@" || status=$?
 
