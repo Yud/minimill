@@ -60,9 +60,9 @@ jobs:
   test:
     strategy:
       matrix:
-        # The strict mode sandbox only works on macOS, so it only runs there.
-        # macOS minutes cost ten times Linux's.
-        os: [ubuntu-latest, macos-latest]
+        # The Mac tests are in mac.yml: a release needs this workflow to pass,
+        # and Mac runners are often not available.
+        os: [ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
