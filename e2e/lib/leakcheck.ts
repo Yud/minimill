@@ -1,8 +1,10 @@
-// Searches a folder for the real tokens, plain and base64-encoded. The
+// Searches a folder for the real tokens, plain and base64-encoded, also inside
+// zip files (Playwright's traces) and the zip its HTML report embeds. The
 // tokens come from the environment, never from the command line.
 // Usage: node lib/leakcheck.ts <dir>
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { inflateRawSync } from 'node:zlib'
 
 export const tokenVars = ['E2E_GITHUB_TOKEN', 'E2E_GITLAB_TOKEN', 'E2E_ASANA_TOKEN']
 
@@ -35,13 +37,61 @@ function* files(dir: string): Generator<string> {
   }
 }
 
+const bad = (why: string) => new Error(`can't read the zip: ${why}`)
+
+/**
+ * The files in a zip, unpacked. Read from the list at its end, because the
+ * headers before each file may leave the sizes out. Throws on a zip it can't
+ * read in full, so that nothing goes unchecked.
+ */
+function* unzip(zip: Buffer): Generator<Buffer> {
+  const eocd = zip.lastIndexOf(Buffer.from('PK\x05\x06', 'latin1'))
+  if (eocd < 0) throw bad('it has no list of files')
+  const count = zip.readUInt16LE(eocd + 10)
+  let at = zip.readUInt32LE(eocd + 16)
+  if (count === 0xffff || at === 0xffffffff) throw bad('zip64')
+  for (let i = 0; i < count; i++) {
+    if (zip.readUInt32LE(at) !== 0x02014b50) throw bad('its list of files is damaged')
+    if (zip.readUInt16LE(at + 8) & 1) throw bad('it is encrypted')
+    const method = zip.readUInt16LE(at + 10)
+    const size = zip.readUInt32LE(at + 20)
+    const local = zip.readUInt32LE(at + 42)
+    const start = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28)
+    const data = zip.subarray(start, start + size)
+    if (method === 0) yield data
+    else if (method === 8) yield inflateRawSync(data)
+    else throw bad(`compression method ${method}`)
+    at += 46 + zip.readUInt16LE(at + 28) + zip.readUInt16LE(at + 30) + zip.readUInt16LE(at + 32)
+  }
+}
+
+const zipStart = Buffer.from('PK\x03\x04', 'latin1')
+const zipUrl = Buffer.from('data:application/zip;base64,')
+
+/** Whether data holds one of the needles, also inside zips. */
+function holds(data: Buffer, needles: Buffer[]): boolean {
+  if (needles.some((n) => data.includes(n))) return true
+  if (data.subarray(0, 4).equals(zipStart)) {
+    for (const inner of unzip(data)) if (holds(inner, needles)) return true
+  }
+  for (let at = data.indexOf(zipUrl); at >= 0; at = data.indexOf(zipUrl, at + 1)) {
+    const text = data.subarray(at + zipUrl.length).toString('latin1')
+    const zip = Buffer.from(/^[A-Za-z0-9+/=]*/.exec(text)![0], 'base64')
+    if (zip.subarray(0, 4).equals(zipStart) && holds(zip, needles)) return true
+  }
+  return false
+}
+
 /** The files under dir that hold a token. Returns names only, never tokens. */
 export function findLeaks(dir: string, tokens: string[]): string[] {
   const needles = tokens.filter(Boolean).flatMap(forms).map((s) => Buffer.from(s))
   const hits: string[] = []
   for (const f of files(dir)) {
-    const data = readFileSync(f)
-    if (needles.some((n) => data.includes(n))) hits.push(f)
+    try {
+      if (holds(readFileSync(f), needles)) hits.push(f)
+    } catch (e) {
+      throw new Error(`${f}: ${(e as Error).message}`)
+    }
   }
   return hits
 }

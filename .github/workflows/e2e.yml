@@ -3,6 +3,7 @@ name: E2E
 # Runs every e2e stage, with the real test accounts, on a prebuilt Linux
 # binary. Started by hand or by another workflow (a release), only on main.
 # Never add `pull_request` here: the `e2e` environment holds real tokens.
+# A workflow that calls this one must say `secrets: inherit`.
 on:
   workflow_dispatch:
     inputs:
@@ -66,6 +67,10 @@ jobs:
             exit 1
           fi
 
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+
       - name: Get the binary from the artifact
         if: env.ARTIFACT != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -87,10 +92,6 @@ jobs:
           make web
           mkdir -p "$RUNNER_TEMP_DIR/bin"
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o "$RUNNER_TEMP_DIR/bin/minimill" ./cmd/minimill
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 26
 
       - name: Run the e2e tests
         id: first
