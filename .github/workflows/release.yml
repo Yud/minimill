@@ -92,39 +92,72 @@ jobs:
       - name: Build the GUI
         run: make web
 
+      # The output goes outside the checkout: Go marks a binary as modified if
+      # the checkout holds any file that isn't in the commit.
       - name: Build the binaries
+        env:
+          OUT: ${{ runner.temp }}/out
         run: |
-          mkdir -p dist raw
+          mkdir -p "$OUT/dist"
           for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
             os=${target%/*}
             arch=${target#*/}
             name="minimill_${VERSION}_${os}_${arch}"
-            mkdir -p "raw/$name"
+            mkdir -p "$OUT/raw/$name"
             CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath \
               -ldflags "-s -w -X main.version=${VERSION} -X main.commit=${COMMIT}" \
-              -o "raw/$name/minimill" ./cmd/minimill
-            tar -czf "dist/$name.tar.gz" -C "raw/$name" minimill
+              -o "$OUT/raw/$name/minimill" ./cmd/minimill
+            tar -czf "$OUT/dist/$name.tar.gz" -C "$OUT/raw/$name" minimill
           done
-          (cd dist && sha256sum ./*.tar.gz > checksums.txt)
-          mkdir -p linux-amd64
-          cp "raw/minimill_${VERSION}_linux_amd64/minimill" linux-amd64/minimill
+          (cd "$OUT/dist" && sha256sum ./*.tar.gz > checksums.txt)
+          mkdir -p "$OUT/linux-amd64"
+          cp "$OUT/raw/minimill_${VERSION}_linux_amd64/minimill" "$OUT/linux-amd64/minimill"
 
       - name: Check the version of the Linux binary
+        env:
+          OUT: ${{ runner.temp }}/out
         run: |
-          out=$(linux-amd64/minimill version)
+          out=$("$OUT/linux-amd64/minimill" version)
           echo "$out"
           [[ "$out" == "minimill ${VERSION} (${COMMIT})" ]] || { echo "::error::Wrong version output"; exit 1; }
+
+      # Go records the commit in each binary, and whether the checkout had
+      # other changes. This doesn't cover web/dist, which git ignores.
+      - name: Check that the binaries hold only this commit
+        env:
+          OUT: ${{ runner.temp }}/out
+        run: |
+          for bin in "$OUT"/raw/*/minimill; do
+            info=$(go version -m "$bin")
+            for want in "vcs.revision=${COMMIT}" "vcs.modified=false"; do
+              if ! grep -qF "$want" <<< "$info"; then
+                echo "::error::$bin was not built from only this commit: no $want"
+                git status --short
+                exit 1
+              fi
+            done
+          done
+
+      - name: Look for secrets in the binaries
+        env:
+          OUT: ${{ runner.temp }}/out
+        run: |
+          for bin in "$OUT"/raw/*/minimill; do
+            mkdir -p "$OUT/text"
+            strings -n 6 "$bin" > "$OUT/text/$(basename "$(dirname "$bin")").txt"
+          done
+          make secrets-in DIR="$OUT/text"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist
-          path: dist
+          path: ${{ runner.temp }}/out/dist
           if-no-files-found: error
       # The raw binary, for e2e.yml.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: minimill-linux-amd64
-          path: linux-amd64/minimill
+          path: ${{ runner.temp }}/out/linux-amd64/minimill
           if-no-files-found: error
 
   e2e:

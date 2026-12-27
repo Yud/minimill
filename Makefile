@@ -1,6 +1,6 @@
 # `make build` builds the GUI and embeds it in the binary; plain
 # `go build ./cmd/minimill` works too, without the GUI.
-.PHONY: build web web-deps test web-test dev dev-web ci secrets e2e-smoke e2e-deps preview preview-stop
+.PHONY: build web web-deps test web-test dev dev-web ci secrets secrets-in e2e-smoke e2e-deps preview preview-stop
 
 build: web
 	go build -o bin/minimill ./cmd/minimill
@@ -23,6 +23,11 @@ GITLEAKS := github.com/zricethezav/gitleaks/v8@v8.30.0
 
 secrets:
 	go run $(GITLEAKS) git --redact --no-banner --verbose --log-opts=HEAD .
+
+# The same scan for the files in a folder: make secrets-in DIR=<folder>. The
+# release runs it on the text in its binaries.
+secrets-in:
+	go run $(GITLEAKS) dir --config .gitleaks.toml --redact --no-banner --verbose "$(DIR)"
 
 # The full check. GitHub Actions runs the same checks on PRs and main. Run it
 # before pushing. Each check stops the run if it fails.
