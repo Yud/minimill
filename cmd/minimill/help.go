@@ -60,6 +60,8 @@ Usage:
                                              one of its files (manifest.schema.json,
                                              protocol.openrpc.json, interfaces.json);
                                              needs no daemon
+  minimill docs formats                      print the guide to the file formats and
+                                             what changed in them
 `
 
 const commandStart = "  minimill "
