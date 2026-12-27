@@ -52,3 +52,4 @@ go.work.sum
 
 # Your own Minimill project settings for this repo (customized workflows)
 /.minimill/
+__pycache__/

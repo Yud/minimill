@@ -194,7 +194,7 @@ async function configure(app: string) {
   // Setup saved the commits' identity, and the test command that came
   // from the app's package.json when it was added.
   await expect(page.locator('section#git label.field', { has: page.locator('.field-label', { hasText: /^Name$/ }) }).locator('input')).toHaveValue('Minimill e2e')
-  const command = page.locator('.command')
+  const command = page.locator('.command:not(.head)')
   await expect(command).toHaveCount(1)
   await expect(command.locator('input').first()).toHaveValue('test')
   await expect(command.locator('input').nth(1)).toHaveValue('npm test')
@@ -317,8 +317,10 @@ test('8. both runs, side by side, start to end', async () => {
     const href = hrefs.get(t)
     t.run = await watchedPage(page.context())
     await t.run.goto(new URL(href!, daemon!.url).toString())
-    await expect(t.run.getByText('Started by a trigger:')).toBeVisible()
-    await expect(t.run.getByText(`ticket-to-pr · ${t.app}`)).toBeVisible()
+    await expect(t.run.getByText(/Started at .* by trigger/)).toBeVisible()
+    const crumbs = t.run.getByRole('navigation', { name: 'Breadcrumbs' })
+    await expect(crumbs.getByRole('link', { name: t.app, exact: true })).toBeVisible()
+    await expect(crumbs.getByRole('link', { name: 'ticket-to-pr', exact: true })).toBeVisible()
   }
 
   // Both wait for approval before either is approved: they ran side by side.

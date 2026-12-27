@@ -8,6 +8,7 @@
 - `e2e/` holds the Playwright end-to-end tests. They install a fresh Minimill in Docker and drive it through the GUI, from setup to a ticket's PR. Don't run them in a Minimill run: they need Docker and real tokens.
   - `make e2e-smoke` (needs Docker) builds the image and runs the tests with the fake agent (`internal/agents/testdata/fakeagent`, an ACP agent that follows a script), so it's free and gives the same result every run. It takes about a minute once the image is built.
   - Tokens come from `e2e/.env`, the environment, or on macOS the Keychain (service `minimill-e2e`, accounts `github`, `gitlab`, `asana`). See `e2e/run.sh`.
+  - The test container only holds placeholders. A mitmproxy container (`e2e/proxy/addon.py`) swaps in the real tokens for GitHub, GitLab and Asana. After the run, `e2e/lib/leakcheck.ts` fails the run if `e2e/out` holds a real token, plain or base64.
   - `E2E_GITHUB_OWNER` and `E2E_GITLAB_OWNER` name the accounts that own the test apps. `E2E_CF_SUBDOMAIN` is the `workers.dev` subdomain of the Cloudflare previews; without it, previews aren't checked. Set them in `e2e/.env` or the environment. `E2E_LOCAL_APPS=1` makes the test apps from `e2e/apps/` with local repos as origin.
   - Output goes to `e2e/out/` (git-ignored): the report, traces, screenshots of a failed stage, Minimill's log and a copy of its home.
   - `make ci` only typechecks `e2e/` and runs its unit tests.

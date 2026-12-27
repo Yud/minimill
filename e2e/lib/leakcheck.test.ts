@@ -1,0 +1,35 @@
+// The leak check must find a planted token, in each form it can take.
+import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { findLeaks } from './leakcheck.ts'
+
+const token = 'fake-token-0123456789abcdefghij'
+const b64 = (s: string) => Buffer.from(s).toString('base64')
+
+function scan(content: string, tokens = [token]) {
+  const dir = mkdtempSync(join(tmpdir(), 'leakcheck-'))
+  try {
+    mkdirSync(join(dir, 'sub'))
+    writeFileSync(join(dir, 'sub', 'file.txt'), content)
+    return findLeaks(dir, tokens).length
+  } finally {
+    rmSync(dir, { recursive: true })
+  }
+}
+
+test('finds a plain token', () => assert.equal(scan(`before ${token} after`), 1))
+test('finds a Basic header value, with the token at any offset', () => {
+  for (const user of ['u', 'us', 'user', 'x-access-token']) {
+    assert.equal(scan(`Authorization: Basic ${b64(`${user}:${token}`)}`), 1, user)
+  }
+})
+test('finds a token inside base64 of a longer text', () => {
+  for (const pad of ['', 'a', 'ab']) assert.equal(scan(b64(`${pad}${token}tail`)), 1, pad)
+})
+test('passes when the output holds only placeholders', () => {
+  assert.equal(scan(`e2e-placeholder-github-token ${b64('x:e2e-placeholder-github-token')}`), 0)
+})
+test('ignores an empty token', () => assert.equal(scan('anything', ['']), 0))
