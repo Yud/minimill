@@ -5,12 +5,29 @@ import (
 	"strings"
 )
 
-// usageText is the help of every command. A line that starts with
-// "  minimill " starts a command's entry: helpFor picks entries by it.
-const usageText = `minimill: a tiny, local software factory
+// overviewText is what `minimill --help` shows: one line per command or group.
+const overviewText = `minimill: a tiny, local software factory
 
-Usage:
-  minimill version                           show the version and the commit
+Usage: minimill <command>
+
+  start        run Minimill and open the GUI, until Ctrl-C
+  stop         stop the running Minimill
+  ui           open the GUI of the running Minimill
+  version      show the version and the commit
+
+  project      list, add, rename or remove projects
+  workflow     list a project's workflows, and accept changed ones
+  run          export a run's history, or start an agent session on it
+  config       check or show your settings
+  connector    list, check, build and test connectors
+  docs         print the guides to connectors and file formats
+
+minimill <command> --help shows a command's options.
+`
+
+// usageText is the help of each command. A line that starts with
+// "  minimill " starts a command's entry: helpFor picks entries by it.
+const usageText = `  minimill version                           show the version and the commit
   minimill start [--addr 127.0.0.1:7745]     run Minimill: workflows, the API and the GUI,
           [--no-ui] [--replace]              until Ctrl-C; opens the GUI. If one is already
                                              running, asks to stop it (--replace: don't ask)
@@ -43,12 +60,6 @@ Usage:
                                              check that it can authenticate
   minimill connector accept <project> <name> accept a custom connector's folder as it is
                                              now: the project's own, else the global one
-  minimill connector share <project> <name>  copy a project's connector to
-                                             ~/.minimill/connectors, accepted, for every
-                                             project; the project keeps its copy
-  minimill connector delete <project> <name> delete a custom connector's folder: the
-                                             project's own, else the global one, for
-                                             every project; settings that use it stay
   minimill connector new <name> [folder]     start a connector in the project's
                                              .minimill/connectors: go.mod, main.go,
                                              manifest.json and a copy of the SDK
@@ -77,7 +88,7 @@ func unknownCommand(name string) error {
 // itself must not run then: `stop --help` once stopped Minimill.
 func helpFor(args []string) (text string, asked bool, err error) {
 	if len(args) == 0 {
-		return usageText, true, nil
+		return overviewText, true, nil
 	}
 	var words []string // the command, such as "connector", "new"
 	if args[0] == "help" {
@@ -96,7 +107,7 @@ func helpFor(args []string) (text string, asked bool, err error) {
 		return "", false, nil
 	}
 	if len(words) == 0 {
-		return usageText, true, nil
+		return overviewText, true, nil
 	}
 	// `connector new my-name --help`: the most exact match, else the group.
 	for n := min(len(words), 2); n > 0; n-- {

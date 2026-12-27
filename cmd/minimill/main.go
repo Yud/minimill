@@ -75,7 +75,7 @@ func run(args []string) error {
 
 func connectorCmd(args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: minimill connector list [project] | check <repo> <name> | accept <project> <name> | share <project> <name> | delete <project> <name> | new <name> [folder] | test <name> [folder]")
+		return fmt.Errorf("usage: minimill connector list [project] | check <repo> <name> | accept <project> <name> | new <name> [folder] | test <name> [folder]")
 	}
 	switch args[0] {
 	case "list":
@@ -84,10 +84,6 @@ func connectorCmd(args []string) error {
 		return connectorCheck(args[1:], os.Stdout)
 	case "accept":
 		return connectorAcceptCmd(args[1:], os.Stdout)
-	case "share":
-		return connectorShareCmd(args[1:], os.Stdout)
-	case "delete":
-		return connectorDeleteCmd(args[1:], os.Stdout)
 	case "new":
 		return connectorNewCmd(args[1:], os.Stdout)
 	case "test":

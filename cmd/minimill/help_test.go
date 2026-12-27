@@ -1,6 +1,7 @@
 package main
 
 import (
+	"maps"
 	"strings"
 	"testing"
 )
@@ -11,10 +12,10 @@ func TestHelpFor(t *testing.T) {
 		want string // the help holds it
 		not  string // and doesn't hold this
 	}{
-		{"", "minimill connector new", "\x00"},
-		{"--help", "minimill connector new", "\x00"},
-		{"-h", "minimill connector new", "\x00"},
-		{"help", "minimill connector new", "\x00"},
+		{"", "build and test connectors", "minimill connector new"},
+		{"--help", "build and test connectors", "minimill connector new"},
+		{"-h", "build and test connectors", "minimill connector new"},
+		{"help", "build and test connectors", "minimill connector new"},
 		{"stop --help", "minimill stop", "minimill start"},
 		{"ui -h", "minimill ui", "minimill stop"},
 		{"help stop", "minimill stop", "minimill start"},
@@ -37,6 +38,26 @@ func TestHelpFor(t *testing.T) {
 	}
 	if _, asked, _ := helpFor([]string{"stop"}); asked {
 		t.Error("stop alone asks for no help")
+	}
+}
+
+// TestOverviewIsComplete: the overview and the full entries name the same
+// commands.
+func TestOverviewIsComplete(t *testing.T) {
+	overview := map[string]bool{}
+	for _, line := range strings.Split(overviewText, "\n") {
+		if strings.HasPrefix(line, "  ") {
+			overview[strings.Fields(line)[0]] = true
+		}
+	}
+	full := map[string]bool{}
+	for _, line := range strings.Split(usageText, "\n") {
+		if rest, ok := strings.CutPrefix(line, commandStart); ok {
+			full[strings.Fields(rest)[0]] = true
+		}
+	}
+	if !maps.Equal(overview, full) {
+		t.Errorf("overview: %v\nentries: %v", overview, full)
 	}
 }
 
