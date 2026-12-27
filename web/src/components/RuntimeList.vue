@@ -28,10 +28,10 @@ const done = (name: string) => (tests[name] && tests[name] !== 'running' ? (test
     <span class="mono">{{ r.name }}</span>
     <template v-if="r.error && missing(r)">
       <span><span class="error">Not installed</span> <span class="faint">· needs {{ missing(r) }} on your PATH</span></span>
-      <span v-if="r.install" class="install">
-        <span class="faint">Install:</span> <code>{{ r.install }}</code>
+      <span v-if="r.install_command" class="install">
+        <span class="faint">Install:</span> <code>{{ r.install_command }}</code>
         <Tip text="Copy the command">
-          <button type="button" class="icon small" :aria-label="`Copy the install command for ${r.name}`" @click="copyText(r.install)"><Copy :size="14" aria-hidden="true" /></button>
+          <button type="button" class="icon small" :aria-label="`Copy the install command for ${r.name}`" @click="copyText(r.install_command)"><Copy :size="14" aria-hidden="true" /></button>
         </Tip>
       </span>
     </template>

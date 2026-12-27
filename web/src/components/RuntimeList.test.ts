@@ -11,7 +11,7 @@ describe('RuntimeList', () => {
     const writeText = vi.fn(async () => {})
     vi.stubGlobal('navigator', { clipboard: { writeText } })
     const install = 'npm install -g some-acp'
-    const w = mount(RuntimeList, { props: { runtimes: [{ ...missing('codex', 'codex-acp'), install }] } })
+    const w = mount(RuntimeList, { props: { runtimes: [{ ...missing('codex', 'codex-acp'), install_command: install }] } })
     expect(w.text()).toContain('needs codex-acp on your PATH')
     expect(w.find('code').text()).toBe(install)
     await w.find('button[aria-label="Copy the install command for codex"]').trigger('click')

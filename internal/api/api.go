@@ -71,9 +71,9 @@ type Runtimes interface {
 	// Known lists the runtimes Minimill can start, by name.
 	Known() []string
 	Check(ctx context.Context, runtime string) error
-	// Install is the shell command that installs the runtime's adapter, or
+	// InstallCommand is the shell command that installs the runtime's adapter, or
 	// empty if it needs none.
-	Install(runtime string) string
+	InstallCommand(runtime string) string
 	// Logins lists the model logins the runtime takes in strict mode.
 	Logins(runtime string) []agent.LoginKind
 	// Test starts the runtime and opens a session without a prompt.
