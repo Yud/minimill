@@ -36,7 +36,15 @@ How it keeps your work safe:
 
 ## Install
 
-There are no prebuilt releases yet. Build from source:
+Run this on macOS or Linux (arm64 or amd64):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Yud/minimill/main/install.sh | sh
+```
+
+It downloads the latest release, checks its checksum and installs `minimill` to `~/.local/bin`. It tells you if that folder isn't on your `PATH`. To install a chosen version, add `-s -- 0.1.0` after `sh`. If the system isn't supported or the checksum is wrong, it stops and leaves any existing install alone.
+
+To build from source instead:
 
 ```sh
 git clone <this repository>
@@ -50,7 +58,7 @@ Put `bin/minimill` on your `PATH`, or run it from there. Without Node, `go build
 ## First run
 
 ```sh
-bin/minimill start
+minimill start      # from a source build: bin/minimill start
 ```
 
 Minimill runs until you press Ctrl-C, and opens the GUI at `http://127.0.0.1:7745`. The setup there asks you to:
@@ -79,7 +87,7 @@ Screenshots are coming.
 ## Current limits
 
 - It's an early version: commands, settings and file formats may change.
-- No prebuilt binaries or package-manager install. You build it yourself.
+- No package-manager install.
 - macOS and Linux only.
 - Agent steps use your own agent login, so they cost what that costs.
 - Codex and Grok Build still load the MCP servers (tool servers) from their own config files. Claude Code loads only Minimill's.
