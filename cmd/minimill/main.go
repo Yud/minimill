@@ -15,8 +15,12 @@ import (
 	"github.com/Yud/minimill/internal/connectors/builtin"
 )
 
-// version is set at build time with -ldflags "-X main.version=…".
-var version = "dev"
+// version and commit are set at build time with
+// -ldflags "-X main.version=… -X main.commit=…".
+var (
+	version = "dev"
+	commit  = "unknown"
+)
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -32,7 +36,7 @@ func run(args []string) error {
 	}
 	switch args[0] {
 	case "version":
-		fmt.Println("minimill", version)
+		fmt.Println("minimill", version, "("+commit+")")
 		return nil
 	case "start":
 		return startCmd(args[1:], os.Stdin, os.Stderr)
