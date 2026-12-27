@@ -383,6 +383,9 @@ type runtimeJSON struct {
 	// Error says why it can't start (its adapter isn't installed), or is
 	// empty.
 	Error string `json:"error,omitempty"`
+	// Install is the shell command that installs its adapter. It's only
+	// set when it can't start and there is an adapter to install.
+	Install string `json:"install,omitempty"`
 	// Logins are the model logins it takes in strict mode, if any.
 	Logins []agent.LoginKind `json:"logins,omitempty"`
 }
@@ -408,7 +411,7 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 		for _, name := range s.o.Runtimes.Known() {
 			rt := runtimeJSON{Name: name, Logins: s.o.Runtimes.Logins(name)}
 			if err := s.o.Runtimes.Check(r.Context(), name); err != nil {
-				rt.Error = err.Error()
+				rt.Error, rt.Install = err.Error(), s.o.Runtimes.Install(name)
 			} else if name == out.Runtime {
 				works = true
 			}

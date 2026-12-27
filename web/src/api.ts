@@ -442,7 +442,8 @@ export interface LoginKind {
 }
 
 export interface Setup {
-  runtimes: { name: string; error?: string; logins?: LoginKind[] }[]
+  /** `install` is the command that installs a missing adapter, if it has one. */
+  runtimes: { name: string; error?: string; install?: string; logins?: LoginKind[] }[]
   /** The default runtime in your settings. */
   runtime: string
   projects: number
