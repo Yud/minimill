@@ -53,3 +53,7 @@ To make a breaking change:
 4. Add sample files for the new version in `internal/config/testdata/formats/<kind>/v<N>/`, with `version: <N>`. Keep the older samples: `TestFormatSamples` loads each one, and one that no longer loads must fail with its changelog entry.
 
 The samples must use every field of the schema, which also covers rules that are in Go code and not in a schema. When you add a field, add it to a sample. The tool can't tell if a pattern change only widens the pattern: it flags any change, so add an entry or undo the change.
+
+## Releases
+
+`.github/workflows/release.yml` is started by hand on `main` with a version such as `0.1.0`. It checks the version and that CI passed, builds the GUI once, then four binaries (macOS and Linux, arm64 and amd64) with `CGO_ENABLED=0`. `minimill version` prints the version and the commit. It runs `e2e.yml` on the Linux amd64 binary, starts the arm64 Mac binary, attests the build, and makes a draft release. Then it waits for approval in the `release` environment, and publishes the draft without a rebuild. Publishing creates the tag `v<version>`, which `cmd/schemadiff` compares with later.
