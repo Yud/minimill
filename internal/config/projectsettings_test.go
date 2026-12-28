@@ -109,7 +109,7 @@ func TestProjectsMayShareASecret(t *testing.T) {
 
 func TestDefaultRuntime(t *testing.T) {
 	files := maps.Clone(runFiles)
-	files[".minimill/agents/dev.md"] = "---\nname: dev\n---\nYou write code.\n"
+	files["work/a/backend/.minimill/agents/dev.md"] = "---\nname: dev\n---\nYou write code.\n"
 	files["work/a/.minimill.yaml"] = "commands: { test: make test }\n"
 
 	f := accepted(t, files, "fix")
@@ -139,7 +139,7 @@ func TestDefaultRuntime(t *testing.T) {
 	}
 
 	// An agent's own runtime wins over the default; an override wins over both.
-	files[".minimill/agents/dev.md"] = "---\nname: dev\nruntime: cursor\n---\nYou write code.\n"
+	files["work/a/backend/.minimill/agents/dev.md"] = "---\nname: dev\nruntime: cursor\n---\nYou write code.\n"
 	f = accepted(t, files, "fix")
 	snap, _ = f.reg.Snapshot("backend", "fix", map[string]any{"ticket": "ABC-1"}, nil)
 	if a := snap.Agents["dev"]; a.Runtime != "cursor" {

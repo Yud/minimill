@@ -684,7 +684,7 @@ onBeforeUnmount(() => {
       <Field label="New name" class="rename">
         <input v-model="newName" class="mono" pattern="[a-z0-9]+(-[a-z0-9]+)*" @keydown.enter.prevent />
       </Field>
-      <p v-if="!doc?.overrides && doc?.used_by.length" class="faint">{{ doc.used_by.join(', ') }} {{ doc.used_by.length === 1 ? 'uses' : 'use' }} it, and will use the new name.</p>
+      <p v-if="doc?.used_by.length" class="faint">{{ doc.used_by.join(', ') }} {{ doc.used_by.length === 1 ? 'uses' : 'use' }} it, and will use the new name.</p>
     </ConfirmDialog>
 
     <ConfirmDialog v-model:open="deleteOpen" :title="`Delete workflow ${editing}?`" confirm-label="Delete" cancel-label="Keep it" danger :action="doDelete">

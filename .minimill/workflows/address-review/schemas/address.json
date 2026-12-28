@@ -1,0 +1,8 @@
+{
+  "type": "object",
+  "required": ["changed", "summary"],
+  "properties": {
+    "changed": { "type": "boolean", "description": "false when the review needed no change to the code" },
+    "summary": { "type": "string", "description": "what you changed, or why you didn't" }
+  }
+}

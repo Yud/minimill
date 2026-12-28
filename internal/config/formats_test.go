@@ -105,11 +105,18 @@ func loadSettingsSample(t *testing.T, kind, name string, data []byte) string {
 		write(filepath.Join(dir, "projects.yaml"), projects)
 		write(filepath.Join(dir, "triggers.yaml"), string(data))
 	}
-	r, err := config.New(config.Options{Home: home, Dir: dir, Changelog: currentChangelog(t), Builtin: fstest.MapFS{"workflows/w/workflow.yaml": &fstest.MapFile{Data: []byte("name: w\nworkspace: { source: new_branch }\nvars: { greeting: hi }\ninputs:\n  title: { type: string }\n  size: { type: number }\n  fast: { type: boolean }\nsteps:\n  - { id: a, shell: 'true' }\n")}}})
+	reg, err := config.New(config.Options{Home: home, Dir: dir, Changelog: currentChangelog(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return errorsOf(r.Validate())
+	if len(reg.Projects()) == 1 && reg.Projects()[0].Broken == "" {
+		_, err := reg.SaveWorkflow(reg.Projects()[0].Name, "w", contract.WorkflowEdit{Origin: contract.OriginProject, Files: wfFiles("name: w\nworkspace: { source: new_branch }\nvars: { greeting: hi }\ninputs:\n  title: { type: string }\n  size: { type: number }\n  fast: { type: boolean }\nsteps:\n  - { id: a, shell: 'true' }\n")})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	return errorsOf(reg.Validate())
 }
 
 func errorsOf(ps []contract.Problem) string {

@@ -346,7 +346,7 @@ func validImportName(kind, name string) bool {
 	return fs.ValidPath(name) && name != "." && !strings.Contains(name, "\\") && (kind == "prompt" || agentName.MatchString(name))
 }
 
-func excludedImport(k string) bool {
+func reservedDefinition(k string) bool {
 	switch k {
 	case "workflow:build-connector", "workflow:check-go", "workflow:connector-test-and-fix", "agent:connector-builder", "agent:chief-of-staff", "workflow:chief-of-staff":
 		return true
@@ -385,7 +385,7 @@ func importNames(tiers []Tier, kind string) ([]string, error) {
 		}
 		for _, file := range candidates {
 			name, ok := strings.CutSuffix(file, ext)
-			if !ok || !validImportName(kind, name) || excludedImport(kind+":"+name) {
+			if !ok || !validImportName(kind, name) || reservedDefinition(kind+":"+name) {
 				continue
 			}
 			u, _ := unitFor(kind, name)
@@ -413,7 +413,7 @@ func (p *importPlan) visit(kind, name string) error {
 	if !validImportName(kind, name) {
 		return invalidImport("invalid " + k)
 	}
-	if excludedImport(k) {
+	if reservedDefinition(k) {
 		return invalidImport(k + " isn't available for import")
 	}
 	p.targets[k] = ""
@@ -463,7 +463,7 @@ func (p *importPlan) choose(item contract.ImportItem, files []contract.WorkflowF
 	delete(p.overwrite, k)
 	requested, explicit := p.requested[k]
 	delete(p.requested, k)
-	if explicit && !validImportName(kind, requested) {
+	if explicit && (!validImportName(kind, requested) || reservedDefinition(kind+":"+requested)) {
 		return invalidImport("invalid name for " + name)
 	}
 	for n := 0; ; n++ {

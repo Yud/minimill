@@ -1,0 +1,21 @@
+{
+  "type": "object",
+  "required": ["approved", "findings"],
+  "properties": {
+    "approved": { "type": "boolean", "description": "true when nothing needs fixing before the change is pushed" },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["severity", "file", "problem", "fix"],
+        "properties": {
+          "severity": { "type": "string", "enum": ["high", "medium", "low"] },
+          "file": { "type": "string" },
+          "line": { "type": "integer" },
+          "problem": { "type": "string" },
+          "fix": { "type": "string" }
+        }
+      }
+    }
+  }
+}

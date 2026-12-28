@@ -34,7 +34,7 @@ func TestWorkflowOpenAndCheck(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if loop.Source.Origin != contract.OriginShared || len(loop.UsedBy) != 1 || loop.UsedBy[0] != "fix" {
+	if loop.Source.Origin != contract.OriginProject || len(loop.UsedBy) != 1 || loop.UsedBy[0] != "fix" {
 		t.Fatalf("test-loop: %+v", loop)
 	}
 	if _, err := f.reg.Workflow("backend", "nope"); !errors.Is(err, contract.ErrNotFound) {
@@ -144,25 +144,12 @@ func TestWorkflowSave(t *testing.T) {
 		t.Error("saved into the built-ins")
 	}
 
-	// A copy of yours in the project overrides it.
 	loop, _ := f.reg.Workflow("backend", "test-loop")
-	copied, err := f.reg.SaveWorkflow("backend", "test-loop", contract.WorkflowEdit{Origin: contract.OriginProject, Files: loop.Files})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if copied.Source.Origin != contract.OriginProject || copied.Overrides == nil || copied.Overrides.Origin != contract.OriginShared {
-		t.Errorf("copy: %+v", copied)
-	}
-
-	// Delete: yours can't go while fix uses it, unless the copy is left.
 	if err := f.reg.DeleteWorkflow("backend", contract.OriginProject, "test-loop", "sha256:old"); !errors.Is(err, contract.ErrChanged) {
 		t.Errorf("a stale delete: %v", err)
 	}
-	if err := f.reg.DeleteWorkflow("backend", contract.OriginProject, "test-loop", copied.Hash); err != nil {
-		t.Fatalf("deleting the copy: %v", err)
-	}
 	var inUse *contract.InUseError
-	if err := f.reg.DeleteWorkflow("backend", contract.OriginShared, "test-loop", loop.Hash); !errors.As(err, &inUse) || inUse.Workflows[0] != "fix" {
+	if err := f.reg.DeleteWorkflow("backend", contract.OriginProject, "test-loop", loop.Hash); !errors.As(err, &inUse) || inUse.Workflows[0] != "fix" {
 		t.Errorf("deleting one in use: %v", err)
 	}
 	if err := f.reg.DeleteWorkflow("backend", contract.OriginProject, "hello", edited.Hash); err != nil {

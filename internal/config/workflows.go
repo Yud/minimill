@@ -155,11 +155,15 @@ func (l *wfLoader) workflow(name string, from *contract.Position, at contract.Po
 	}
 	file := path.Join("workflows", name, "workflow.yaml")
 	tier, data, ok := l.find(file)
+	if ok && tier.Origin != contract.OriginBuiltin && reservedDefinition("workflow:"+name) {
+		l.add(contract.Position{File: path.Join(tier.Root, file)}, "name", "workflow %s is reserved by Minimill", name)
+		return nil
+	}
 	if !ok {
 		if from == nil {
-			l.add(contract.Position{}, "", "workflow %s not found in %s", name, l.where())
+			l.add(contract.Position{}, "", "workflow %s not found in %s. Use Import to add it", name, l.where())
 		} else {
-			l.add(*from, "uses", "workflow %s not found in %s", name, l.where())
+			l.add(*from, "uses", "workflow %s not found in %s. Use Import to add it", name, l.where())
 		}
 		return nil
 	}
@@ -643,7 +647,7 @@ func (c *wfCheck) file(yf *yamlFile, name string, loc []string, prompt bool) ([]
 			c.l.set.Versions["prompt:"+strings.TrimPrefix(clean, "shared/")] = hashBytes(b)
 			return b, true
 		}
-		c.l.add(yf.pos(loc), fieldPath(loc), "shared prompt %s not found in %s", file, c.l.where())
+		c.l.add(yf.pos(loc), fieldPath(loc), "shared prompt %s not found in %s. Use Import to add it", file, c.l.where())
 		return nil, false
 	}
 	if c.dir == "" {
@@ -654,6 +658,9 @@ func (c *wfCheck) file(yf *yamlFile, name string, loc []string, prompt bool) ([]
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			err = errors.New("not found")
+			if prompt {
+				err = errors.New("not found. Use Import to add the workflow with its prompt")
+			}
 		}
 		c.l.add(yf.pos(loc), fieldPath(loc), "%s: %v", path.Join(c.tier.Root, c.dir, clean), err)
 		return nil, false
@@ -972,7 +979,7 @@ func (c *wfCheck) pasted(yf *yamlFile, raw map[string]any, loc []string, name st
 	file := path.Join("steps", name+".yaml")
 	tier, data, ok := c.l.find(file)
 	if !ok {
-		c.l.add(yf.pos(append(append([]string{}, loc...), "step")), field+".step", "shared step %s not found in %s", name, c.l.where())
+		c.l.add(yf.pos(append(append([]string{}, loc...), "step")), field+".step", "shared step %s not found in %s. Use Import to add it", name, c.l.where())
 		return nil
 	}
 	c.l.set.Versions["step:"+name] = hashBytes(data)

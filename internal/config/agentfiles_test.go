@@ -32,8 +32,8 @@ func agentInfo(t *testing.T, f fixture, name string) contract.AgentInfo {
 func TestAgents(t *testing.T) {
 	f := accepted(t, runFiles, "fix")
 	dev := agentInfo(t, f, "dev")
-	if dev.Runtime != "claude-code" || dev.Source.Origin != contract.OriginShared || dev.Instructions != "You write code." ||
-		len(dev.UsedBy) != 1 || dev.UsedBy[0] != "fix" || dev.Hash == "" || dev.Overrides != nil {
+	if dev.Runtime != "claude-code" || dev.Source.Origin != contract.OriginProject || dev.Instructions != "You write code." ||
+		len(dev.UsedBy) != 1 || dev.UsedBy[0] != "fix" || dev.Hash == "" {
 		t.Fatalf("dev: %+v", dev)
 	}
 
@@ -83,23 +83,11 @@ func TestAgents(t *testing.T) {
 		t.Error("an invalid agent was written")
 	}
 
-	// A project copy of dev overrides yours; deleting it is fine (yours
-	// takes over), deleting yours then isn't (fix needs it).
-	mine, err := f.reg.SaveAgent("backend", contract.AgentEdit{Origin: contract.OriginProject, Name: "dev", Runtime: "claude-code", Instructions: "You write project code."})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if mine.Overrides == nil || mine.Overrides.Origin != contract.OriginShared || mine.UsedBy[0] != "fix" {
-		t.Errorf("override: %+v", mine)
-	}
 	if err := f.reg.DeleteAgent("backend", contract.OriginProject, "dev", "sha256:stale"); !errors.Is(err, contract.ErrChanged) {
 		t.Errorf("a stale delete: %v", err)
 	}
-	if err := f.reg.DeleteAgent("backend", contract.OriginProject, "dev", mine.Hash); err != nil {
-		t.Fatal(err)
-	}
 	var inUse *contract.InUseError
-	if err := f.reg.DeleteAgent("backend", contract.OriginShared, "dev", dev.Hash); !errors.As(err, &inUse) || inUse.Workflows[0] != "fix" {
+	if err := f.reg.DeleteAgent("backend", contract.OriginProject, "dev", dev.Hash); !errors.As(err, &inUse) || inUse.Workflows[0] != "fix" {
 		t.Errorf("deleting an agent fix needs: %v", err)
 	}
 	if err := f.reg.DeleteAgent("backend", contract.OriginProject, "reviewer", edited.Hash); err != nil {
@@ -123,7 +111,7 @@ func TestLimits(t *testing.T) {
 	}
 	files[".minimill/config.yaml"] += "limits: { agents: 3 }\n"
 	files["work/a/.minimill.yaml"] += "limits: { agents: 1 }\n"
-	files[".minimill/agents/dev.md"] = "---\nname: dev\nruntime: claude-code\nmax_running: 2\n---\nYou write code.\n"
+	files["work/a/backend/.minimill/agents/dev.md"] = "---\nname: dev\nruntime: claude-code\nmax_running: 2\n---\nYou write code.\n"
 	f := accepted(t, files, "fix")
 	s, err := f.reg.Settings(contract.RepoPath(filepath.Join(f.home, "work/a/backend")))
 	if err != nil {
@@ -136,7 +124,7 @@ func TestLimits(t *testing.T) {
 		t.Errorf("max_running: %+v", snap.Agents["dev"])
 	}
 	dev := agentInfo(t, f, "dev")
-	saved, err := f.reg.SaveAgent("backend", contract.AgentEdit{Origin: contract.OriginShared, Name: "dev", Runtime: "claude-code", Instructions: "You write code.", MaxRunning: dev.MaxRunning, Hash: dev.Hash})
+	saved, err := f.reg.SaveAgent("backend", contract.AgentEdit{Origin: contract.OriginProject, Name: "dev", Runtime: "claude-code", Instructions: "You write code.", MaxRunning: dev.MaxRunning, Hash: dev.Hash})
 	if err != nil || saved.MaxRunning != 2 {
 		t.Errorf("saved: %+v, %v", saved, err)
 	}

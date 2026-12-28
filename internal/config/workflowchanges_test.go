@@ -13,7 +13,7 @@ import (
 
 const (
 	lintLoopDir = "work/a/backend/.minimill/workflows/lint-loop"
-	testLoopDir = ".minimill/workflows/test-loop"
+	testLoopDir = "work/a/backend/.minimill/workflows/test-loop"
 )
 
 func wfFiles(yaml string) []contract.WorkflowFile {
@@ -108,7 +108,7 @@ func TestWorkflowChangesDelete(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	del := contract.WorkflowChange{Name: "test-loop", Origin: contract.OriginShared, Delete: true, Hash: loop.Hash}
+	del := contract.WorkflowChange{Name: "test-loop", Origin: contract.OriginProject, Delete: true, Hash: loop.Hash}
 
 	var inUse *contract.InUseError
 	if _, err := f.reg.ApplyWorkflowChanges("backend", []contract.WorkflowChange{del}); !errors.As(err, &inUse) || inUse.Workflows[0] != "fix" {

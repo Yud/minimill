@@ -1,0 +1,8 @@
+{
+  "type": "object",
+  "required": ["fixed", "summary"],
+  "properties": {
+    "fixed": { "type": "boolean", "description": "false when the failure isn't something to fix in this repo's code" },
+    "summary": { "type": "string", "description": "what you changed, or why you didn't" }
+  }
+}

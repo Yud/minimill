@@ -37,8 +37,7 @@ type Registry interface {
 
 	// Projects returns every project, including broken ones.
 	Projects() []Project
-	// Workflows lists the workflows a project can see: its own, yours and
-	// the built-ins, the first of each name winning.
+	// Workflows lists the project's workflows and the built-in connector builder.
 	Workflows(project string) ([]WorkflowInfo, error)
 	// Snapshot loads a workflow for a run on project, checks inputs and
 	// start-form vars, and returns what the run is frozen with. Problems
@@ -59,12 +58,9 @@ type Registry interface {
 	// accepted version to the current one; ErrNoChange if it has none.
 	ChangeDiff(project, kind, name string) (string, error)
 
-	// Agents lists the agents a project can use, each from the first
-	// place that has it (the project's, yours, the built-ins), with the
-	// workflows that use it.
+	// Agents lists the project's agents with their workflows, plus the built-in chief of staff.
 	Agents(project string) ([]AgentInfo, error)
-	// SaveAgent creates or edits an agent in the project's folder or
-	// yours. It's validated before it's written, and
+	// SaveAgent creates or edits an agent in the project's folder. It's validated before it's written, and
 	// accepted, since you made the edit. Editing needs the hash of the
 	// version you started from: ErrChanged if the file changed since;
 	// creating one that exists is ErrExists.
@@ -72,17 +68,15 @@ type Registry interface {
 	// DeleteAgent deletes an agent's file at the version you looked at
 	DeleteAgent(project string, origin Origin, name, hash string) error
 
-	// Workflow opens a workflow's folder for editing: the first place
-	// that has it (the project's, yours, the built-ins), checked as the
-	// files are now. ErrNotFound if no place has it.
+	// Workflow opens a workflow's folder for editing, checked as the files are now.
 	Workflow(project, name string) (WorkflowDoc, error)
 	// CheckWorkflow checks a draft of a workflow's folder as if it were
 	// saved in edit.Origin (empty: where it is now, or the project's
 	// folder for a new one), writing nothing: its problems, and the
 	// workflow as far as it parses, for the editor's diagram.
 	CheckWorkflow(project, name string, edit WorkflowEdit) (WorkflowCheck, error)
-	// SaveWorkflow writes a workflow's folder in the project's folder or
-	// yours: the files given, and text files left out are removed. It's
+	// SaveWorkflow writes a workflow in the project's folder and removes
+	// any text files left out. It's
 	// checked first (errors are returned as Problems) and accepted, since
 	// you made the edit. Editing needs the hash of the version you
 	// started from: ErrChanged if the folder changed since; creating one
@@ -125,7 +119,7 @@ type WorkflowChange struct {
 	// replaced (Undo). A set of only these is written even if what it puts
 	// back has errors, as it did before.
 	Restore bool `json:"restore,omitempty"`
-	// Origin is where it's saved: OriginProject or OriginShared.
+	// Origin is where it's saved: OriginProject.
 	Origin Origin         `json:"origin"`
 	Files  []WorkflowFile `json:"files,omitempty"`
 	Delete bool           `json:"delete,omitempty"`
@@ -190,9 +184,6 @@ type WorkflowDoc struct {
 	Files []WorkflowFile `json:"files"`
 	// Other are files that aren't text, which saving keeps.
 	Other []string `json:"other,omitempty"`
-	// Overrides is the workflow of the same name this one hides, such as
-	// a built-in, or nil.
-	Overrides *Source `json:"overrides,omitempty"`
 	// UsedBy are the workflows whose steps use it.
 	UsedBy []string `json:"used_by"`
 	WorkflowCheck
@@ -200,7 +191,7 @@ type WorkflowDoc struct {
 
 // WorkflowEdit is a workflow's folder as you save it.
 type WorkflowEdit struct {
-	// Origin is where it's saved: OriginProject or OriginShared.
+	// Origin is where it's saved: OriginProject.
 	Origin Origin         `json:"origin"`
 	Files  []WorkflowFile `json:"files"`
 	// Hash is the version you edited, or empty to create a new workflow.
@@ -229,9 +220,6 @@ type AgentInfo struct {
 	// Hash is the file's content hash: pass it back to edit or delete
 	// this version.
 	Hash string `json:"hash"`
-	// Overrides is the agent of the same name this one hides, such as a
-	// built-in, or nil.
-	Overrides *Source `json:"overrides,omitempty"`
 	// UsedBy are the workflows whose steps run it.
 	UsedBy   []string `json:"used_by"`
 	Problems Problems `json:"problems,omitempty"`
@@ -240,7 +228,7 @@ type AgentInfo struct {
 // AgentEdit is an agent as you save it. Its permissions, whose format
 // comes with policy, are kept as the file has them.
 type AgentEdit struct {
-	// Origin is where it's saved: OriginProject or OriginShared.
+	// Origin is where it's saved: OriginProject.
 	Origin      Origin `json:"origin"`
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`

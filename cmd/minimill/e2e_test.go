@@ -106,9 +106,8 @@ func TestConfigCommands(t *testing.T) {
 	if out, err := mm("config", "validate"); err != nil || !strings.Contains(out, "ok: 1 trigger(s)") {
 		t.Fatalf("validate: %v\n%s", err, out)
 	}
-	// The project's ticket-to-pr wins over the built-in one; the built-in
-	// child workflows are listed too.
-	if out, err := mm("workflow", "list", "backend"); err != nil || !regexp.MustCompile(`(?m)^ticket-to-pr\s+project`).MatchString(out) || !strings.Contains(out, "test-and-fix") {
+	// The list includes the project workflow and omits the shipped templates.
+	if out, err := mm("workflow", "list", "backend"); err != nil || !regexp.MustCompile(`(?m)^ticket-to-pr\s+project`).MatchString(out) || strings.Contains(out, "test-and-fix") {
 		t.Fatalf("list: %v\n%s", err, out)
 	}
 	repo := filepath.Join(home, "work/a/backend")

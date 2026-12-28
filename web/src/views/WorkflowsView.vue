@@ -232,7 +232,7 @@ onUnmounted(() => window.removeEventListener('focus', onFocus))
       :action="doDelete"
     >
       <p>Its folder goes: <span class="mono">{{ deleting?.source.path }}</span>. Past runs keep their own copy.</p>
-      <p v-if="!deleting?.overrides && deleting?.used_by?.length">
+      <p v-if="deleting?.used_by?.length">
         It can't be deleted while other workflows use it: {{ deleting.used_by.join(', ') }}.
       </p>
     </ConfirmDialog>

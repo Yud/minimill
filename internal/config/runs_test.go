@@ -46,13 +46,13 @@ steps:
   - { id: work, agent: dev, prompt: "Fix {{ inputs.ticket }}" }
   - { id: loop, uses: test-loop }
 `,
-	".minimill/workflows/test-loop/workflow.yaml": `
+	"work/a/backend/.minimill/workflows/test-loop/workflow.yaml": `
 name: test-loop
 vars: { verbose: false }
 steps:
   - { id: test, shell: "{{ repo.commands.test }}" }
 `,
-	".minimill/agents/dev.md": "---\nname: dev\nruntime: claude-code\n---\nYou write code.\n",
+	"work/a/backend/.minimill/agents/dev.md": "---\nname: dev\nruntime: claude-code\n---\nYou write code.\n",
 }
 
 // accepted builds a fixture and accepts the workflows, as you would with
@@ -178,9 +178,9 @@ func TestWorkflowsList(t *testing.T) {
 	for k, v := range runFiles {
 		files[k] = v
 	}
-	// A shared workflow with the project's name is hidden by the project's.
-	files[".minimill/workflows/fix/workflow.yaml"] = "name: fix\nworkspace: { source: new_branch }\nsteps:\n  - { id: other, shell: make }\n"
-	files[".minimill/workflows/broken/workflow.yaml"] = "name: broken\nid: wf_broken\nsteps: []\n"
+	// Global workflows stay out of the project's list.
+	files[".minimill/workflows/global/workflow.yaml"] = "name: global\nworkspace: { source: new_branch }\nsteps:\n  - { id: other, shell: make }\n"
+	files["work/a/backend/.minimill/workflows/broken/workflow.yaml"] = "name: broken\nid: wf_broken\nsteps: []\n"
 	files["work/a/backend/.minimill/workflows/follow/workflow.yaml"] = "name: follow\nworkspace: { source: work_item }\nsteps:\n  - { id: s, shell: make }\n"
 	f := accepted(t, files, "fix", "follow", "test-loop")
 	infos, err := f.reg.Workflows("backend")
@@ -229,10 +229,10 @@ func TestWorkflowListKeepsSourceWhenDependencyIsMissing(t *testing.T) {
 		"work/backend/.git/":                                    "",
 		"work/backend/.minimill/workflows/parent/workflow.yaml": "name: parent\nsteps:\n  - { id: child, uses: child }\n",
 	}, builtin)
-	if _, err := f.reg.AcceptWorkflow("backend", "parent"); err != nil {
-		t.Fatal(err)
+	f.write(t, ".minimill/"+child, string(builtin[child].Data))
+	if _, err := f.reg.RouteChild("backend", "", "child", nil); err == nil || !strings.Contains(err.Error(), "workflow child") || !strings.Contains(err.Error(), "Import") {
+		t.Fatalf("missing child: %v", err)
 	}
-	delete(builtin, child)
 
 	infos, err := f.reg.Workflows("backend")
 	if err != nil {

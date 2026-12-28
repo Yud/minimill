@@ -141,7 +141,7 @@ onUnmounted(() => window.removeEventListener('focus', onFocus))
     >
       <ul>
         <li>Its file is deleted: <code>{{ deleting?.source.path }}</code>.</li>
-        <li v-if="!deleting?.overrides && deleting?.used_by.length">It's used by {{ deleting.used_by.join(', ') }}, so it can't be deleted until they stop using it.</li>
+        <li v-if="deleting?.used_by.length">It's used by {{ deleting.used_by.join(', ') }}, so it can't be deleted until they stop using it.</li>
         <li>Past runs keep the copy they ran with, so their history stays readable.</li>
       </ul>
     </ConfirmDialog>

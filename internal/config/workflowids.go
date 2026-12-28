@@ -86,8 +86,7 @@ func currentID(tiers []Tier, name string) string {
 }
 
 // assignID gives a folder about to be written an id, unless it has one:
-// the one the workflow of that name has now (a customized built-in keeps
-// the built-in's), or a new one.
+// the one the workflow of that name has now, or a new one.
 func assignID(tiers []Tier, name string, files []contract.WorkflowFile) []contract.WorkflowFile {
 	if filesID(files) == "" {
 		id := currentID(tiers, name)

@@ -150,13 +150,6 @@ func (a args) files() ([]configc.WorkflowFile, error) {
 	return fs, nil
 }
 
-func (a args) origin() configc.Origin {
-	if b, _ := a["shared"].(bool); b {
-		return configc.OriginShared
-	}
-	return configc.OriginProject
-}
-
 func obj(props map[string]any, required ...string) map[string]any {
 	// Never null: an MCP client rejects the whole tool list for it.
 	if props == nil {
@@ -181,7 +174,6 @@ var (
 		"description": "Every text file of the workflow's folder, workflow.yaml first. Files left out are removed.",
 		"items":       obj(map[string]any{"path": str, "content": str}, "path", "content"),
 	}
-	shared = map[string]any{"type": "boolean", "description": "Save in your shared folder (~/.minimill), for every project, instead of this project's .minimill. Default false."}
 )
 
 // tools are the session's own tools, for one project's conversation.
@@ -273,7 +265,7 @@ func (c *Chief) tools(project string, cv *conv) []agent.Tool {
 				b, err := api.do(http.MethodGet, "/workflows/"+url.PathEscape(name), nil)
 				return indent(b, "workflows", "hash"), err
 			}),
-		tool("check_workflow", "Check a draft of a workflow's folder without saving it. Returns its problems, or says it has none.", obj(map[string]any{"name": str, "files": files, "shared": shared}, "name", "files"),
+		tool("check_workflow", "Check a draft of a workflow's folder without saving it. Returns its problems, or says it has none.", obj(map[string]any{"name": str, "files": files}, "name", "files"),
 			func(api apiClient, a args) (string, error) {
 				name, err := a.need("name")
 				if err != nil {
@@ -283,7 +275,7 @@ func (c *Chief) tools(project string, cv *conv) []agent.Tool {
 				if err != nil {
 					return "", err
 				}
-				return checkWorkflow(api, name, configc.WorkflowEdit{Origin: a.origin(), Files: fs})
+				return checkWorkflow(api, name, configc.WorkflowEdit{Origin: configc.OriginProject, Files: fs})
 			}),
 		tool("list_agents", "The project's agents: runtime, model, instructions, where each comes from.", obj(nil),
 			func(api apiClient, _ args) (string, error) {
@@ -396,7 +388,7 @@ func (c *Chief) tools(project string, cv *conv) []agent.Tool {
 			return transcript.Page(text, offset, given, attempt), nil
 		}),
 		tool("propose_workflow", "Propose a new or changed workflow as one change: its whole folder, the child workflows (used with uses:, or run by a route step's run:) it creates, changes or deletes, and the agents it creates or changes. It's checked as a whole first; fix any errors and propose again. The human applies it all with a button, and can undo it.", obj(map[string]any{
-			"name": str, "summary": map[string]any{"type": "string", "description": "What it changes, in a sentence or two."}, "files": files, "shared": shared,
+			"name": str, "summary": map[string]any{"type": "string", "description": "What it changes, in a sentence or two."}, "files": files,
 			"agents": map[string]any{
 				"type":        "array",
 				"description": "Agents the change creates or changes, each whole, as for propose_agent (get_agent shows the current one; keep its description, model and other settings unless you change them). Leave out those that don't change.",
@@ -437,7 +429,7 @@ func (c *Chief) tools(project string, cv *conv) []agent.Tool {
 					return "", fmt.Errorf("this conversation is about the workflow %s: propose changes to it and its child workflows only", wf)
 				}
 			}
-			cs, err := c.changeSet(api, c.keyOf(cv), name, a.origin(), fs, a)
+			cs, err := c.changeSet(api, c.keyOf(cv), name, configc.OriginProject, fs, a)
 			if err != nil {
 				return "", err
 			}
@@ -471,7 +463,7 @@ func (c *Chief) tools(project string, cv *conv) []agent.Tool {
 			"runtime":      map[string]any{"type": "string", "description": "claude-code, codex or grok; empty for the project's default."},
 			"model":        str,
 			"instructions": map[string]any{"type": "string", "description": "The agent's own prompt: who it is and how it works."},
-			"max_running":  integer, "shared": shared,
+			"max_running":  integer,
 			"disable_tools": map[string]any{"type": "array", "items": str,
 				"description": "The tools it doesn't get: a connector (linear), its reads or writes (notion.read, notion.write), minimill for all of Minimill's optional tools, or one of them (minimill.ask_human, minimill.pause, minimill.report_progress). Everything else is on. This limits tools, not access: the agent may still reach a service through an external MCP or the shell. Leave it out to keep the agent's; an empty list turns all back on."},
 			"disable_external_mcps": map[string]any{"type": "boolean",
@@ -494,7 +486,7 @@ func (c *Chief) tools(project string, cv *conv) []agent.Tool {
 				return "", err
 			}
 			edit := configc.AgentEdit{
-				Origin: a.origin(), Name: name, Description: a.str("description"), Runtime: a.str("runtime"),
+				Origin: configc.OriginProject, Name: name, Description: a.str("description"), Runtime: a.str("runtime"),
 				Model: a.str("model"), Instructions: instructions, MaxRunning: maxRunning,
 			}
 			b, err := api.do(http.MethodGet, "/agents", nil)
