@@ -30,7 +30,7 @@ export function fixWorkflowMessage(n: Pick<WorkflowNotice, 'name' | 'problem'>):
 // navigation to the editor, which takes it once.
 let pendingAsk: { project: string; name: string; text: string } | undefined
 
-/** Leaves a message for the chat in a workflow's editor, for you to read and send. */
+/** Leaves a message for the chat in a workflow's editor, which sends it when it opens. */
 export function askAboutWorkflow(project: string, name: string, text: string) {
   pendingAsk = { project, name, text }
 }

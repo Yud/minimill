@@ -73,13 +73,18 @@ it('folds the problems of a workflow an update broke', async () => {
       Response.json(
         url.startsWith('/api/workflow-notices')
           ? [{ project: 'app', id: 'wf_a', name: 'ship', problem: 'ship/workflow.yaml:3: no workflow kid\nship/workflow.yaml:5: no agent dev', created_at: '2026-12-02T10:00:00Z' }]
-          : [],
+          : url.startsWith('/api/projects')
+            ? [{ id: 'prj_a', name: 'app', path: '/work/app' }]
+            : [],
       ),
     ),
   )
-  const { w, button } = await home()
+  const { w, router, button } = await home()
   expect(w.text()).toContain('ship no longer loads')
   expect(w.text()).not.toContain('no workflow kid')
   await button('2 problems').trigger('click')
   expect(w.text()).toContain('no workflow kid')
+  await button('Ask Minimill to fix it').trigger('click')
+  await flushPromises()
+  expect(router.currentRoute.value.query).toEqual({ project: 'prj_a', name: 'ship' })
 })

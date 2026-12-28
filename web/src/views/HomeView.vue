@@ -22,6 +22,7 @@ import { errorWords, fullDate, readable, runLabel, stamp, took } from '../format
 import MarkdownText from '../components/MarkdownText.vue'
 import { continueTip, homeWaitText } from '../waitWords'
 import { groupHome, kindLabel } from '../home'
+import { projectID } from '../project'
 import { uniqueResources } from '../resources'
 import { useLive } from '../live'
 import { toast } from '../toast'
@@ -49,8 +50,9 @@ const now = ref(new Date())
 const notices = ref<WorkflowNotice[]>([])
 const shownNotices = computed(() => notices.value.filter((n) => !project.value || n.project === project.value || projects.value.find((p) => p.id === project.value)?.name === n.project))
 function fixWorkflow(n: WorkflowNotice) {
-  askAboutWorkflow(n.project, n.name, fixWorkflowMessage(n))
-  void router.push({ path: '/workflows/edit', query: { project: n.project, name: n.name } })
+  const id = projectID(n.project, projects.value) // the notice has its name
+  askAboutWorkflow(id, n.name, fixWorkflowMessage(n))
+  void router.push({ path: '/workflows/edit', query: { project: id, name: n.name } })
 }
 
 const loaded = ref(false)

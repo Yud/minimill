@@ -55,17 +55,21 @@ function fail(e: unknown) {
   error.value = e instanceof Error ? e.message : String(e)
 }
 
-function set(c: Conversation) {
-  if (c.project !== props.project) return
+// asked is the project the request was for: an answer that comes after a
+// switch to another project is dropped. Don't compare with c.project: that's
+// always the id, and a link can name the project.
+function set(c: Conversation, asked: string) {
+  if (asked !== props.project) return
   conv.value = c
   emit('conversation', c)
 }
 
 async function load() {
-  if (!props.project) return
+  const p = props.project
+  if (!p) return
   try {
-    const c = (await api.chief(props.project, topic.value)).data
-    if ((c.topic ?? '') === topic.value) set(c)
+    const c = (await api.chief(p, topic.value)).data
+    if ((c.topic ?? '') === topic.value) set(c, p)
   } catch (e) {
     fail(e)
   }
@@ -96,10 +100,11 @@ watch(
 async function send() {
   const t = text.value.trim()
   if (!t || busy.value || sending.value || !props.project) return
+  const p = props.project
   sending.value = true
   error.value = undefined
   try {
-    set((await api.chiefSend(props.project, t, { path: route.fullPath, ...props.context }, topic.value)).data)
+    set((await api.chiefSend(p, t, { path: route.fullPath, ...props.context }, topic.value)).data, p)
     text.value = ''
     pinned = true
   } catch (e) {
@@ -117,31 +122,34 @@ function onKey(e: KeyboardEvent) {
 }
 
 async function stop() {
+  const p = props.project
   try {
-    set((await api.chiefCancel(props.project, topic.value)).data)
+    set((await api.chiefCancel(p, topic.value)).data, p)
   } catch (e) {
     fail(e)
   }
 }
 
 async function reset() {
-  set((await api.chiefReset(props.project, topic.value)).data)
+  const p = props.project
+  set((await api.chiefReset(p, topic.value)).data, p)
   error.value = undefined
 }
 
 async function act(id: string, what: 'apply' | 'undo' | 'discard') {
+  const p = props.project
   acting.value = id
   error.value = undefined
   try {
     const call = what === 'apply' ? api.chiefApply : what === 'undo' ? api.chiefUndo : api.chiefDiscard
-    const c = (await call(props.project, id, topic.value)).data
+    const c = (await call(p, id, topic.value)).data
     if (what === 'apply') {
       // Applying a new workflow's first proposal moves the conversation:
       // whoever shows it follows.
       conv.value = c
       emit('applied', c, id)
     } else {
-      set(c)
+      set(c, p)
       if (what === 'undo') emit('undone', c, id)
     }
   } catch {
@@ -167,7 +175,7 @@ let timer: ReturnType<typeof setTimeout> | undefined
 let unsubscribe: (() => void) | undefined
 onMounted(() => {
   unsubscribe = events().onNotice((n) => {
-    if (n.type === 'reconnect' || (n.type === 'chief' && n.project === props.project && (n.topic ?? '') === topic.value)) {
+    if (n.type === 'reconnect' || (n.type === 'chief' && (n.project === props.project || n.project === conv.value?.project) && (n.topic ?? '') === topic.value)) {
       clearTimeout(timer)
       timer = setTimeout(load, 50)
     }
@@ -183,6 +191,18 @@ onUnmounted(() => {
 
 defineExpose({
   focus: () => input.value?.focus(),
+  /**
+   * Sends a message. Not again if it was the last one you sent and it was
+   * answered or is being answered: the chat shows that. While the chat is
+   * busy with another, the message waits in the box.
+   */
+  async say(t: string) {
+    text.value = t
+    await load()
+    const said = conv.value?.messages ?? []
+    if (said.at(-1)?.role !== 'error' && said.findLast((m) => m.role === 'user')?.text === t) text.value = ''
+    else await send()
+  },
   /** Starts a message for you to finish and send: the cursor goes to its end. */
   ask(start: string) {
     text.value = start
