@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
-import { api, type InboxItem, type Project, type Run, type WorkflowNotice, type WorkItem } from '../api'
+import { api, type InboxItem, type Project, type RouteWait, type Run, type WorkflowNotice, type WorkItem } from '../api'
 import { askAboutWorkflow, fixWorkflowMessage } from '../chief'
 import { Clock, Inbox, XCircle } from 'lucide-vue-next'
 import CutText from '../components/CutText.vue'
@@ -130,9 +130,9 @@ async function retryNotice(id: number) {
   }
 }
 
-async function continueAnyway(run: string) {
+async function continueAnyway(run: string, wait: RouteWait) {
   try {
-    await api.markDone(run)
+    await api.markDone(run, wait)
   } catch (e) {
     toast(`Couldn't continue: ${e instanceof Error ? e.message : String(e)}`, 'bad')
   }
@@ -260,7 +260,7 @@ onUnmounted(() => {
             <span class="faint tnum">Waiting since {{ stamp(r.route_wait?.since, now) }}</span>
           </Tip>
           <Tip v-if="r.route_wait?.reason" :text="continueTip(r.route_wait)">
-            <button @click.stop="continueAnyway(r.id)">Continue anyway</button>
+            <button @click.stop="continueAnyway(r.id, r.route_wait!)">Continue anyway</button>
           </Tip>
           <button v-else @click.stop="goTo(r.id)">Open</button>
         </div>

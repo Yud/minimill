@@ -53,6 +53,21 @@ type routeMsg struct {
 	// failed child's notice.
 	Item   int64  `json:"item,omitempty"`
 	Choice string `json:"choice,omitempty"`
+	// For mark done: the wait you saw, by its step and when it started.
+	Step  int64     `json:"step,omitempty"`
+	Since time.Time `json:"since,omitzero"`
+}
+
+// inWait says whether the run is still in the wait a mark done is for. A
+// message can stay queued after its wait ended, for example from a double
+// click, and must not end the next wait.
+func (r *runState) inWait(name string, msg routeMsg) (bool, error) {
+	return dbos.RunAsStep(r.ctx, func(cx context.Context) (bool, error) {
+		waits, err := r.c.o.Store.ReadModel().RouteWaits(cx)
+		return slices.ContainsFunc(waits, func(w store.RouteWait) bool {
+			return w.Run == r.run && int64(w.Step) == msg.Step && w.StartedAt.Equal(msg.Since)
+		}), err
+	}, dbos.WithStepName(name))
 }
 
 // retryNote starts the note of a row that runs a failed child again.
@@ -165,6 +180,13 @@ func (r *runState) route(f *frame, s *configc.Step, ref store.StepRef, name stri
 			round++
 			end, err = r.routeCase(f, s, step, an, round, rt.i, rt.ev, retryNote+rt.note, retries)
 		case routeMarkDone:
+			ok, err := r.inWait(fmt.Sprintf("%s.inwait%d", an, seq), msg)
+			if err != nil {
+				return nil, err
+			}
+			if !ok {
+				continue // for a wait that is over
+			}
 			end = &routeEnd{outcome: configc.OutcomeMarkedDone}
 		case routeAnswer:
 			if msg.Item != asked || asked == 0 {

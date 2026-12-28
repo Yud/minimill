@@ -1077,7 +1077,9 @@ export const api = {
   /** Runs a route step's failed child again, from its notice; the notice closes. */
   retryChild: (item: number) => call<void>('POST', `/api/inbox/${item}/retry`, {}),
   /** Ends a run's waiting route step with the outcome marked_done. */
-  markDone: (run: string) => call<void>('POST', `/api/runs/${encodeURIComponent(run)}/mark-done`, {}),
+  /** Ends the wait you see. The daemon refuses if the run has moved on from it. */
+  markDone: (run: string, wait: RouteWait) =>
+    call<void>('POST', `/api/runs/${encodeURIComponent(run)}/mark-done`, { step: wait.step, since: wait.since }),
   /** Closes a work item no run owns, such as a PR a person opened. */
   closeWorkItem: (key: string) => call<void>('POST', '/api/work-items/close', { key }),
 

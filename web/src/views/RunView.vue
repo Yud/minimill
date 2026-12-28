@@ -222,7 +222,8 @@ async function doRestart() {
   await router.push(`/runs/${encodeURIComponent(data.id)}`)
 }
 async function doMarkDone() {
-  await api.markDone(props.id)
+  if (!routeWait.value) return
+  await api.markDone(props.id, routeWait.value)
   await reload()
 }
 async function doCancel() {

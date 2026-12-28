@@ -485,7 +485,10 @@ func (r *runState) waitLoop(wn string, step store.StepID, attempt int, start tim
 				return "It happened: " + happenedNote(e) + ".", nil
 			}, dbos.WithStepName(fmt.Sprintf("%s.event%d", wn, seq)))
 		case routeMarkDone:
-			note, err = carryOn()
+			var ok bool
+			if ok, err = r.inWait(fmt.Sprintf("%s.inwait%d", wn, seq), msg); err == nil && ok {
+				note, err = carryOn()
+			}
 		case routeAnswer:
 			switch {
 			case asked == 0 || msg.Item != asked:

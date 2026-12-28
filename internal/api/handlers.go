@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Yud/minimill/internal/contracts/agent"
 	"github.com/Yud/minimill/internal/contracts/base"
@@ -987,9 +988,17 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request) {
 	s.done(w, s.o.Core.Answer(r.Context(), item, req))
 }
 
-// markDone ends a run's waiting route step with marked_done.
+// markDone ends the wait you saw: a route step's, with marked_done, or an
+// agent's. step and since are the ones in the run's route_wait.
 func (s *Server) markDone(w http.ResponseWriter, r *http.Request) {
-	s.done(w, s.o.Core.MarkDone(r.Context(), r.PathValue("run")))
+	var req struct {
+		Step  int64     `json:"step"`
+		Since time.Time `json:"since"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	s.done(w, s.o.Core.MarkDone(r.Context(), r.PathValue("run"), req.Step, req.Since))
 }
 
 func (s *Server) dismiss(w http.ResponseWriter, r *http.Request) {
