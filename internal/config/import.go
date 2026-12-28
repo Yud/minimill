@@ -16,6 +16,7 @@ import (
 
 	"github.com/goccy/go-yaml/ast"
 	"github.com/goccy/go-yaml/parser"
+	"github.com/goccy/go-yaml/token"
 
 	contract "github.com/Yud/minimill/internal/contracts/config"
 )
@@ -606,6 +607,13 @@ func (p *importPlan) references(text string) (string, error) {
 		}
 		if target := p.targets[kind+":"+name]; target != name {
 			value.Value = prefix + target
+			if kind == "prompt" {
+				// A prompt's name can hold YAML punctuation, which unquoted
+				// could end the value and add fields to the step.
+				quoted := *value.Token
+				quoted.Type = token.DoubleQuoteType
+				value.Token = &quoted
+			}
 			changed = true
 		}
 	}

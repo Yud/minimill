@@ -495,3 +495,77 @@ func TestImportEditedTargets(t *testing.T) {
 		}
 	}
 }
+
+func importHashes(p contract.ImportPreview) map[string]string {
+	out := map[string]string{}
+	for _, i := range p.Items {
+		out[i.Kind+":"+i.Name] = i.SourceHash
+	}
+	return out
+}
+
+// A prompt's new name stays one value, whatever punctuation it holds.
+func TestImportPromptPunctuation(t *testing.T) {
+	for _, target := range []string{"x.md, timeout: 1s", "x.md #c", `it's "x".md`} {
+		t.Run(target, func(t *testing.T) {
+			f := newFixtureWith(t, map[string]string{
+				".minimill/projects.yaml": "- { path: ~/work/app }\n", "work/app/.git/": "",
+				"work/app/.minimill/prompts/x.md": "existing",
+			}, fstest.MapFS{
+				"workflows/fix/workflow.yaml": {Data: []byte("name: fix\nsteps:\n  - { id: work, agent: dev, prompt_file: shared/p.md }\n")},
+				"agents/dev.md":               {Data: []byte("---\nname: dev\n---\nAgent\n")},
+				"prompts/p.md":                {Data: []byte("Imported")},
+			})
+			req := contract.ImportRequest{Source: "builtin", Kind: "workflow", Name: "fix", Targets: map[string]string{"prompt:p.md": target}}
+			preview, err := f.reg.Import("app", req, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.SourceHashes = importHashes(preview)
+			result, err := f.reg.Import("app", req, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			name := result.Items[len(result.Items)-1].Target
+			doc, err := f.reg.Workflow("app", name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			step := doc.Workflows[name].Steps[0]
+			if step.Agent.Prompt != "Imported" || step.Timeout != "" {
+				t.Fatalf("%+v", step)
+			}
+		})
+	}
+}
+
+// Saving a step or prompt over another name checks the workflows that use
+// that name, also one that only its accepted version uses.
+func TestImportRenamedOverwriteBreaksUser(t *testing.T) {
+	const dir = "work/app/.minimill/"
+	for _, acceptedOnly := range []bool{false, true} {
+		f := newFixtureWith(t, map[string]string{
+			".minimill/projects.yaml": "- { path: ~/work/app }\n", "work/app/.git/": "",
+			dir + "steps/old.yaml":               "inputs: { a: { type: string } }\nstep: { shell: echo }\n",
+			dir + "workflows/user/workflow.yaml": "name: user\nsteps: [{ id: work, step: old, with: { a: hi } }]\n",
+		}, fstest.MapFS{"steps/help.yaml": {Data: []byte("step: { shell: new }\n")}})
+		if _, err := f.reg.AcceptWorkflow("app", "user"); err != nil {
+			t.Fatal(err)
+		}
+		if acceptedOnly {
+			if err := os.Remove(filepath.Join(f.home, dir, "workflows/user/workflow.yaml")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		req := contract.ImportRequest{Source: "builtin", Kind: "step", Name: "help", Targets: map[string]string{"step:help": "old"}}
+		preview, err := f.reg.Import("app", req, true)
+		if err != nil || !slices.Equal(preview.Items[0].Users, []string{"user"}) {
+			t.Fatalf("%+v %v", preview, err)
+		}
+		req.SourceHashes = importHashes(preview)
+		req.Overwrite = map[string]string{"step:help": preview.Items[0].ClashHash}
+		if _, err := f.reg.Import("app", req, false); err == nil || !strings.Contains(err.Error(), `no input "a"`) {
+			t.Fatalf("accepted only: %v: the overwrite broke user: %v", acceptedOnly, err)
+		}
+	}
+}

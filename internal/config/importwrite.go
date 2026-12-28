@@ -72,13 +72,12 @@ func (r *Registry) checkImport(p contract.Project, plan *importPlan, stage Tier)
 		}
 	}
 	for _, item := range plan.Items {
-		if item.Target != item.Name || item.Kind != "step" && item.Kind != "prompt" {
+		if item.ClashHash == "" || item.Kind != "step" && item.Kind != "prompt" {
 			continue
 		}
-		if item.ClashHash == "" {
-			continue
-		}
-		k := item.Kind + ":" + item.Name
+		// The workflows that use the name it's saved as, which can differ from
+		// its name in the source.
+		k := item.Kind + ":" + item.Target
 		for _, user := range plan.acceptedUsers[k] {
 			if ps := checkLoad(append([]Tier{stage}, plan.accepted...), user, r.loadOptions()).Problems.Errors(); ps != nil {
 				return ps
