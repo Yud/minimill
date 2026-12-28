@@ -40,8 +40,9 @@ type fakeGitLab struct {
 	reviewers map[int][]map[string]any
 	approvers map[int][]string
 	// jobs are a pipeline's failed jobs, notes a merge request's.
-	jobs  map[int64][]map[string]any
-	notes map[int][]map[string]any
+	jobs           map[int64][]map[string]any
+	notesForbidden bool
+	notes          map[int][]map[string]any
 	// discussions and traces serve the reads.
 	discussions []map[string]any
 	traces      map[int64]string
@@ -130,7 +131,14 @@ func (f *fakeGitLab) handler(t *testing.T) http.Handler {
 		}
 		reply(w, map[string]any{"approved_by": by})
 	})
-	handle("GET "+p+"/merge_requests/{iid}/notes", func(w http.ResponseWriter, r *http.Request) { reply(w, f.notes[iid(r)]) })
+	handle("GET "+p+"/merge_requests/{iid}/notes", func(w http.ResponseWriter, r *http.Request) {
+		if f.notesForbidden {
+			w.WriteHeader(http.StatusForbidden)
+			reply(w, map[string]string{"message": "requires Work Item: Read"})
+			return
+		}
+		reply(w, f.notes[iid(r)])
+	})
 	// dana and ada are developers; lee is a guest.
 	handle("GET "+p+"/members/all", func(w http.ResponseWriter, r *http.Request) {
 		levels := map[string]int{"dana": 30, "ada": 40, "lee": 10}

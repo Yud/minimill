@@ -77,6 +77,14 @@ func TestPollComparesSnapshots(t *testing.T) {
 		t.Fatalf("running: %v", ids(evs))
 	}
 
+	// A denied comments read must leave the previous snapshot available for retry.
+	set(func() { gl.notesForbidden = true })
+	_, err := h.Poll(ctx, "acme", "gitlab", []connector.Watch{watch(allEvents...)}, cursor)
+	if connector.KindOf(err) != connector.ErrInvalidInput || !strings.Contains(err.Error(), "requires Work Item: Read") {
+		t.Fatalf("forbidden notes: %v", err)
+	}
+	set(func() { gl.notesForbidden = false })
+
 	// Failed, with the jobs that failed (not those allowed to).
 	set(func() {
 		gl.mrs[7] = glMR("opened", "aaa1", "aaa1", "failed")

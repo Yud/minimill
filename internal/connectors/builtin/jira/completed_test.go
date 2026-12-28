@@ -95,9 +95,11 @@ func TestPollCompleted(t *testing.T) {
 // failure fails the poll, so the wait isn't lost.
 func TestPollCompletedMissingIssue(t *testing.T) {
 	keys := regexp.MustCompile(`"([A-Z]+-[0-9]+)"`)
+	requests := 0
 	status := http.StatusBadRequest
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /rest/api/3/search/jql", func(w http.ResponseWriter, r *http.Request) {
+		requests++
 		var found []string
 		for _, m := range keys.FindAllStringSubmatch(r.URL.Query().Get("jql"), -1) {
 			if m[1] == "ACME-3" {
@@ -124,6 +126,12 @@ func TestPollCompletedMissingIssue(t *testing.T) {
 	}
 	if fmt.Sprint(got) != "[jira:ACME-1 jira:ACME-2 jira:ACME-4 jira:ACME-5]" {
 		t.Fatalf("events = %v", got)
+	}
+
+	status = http.StatusForbidden
+	requests = 0
+	if _, err := h.Poll(context.Background(), "acme", "jira", watches, nil); err == nil || !strings.Contains(err.Error(), "403") || requests != 1 {
+		t.Fatalf("denied search: got %d requests and error %v, want one request and a 403", requests, err)
 	}
 
 	status = http.StatusServiceUnavailable

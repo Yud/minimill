@@ -10,6 +10,7 @@ package jira
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -729,7 +730,11 @@ func (c *Connector) pollWatched(ctx context.Context, api *httpapi.Client, cfg Co
 // two until the missing keys are on their own.
 func (c *Connector) searchKeys(ctx context.Context, api *httpapi.Client, cfg Config, keys []string) ([]apiIssue, error) {
 	issues, _, err := c.search(ctx, api, cfg, searchFields, pageSize, `key in ("`+strings.Join(keys, `","`)+`")`)
-	if err == nil || connectorsdk.KindOf(err) != connectorsdk.ErrInvalidInput {
+	var failure *connectorsdk.Error
+	if !errors.As(err, &failure) || failure.HTTPStatus != http.StatusBadRequest ||
+		!slices.ContainsFunc(keys, func(key string) bool {
+			return strings.Contains(failure.Message, "issue with key '"+key+"' does not exist")
+		}) {
 		return issues, err
 	}
 	if len(keys) == 1 {

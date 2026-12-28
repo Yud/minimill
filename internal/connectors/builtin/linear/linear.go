@@ -1254,7 +1254,7 @@ func errorOf(resp *http.Response, errs []gqlError) error {
 		return &connectorsdk.Error{Kind: connectorsdk.ErrUnauthorized, Message: msg}
 	case e.Extensions.Code == "FORBIDDEN" || resp.StatusCode == http.StatusForbidden:
 		// The key works but can't see it: re-resolving won't help.
-		return &connectorsdk.Error{Kind: connectorsdk.ErrNotFound, Message: msg + " (the API key may lack access)"}
+		return &connectorsdk.Error{Kind: connectorsdk.ErrInvalidInput, Message: msg + " (the API key may lack access)"}
 	case strings.Contains(strings.ToLower(e.Message), "not found"):
 		return &connectorsdk.Error{Kind: connectorsdk.ErrNotFound, Message: msg}
 	case resp.StatusCode >= 500:
