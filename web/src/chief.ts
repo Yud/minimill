@@ -127,7 +127,7 @@ export function shownMessages(messages: ChiefMessage[]): ChiefMessage[] {
   return messages.filter((m) => m.role !== 'assistant' || !!m.text?.trim())
 }
 
-export const kindLabel: Record<Proposal['kind'], string> = { workflow: 'Workflow', agent: 'Agent', settings: 'Settings', trigger: 'Trigger' }
+export const kindLabel: Record<Proposal['kind'], string> = { workflow: 'Workflow', agent: 'Agent', settings: 'Settings', trigger: 'Trigger', import: 'Import' }
 
 /**
  * The conversation for a workflow being created in this tab: new:<id>,

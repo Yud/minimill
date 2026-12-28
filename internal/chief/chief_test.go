@@ -217,6 +217,14 @@ func (a *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	p := "/api/projects/" + shopID
 	switch r.Method + " " + r.URL.Path {
+	case "POST " + p + "/imports/preview":
+		reply(200, configc.ImportPreview{Items: []configc.ImportItem{
+			{Kind: "agent", Name: "review", Target: "review-builtin", SourceHash: "agent-v1"},
+			{Kind: "workflow", Name: "ticket-to-pr", Target: "ticket-to-pr", SourceHash: "workflow-v1"},
+		}})
+	case "POST " + p + "/imports":
+		a.saves = append(a.saves, string(body))
+		reply(200, configc.ImportPreview{})
 	case "GET " + p + "/workflows":
 		a.mu.Lock()
 		var list []configc.WorkflowInfo
@@ -526,6 +534,36 @@ func TestReadOnly(t *testing.T) {
 		if !strings.Contains(text, want) {
 			t.Errorf("lacks %q:\n%s", want, text)
 		}
+	}
+}
+
+func TestProposeImport(t *testing.T) {
+	s := newChief(t, "claude-code")
+	conv := s.send(t, `call propose_import {"kind":"workflow","name":"ticket-to-pr"}`, chief.Page{})
+	var id string
+	for _, m := range conv.Messages {
+		if m.Proposal != nil && m.Proposal.Kind == chief.KindImport {
+			id = m.ID
+		}
+	}
+	if id == "" || len(s.api.saves) != 0 {
+		t.Fatalf("want an import proposal and no saves, got %s and %v", said(conv), s.api.saves)
+	}
+	if _, err := s.c.Apply(context.Background(), shop, id); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.api.saves) != 1 {
+		t.Fatalf("want one import, got %v", s.api.saves)
+	}
+	var req configc.ImportRequest
+	if err := json.Unmarshal([]byte(s.api.saves[0]), &req); err != nil {
+		t.Fatal(err)
+	}
+	if req.Source != "builtin" || req.Kind != "workflow" || req.Name != "ticket-to-pr" ||
+		req.Targets["agent:review"] != "review-builtin" || req.Targets["workflow:ticket-to-pr"] != "ticket-to-pr" ||
+		req.SourceHashes["agent:review"] != "agent-v1" || req.SourceHashes["workflow:ticket-to-pr"] != "workflow-v1" ||
+		len(req.Overwrite) != 0 {
+		t.Fatalf("unexpected import request: %+v", req)
 	}
 }
 

@@ -591,7 +591,8 @@ export interface RuntimeModels {
 
 /** A change the chief of staff proposes, applied only when you say so. */
 export interface Proposal {
-  kind: 'workflow' | 'agent' | 'settings' | 'trigger'
+  kind: 'workflow' | 'agent' | 'settings' | 'trigger' | 'import'
+  import_items?: ImportItem[]
   name: string
   summary: string
   /** A unified diff from what was there when it proposed it to what applying saves. */

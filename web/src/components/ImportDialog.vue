@@ -8,7 +8,7 @@ import { api, ApiError, type ImportItem, type ImportPreview, type ImportRequest,
 import Field from './Field.vue'
 import SelectBox from './SelectBox.vue'
 
-const props = defineProps<{ project: string; projects: Project[]; kind: ImportRequest['kind'] }>()
+const props = defineProps<{ project: string; projects: Project[]; kind: ImportRequest['kind']; suggestedName?: string }>()
 const emit = defineEmits<{ imported: [] }>()
 const open = ref(false)
 const source = ref('builtin')
@@ -45,7 +45,11 @@ watch([open, source], ([isOpen], _, onCleanup) => {
   let active = true
   onCleanup(() => { active = false })
   void api.previewImport(props.project, request()).then(({ data }) => {
-    if (active) options.value = (data.names ?? []).map((value) => ({ label: value, value }))
+    if (!active) return
+    options.value = (data.names ?? []).map((value) => ({ label: value, value }))
+    if (source.value === 'builtin' && options.value.some(({ value }) => value === props.suggestedName)) {
+      name.value = props.suggestedName!
+    }
   }).catch((e) => {
     if (active) listError.value = message(e)
   }).finally(() => {
@@ -114,7 +118,7 @@ async function submit() {
 
 <template>
   <DialogRoot v-model:open="open">
-    <DialogTrigger as-child><button>Import</button></DialogTrigger>
+    <DialogTrigger as-child><button>{{ suggestedName ? `Import ${suggestedName}` : 'Import' }}</button></DialogTrigger>
     <DialogPortal>
       <DialogOverlay class="overlay" />
       <DialogContent class="dialog import-dialog" @escape-key-down="importing && $event.preventDefault()" @interact-outside="importing && $event.preventDefault()">

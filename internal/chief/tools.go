@@ -216,6 +216,49 @@ func (c *Chief) tools(project string, cv *conv) []agent.Tool {
 			b, err := api.call(http.MethodGet, path, nil)
 			return string(b), err
 		}),
+		tool("propose_import", "Preview and propose importing a workflow or agent with its dependencies. The human must apply the proposal. Leave name out to list available definitions.", obj(map[string]any{
+			"kind":   map[string]any{"type": "string", "enum": []string{"workflow", "agent"}},
+			"source": map[string]any{"type": "string", "description": "builtin (the default) or the source project ID."},
+			"name":   str,
+		}, "kind"), func(api apiClient, a args) (string, error) {
+			req := configc.ImportRequest{Source: cmp.Or(a.str("source"), "builtin"), Kind: a.str("kind"), Name: a.str("name")}
+			if req.Kind != "workflow" && req.Kind != "agent" {
+				return "", errors.New("choose workflow or agent")
+			}
+			b, err := api.do(http.MethodPost, "/imports/preview", req)
+			if err != nil {
+				return "", err
+			}
+			var preview configc.ImportPreview
+			if err := json.Unmarshal(b, &preview); err != nil {
+				return "", err
+			}
+			if req.Name == "" {
+				return indent(b), nil
+			}
+			req.Targets = make(map[string]string, len(preview.Items))
+			req.SourceHashes = make(map[string]string, len(preview.Items))
+			var target string
+			var changed bool
+			for _, item := range preview.Items {
+				key := item.Kind + ":" + item.Name
+				req.Targets[key] = item.Target
+				req.SourceHashes[key] = item.SourceHash
+				changed = changed || !item.Reuse
+				if item.Kind == req.Kind && item.Name == req.Name {
+					target = item.Target
+				}
+			}
+			if !changed {
+				return "These definitions are already in the project.", nil
+			}
+			c.propose(cv, Proposal{
+				Kind: KindImport, Name: target, Import: &req, ImportItems: preview.Items,
+				Summary: fmt.Sprintf("Import the %s %s from %s.", req.Kind, req.Name, req.Source),
+				Diff:    workflowDiff(nil, preview.Files),
+			})
+			return "Proposed. The human can apply or discard the import.", nil
+		}),
 		tool("list_workflows", "The project's workflows: name, description, where each comes from, and problems.", obj(nil),
 			func(api apiClient, _ args) (string, error) {
 				b, err := api.do(http.MethodGet, "/workflows", nil)

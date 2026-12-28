@@ -126,6 +126,7 @@ const (
 	KindWorkflow = "workflow"
 	KindAgent    = "agent"
 	KindSettings = "settings"
+	KindImport   = "import"
 	// KindTrigger: a trigger that starts the conversation's workflow.
 	KindTrigger = "trigger"
 )
@@ -158,8 +159,10 @@ type Proposal struct {
 	Agent *configc.AgentEdit `json:"agent,omitempty"`
 	// Settings are the project's settings file as it would be saved, and
 	// SettingsHash the version it started from.
-	Settings     map[string]any `json:"settings,omitempty"`
-	SettingsHash string         `json:"settings_hash,omitempty"`
+	Settings     map[string]any         `json:"settings,omitempty"`
+	SettingsHash string                 `json:"settings_hash,omitempty"`
+	Import       *configc.ImportRequest `json:"import,omitempty"`
+	ImportItems  []configc.ImportItem   `json:"import_items,omitempty"`
 	// Trigger is a trigger as it would be saved, nil when the proposal
 	// deletes TriggerBefore; TriggerBefore is the trigger as it was when
 	// proposed, nil for a new one. TriggerSaved is what applying saved,
@@ -546,6 +549,9 @@ func (c *Chief) apply(ctx context.Context, project string, p Proposal) ([]config
 		return nil, nil, err
 	case p.Kind == KindSettings:
 		_, err := api.do(http.MethodPut, "/settings", map[string]any{"settings": p.Settings, "hash": p.SettingsHash})
+		return nil, nil, err
+	case p.Kind == KindImport:
+		_, err := api.do(http.MethodPost, "/imports", p.Import)
 		return nil, nil, err
 	case p.Kind == KindTrigger:
 		saved, err := applyTrigger(api, p)

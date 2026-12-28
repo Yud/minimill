@@ -23,6 +23,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { api, ApiError, type Problem, type Project, type ProjectSettings, type Setup } from '../api'
 import PageHeader from '../components/PageHeader.vue'
 import AddProjectDialog from '../components/AddProjectDialog.vue'
+import ImportDialog from '../components/ImportDialog.vue'
 import ConnectorCard from '../components/ConnectorCard.vue'
 import RuntimeList from '../components/RuntimeList.vue'
 import { implementers, loadKinds, useKinds } from '../kinds'
@@ -57,6 +58,7 @@ const busy = ref(false)
 const error = ref<string>()
 const problems = ref<Problem[]>([])
 const connectorsSaved = ref(false)
+const offerImport = ref(false)
 
 const steps = [
   { step: 1, title: 'Project', description: 'A checkout to work on' },
@@ -144,6 +146,7 @@ async function toConnectors() {
     form.commands = form.commands.filter((c) => c.name.trim() && c.command.trim())
     ps.value = await saveForm(project.value, ps.value!.settings, form, ps.value?.hash)
     Object.assign(form, formFromDoc(ps.value.settings))
+    offerImport.value = !(await api.workflows(project.value)).data.length
     step.value = 4
   } catch (e) {
     fail(e)
@@ -343,6 +346,10 @@ async function init() {
           />
         </template>
       </template>
+      <div v-if="offerImport" class="pad">
+        <h2 class="first">Add your first workflow</h2>
+        <ImportDialog :key="project" :project="project" :projects="projects" kind="workflow" suggested-name="ticket-to-pr" @imported="offerImport = false" />
+      </div>
       <div class="pad actions">
         <button @click="step = 3">Back</button>
         <span class="spacer" />
