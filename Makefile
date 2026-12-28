@@ -1,6 +1,6 @@
 # `make build` builds the GUI and embeds it in the binary; plain
 # `go build ./cmd/minimill` works too, without the GUI.
-.PHONY: build web web-deps test web-test dev dev-web ci secrets secrets-in e2e-smoke e2e-deps preview preview-stop try-release
+.PHONY: build web web-deps test web-test dev dev-web ci secrets secrets-in e2e-smoke e2e-deps preview preview-build preview-stop screenshots try-release
 
 build: web
 	go build -o bin/minimill ./cmd/minimill
@@ -67,9 +67,15 @@ e2e-deps:
 # `make preview-stop DIR=<folder>`, which also removes the folder.
 preview:
 	@node e2e/preview.ts check $(DIR)
-	@$(MAKE) --no-print-directory build e2e-deps
-	go build -o bin/fakeagent ./internal/agents/testdata/fakeagent
+	@$(MAKE) --no-print-directory preview-build
 	@node e2e/preview.ts start $(DIR)
+
+preview-build: build e2e-deps
+	go build -o bin/fakeagent ./internal/agents/testdata/fakeagent
+
+screenshots: export SCREENSHOT_LIST = $(LIST)
+screenshots:
+	@node e2e/screenshots.ts "$$SCREENSHOT_LIST"
 
 preview-stop:
 	@node e2e/preview.ts stop $(DIR)
