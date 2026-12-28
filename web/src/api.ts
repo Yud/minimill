@@ -268,6 +268,7 @@ export interface ImportItem {
 }
 
 export interface ImportPreview {
+  agents?: Pick<AgentInfo, 'name' | 'description' | 'model' | 'problems'>[]
   workflows?: WorkflowInfo[]
   problems?: Problem[]
   names?: string[]

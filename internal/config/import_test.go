@@ -338,7 +338,9 @@ func TestImportUnsafeDestination(t *testing.T) {
 }
 
 func TestImportAgentClash(t *testing.T) {
-	agent := func(text string) string { return "---\nname: dev\n---\n" + text + "\n" }
+	agent := func(text string) string {
+		return "---\nname: dev\ndescription: Developer\nmodel: example-model\n---\n" + text + "\n"
+	}
 	files := map[string]string{
 		".minimill/projects.yaml": "- { path: ~/work/app }\n- { path: ~/work/other }\n",
 		"work/app/.git/":          "", "work/other/.git/": "",
@@ -347,10 +349,33 @@ func TestImportAgentClash(t *testing.T) {
 		"work/other/.minimill/workflows/other/workflow.yaml": "name: other\nsteps: [{ id: work, agent: dev, prompt: hi }]\n",
 	}
 	files["work/app/.minimill/agents/dev.md"] = agent("Trusted")
-	f := newFixture(t, files)
+	f := newFixtureWith(t, files, fstest.MapFS{
+		"agents/dev.md":            {Data: []byte(agent("Built-in"))},
+		"agents/broken.md":         {Data: []byte("Missing front matter")},
+		"agents/chief-of-staff.md": {Data: []byte("Reserved")},
+	})
 	for project, workflow := range map[string]string{"app": "user", "other": "other"} {
 		if _, err := f.reg.AcceptWorkflow(project, workflow); err != nil {
 			t.Fatal(err)
+		}
+	}
+	for _, source := range []string{"builtin", "other"} {
+		list, err := f.reg.Import("app", contract.ImportRequest{Source: source, Kind: "agent"}, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []string{"dev"}
+		if source == "builtin" {
+			want = []string{"broken", "dev"}
+			if len(list.Agents) != 2 || len(list.Agents[0].Problems) == 0 {
+				t.Fatalf("expected problems for the broken agent: %+v", list.Agents)
+			}
+		}
+		if !slices.Equal(list.Names, want) || len(list.Agents) != len(want) {
+			t.Fatalf("%s catalog: %+v", source, list)
+		}
+		if info := list.Agents[len(want)-1]; info.Name != "dev" || info.Description != "Developer" || info.Model != "example-model" {
+			t.Fatalf("%s metadata: %+v", source, info)
 		}
 	}
 	dev := func() string {
@@ -382,6 +407,19 @@ func TestImportAgentClash(t *testing.T) {
 	if got := dev(); !strings.Contains(got, "Trusted") {
 		t.Fatalf("the import replaced dev: %q", got)
 	}
+	req.Targets = map[string]string{"agent:dev": "dev"}
+	preview, err = f.reg.Import("app", req, true)
+	if err != nil || len(preview.Items) != 1 {
+		t.Fatalf("%+v %v", preview, err)
+	}
+	item = preview.Items[0]
+	if item.Target != "dev" || item.ClashHash == "" || !slices.Equal(item.Users, []string{"user"}) {
+		t.Fatalf("explicit clash: %+v", item)
+	}
+	if _, err := f.reg.Import("app", req, false); !errors.Is(err, contract.ErrChanged) {
+		t.Fatalf("expected overwrite to require confirmation, got %v", err)
+	}
+	req.SourceHashes = sourceHashes(preview)
 	req.Overwrite = map[string]string{"agent:dev": item.ClashHash}
 	if _, err := f.reg.Import("app", req, false); err != nil {
 		t.Fatal(err)

@@ -6,21 +6,35 @@ import { useRoute, useRouter } from 'vue-router'
 import { applied } from '../chief'
 import { api, ApiError, type AgentInfo, type Project } from '../api'
 import { Bot, Copy, Trash2 } from 'lucide-vue-next'
-import { CollapsibleContent, CollapsibleRoot, CollapsibleTrigger } from 'reka-ui'
+import { CollapsibleContent, CollapsibleRoot, CollapsibleTrigger, TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import EmptyState from '../components/EmptyState.vue'
-import ImportDialog from '../components/ImportDialog.vue'
+import ImportConfirmation from '../components/ImportConfirmation.vue'
+import ImportSource from '../components/ImportSource.vue'
+import ProblemList from '../components/ProblemList.vue'
+import { useImportCatalog } from '../importCatalog'
+import { toast } from '../toast'
 import PageHeader from '../components/PageHeader.vue'
 import RowActions from '../components/RowActions.vue'
 
 const route = useRoute()
 const router = useRouter()
 const projects = ref<Project[]>([])
+const projectsLoaded = ref(false)
 const project = ref(String(route.query.project ?? ''))
 const agents = ref<AgentInfo[]>([])
 const error = ref<string>()
 const deleting = ref<AgentInfo>()
 const deleteOpen = computed({ get: () => !!deleting.value, set: (v) => !v && (deleting.value = undefined) })
+
+const activeTab = computed(() => route.query.tab === 'import' ? 'import' : 'agents')
+const { sources, source, navigateTab, catalog, catalogError, listing } =
+  useImportCatalog('agent', project, projects, projectsLoaded, activeTab)
+
+function imported(name: string) {
+  toast(`Imported ${name}`, 'ok')
+  void load()
+}
 
 async function load() {
   if (!project.value) return
@@ -49,7 +63,7 @@ const duplicate = (a: AgentInfo) => router.push({ path: '/agents/new', query: { 
 
 watch(project, (p) => {
   setCurrentProject(p)
-  void router.replace({ query: p ? { project: p } : {} })
+  void router.replace({ query: { ...route.query, project: p || undefined } })
   void load()
 })
 const onFocus = () => void load()
@@ -61,6 +75,7 @@ onMounted(async () => {
   projects.value = (await api.projects()).data
   // The project the link names, else the one you're working on.
   const p = pickProject(project.value, currentProject.value, projects.value)
+  projectsLoaded.value = true
   if (p !== project.value) project.value = p
   else void load()
 })
@@ -71,65 +86,91 @@ onUnmounted(() => window.removeEventListener('focus', onFocus))
   <div class="page">
     <PageHeader title="Agents" :project="project ? projectName(project) : undefined">
       <template #actions>
-        <ImportDialog v-if="project && agents.length" :key="project" :project="project" :projects="projects" kind="agent" @imported="load" />
-        <RouterLink v-if="project && agents.length" class="button positive" :to="{ path: '/agents/new', query: { project } }">New agent</RouterLink>
+        <RouterLink v-if="project && agents.length && activeTab === 'agents'" class="button positive" :to="{ path: '/agents/new', query: { project } }">New agent</RouterLink>
       </template>
     </PageHeader>
 
     <p v-if="error" class="banner bad">{{ error }}</p>
 
-    <div class="card list">
-      <EmptyState v-if="!agents.length" :icon="Bot" text="No agents for this project">
-        <div v-if="project" class="actions">
-          <ImportDialog :key="project" :project="project" :projects="projects" kind="agent" @imported="load" />
-          <RouterLink class="button positive" :to="{ path: '/agents/new', query: { project } }">New agent</RouterLink>
-        </div>
-      </EmptyState>
-      <div v-for="a in agents" :key="a.name" class="row agent row-link" @click="edit(a)">
-        <div class="main">
-          <div class="title">
-            <span class="name">{{ a.name }}</span>
-          </div>
-          <p v-if="a.description" class="desc">{{ a.description }}</p>
-          <p class="meta">
-            <span class="mono">{{ a.runs_on }}</span><span v-if="!a.runtime" class="faint"> (project default)</span><template v-if="a.model"> · <span class="mono">{{ a.model }}</span></template>
-            <template v-if="a.max_running"> · at most {{ a.max_running }} at once</template>
-            <span v-if="a.runtime_error" class="error"> · can't start: {{ a.runtime_error }}</span>
-          </p>
-          <CollapsibleRoot v-if="a.used_by.length" class="used-by faint" @click.stop>
-            <CollapsibleTrigger class="trigger">
-              <span class="chev" aria-hidden="true">▸</span>
-              Used by {{ a.used_by.length }} workflow{{ a.used_by.length > 1 ? 's' : '' }}
-            </CollapsibleTrigger>
-            <CollapsibleContent>
-              <ul class="workflows">
-                <li v-for="w in a.used_by" :key="w">
-                  <RouterLink :to="{ path: '/workflows', query: { project } }">{{ w }}</RouterLink>
-                </li>
+    <TabsRoot :model-value="activeTab" activation-mode="manual" class="tabs-root" @update:model-value="navigateTab">
+      <TabsList class="tabs" aria-label="Agents">
+        <TabsTrigger value="agents" class="tab">Agents</TabsTrigger>
+        <TabsTrigger :disabled="!project" value="import" class="tab">Import</TabsTrigger>
+      </TabsList>
+      <TabsContent value="agents">
+        <div class="card list">
+          <EmptyState v-if="!agents.length" :icon="Bot" text="No agents for this project">
+            <div v-if="project" class="actions">
+              <button @click="navigateTab('import')">Import</button>
+              <RouterLink class="button positive" :to="{ path: '/agents/new', query: { project } }">New agent</RouterLink>
+            </div>
+          </EmptyState>
+          <div v-for="a in agents" :key="a.name" class="row agent row-link" @click="edit(a)">
+            <div class="main">
+              <div class="title">
+                <span class="name">{{ a.name }}</span>
+              </div>
+              <p v-if="a.description" class="desc">{{ a.description }}</p>
+              <p class="meta">
+                <span class="mono">{{ a.runs_on }}</span><span v-if="!a.runtime" class="faint"> (project default)</span><template v-if="a.model"> · <span class="mono">{{ a.model }}</span></template>
+                <template v-if="a.max_running"> · at most {{ a.max_running }} at once</template>
+                <span v-if="a.runtime_error" class="error"> · can't start: {{ a.runtime_error }}</span>
+              </p>
+              <CollapsibleRoot v-if="a.used_by.length" class="used-by faint" @click.stop>
+                <CollapsibleTrigger class="trigger">
+                  <span class="chev" aria-hidden="true">▸</span>
+                  Used by {{ a.used_by.length }} workflow{{ a.used_by.length > 1 ? 's' : '' }}
+                </CollapsibleTrigger>
+                <CollapsibleContent>
+                  <ul class="workflows">
+                    <li v-for="w in a.used_by" :key="w">
+                      <RouterLink :to="{ path: '/workflows', query: { project } }">{{ w }}</RouterLink>
+                    </li>
+                  </ul>
+                </CollapsibleContent>
+              </CollapsibleRoot>
+              <p v-else class="faint">Not used by any workflow</p>
+              <ul v-if="a.problems?.length" class="problems">
+                <li v-for="(p, i) in a.problems" :key="i" :class="p.Warning ? 'faint' : 'error'">{{ p.Field ? `${p.Field}: ` : '' }}{{ p.Message }}</li>
               </ul>
-            </CollapsibleContent>
-          </CollapsibleRoot>
-          <p v-else class="faint">Not used by any workflow</p>
-          <ul v-if="a.problems?.length" class="problems">
-            <li v-for="(p, i) in a.problems" :key="i" :class="p.Warning ? 'faint' : 'error'">{{ p.Field ? `${p.Field}: ` : '' }}{{ p.Message }}</li>
-          </ul>
+            </div>
+            <RowActions
+              :label="a.name"
+              :items="[
+                { label: 'Duplicate', icon: Copy, onSelect: () => duplicate(a) },
+                {
+                  label: 'Delete',
+                  icon: Trash2,
+                  danger: true,
+                  onSelect: () => (deleting = a),
+                },
+              ]"
+            >
+              <button @click="edit(a)">Edit</button>
+            </RowActions>
+          </div>
         </div>
-        <RowActions
-          :label="a.name"
-          :items="[
-            { label: 'Duplicate', icon: Copy, onSelect: () => duplicate(a) },
-            {
-              label: 'Delete',
-              icon: Trash2,
-              danger: true,
-              onSelect: () => (deleting = a),
-            },
-          ]"
-        >
-          <button @click="edit(a)">Edit</button>
-        </RowActions>
-      </div>
-    </div>
+      </TabsContent>
+      <TabsContent value="import">
+        <ImportSource v-model="source" :options="sources" />
+        <p v-if="listing" role="status">Loading…</p>
+        <p v-else-if="catalogError" class="banner bad" role="alert">{{ catalogError }}</p>
+        <p v-else-if="!catalog?.agents?.length">No agents available to import.</p>
+        <div v-else :key="`${project}/${source}`" class="card list import-list">
+          <div v-for="a in catalog.agents" :key="a.name" class="row agent">
+            <div class="main">
+              <span class="name">{{ a.name }}</span>
+              <p v-if="a.description" class="desc">{{ a.description }}</p>
+              <p v-if="a.model" class="meta">Model: <span class="mono">{{ a.model }}</span></p>
+              <ProblemList :problems="(a.problems ?? []).map((p) => p.Field ? `${p.Field}: ${p.Message}` : p.Message)" />
+            </div>
+            <div>
+              <ImportConfirmation :project="project" kind="agent" :name="a.name" :source="source" @imported="imported" />
+            </div>
+          </div>
+        </div>
+      </TabsContent>
+    </TabsRoot>
 
     <ConfirmDialog
       v-model:open="deleteOpen"
@@ -149,6 +190,13 @@ onUnmounted(() => window.removeEventListener('focus', onFocus))
 </template>
 
 <style scoped>
+.tabs-root,
+.import-list {
+  margin-top: var(--space-4);
+}
+.tabs {
+  margin-bottom: var(--space-4);
+}
 .actions {
   display: flex;
   gap: var(--space-2);
