@@ -160,6 +160,8 @@ type Resource struct {
 	// {name} is one part without / # or :; {name...} may have slashes, as
 	// in "gitlab:{project...}!{iid}".
 	Ref string `json:"ref"`
+	// RefRegex optionally restricts the full reference to valid service IDs.
+	RefRegex string `json:"ref_regex,omitempty"`
 	// Noun is what the service calls one, for people: PR, MR, task,
 	// issue. NounPlural is its plural.
 	Noun       string `json:"noun,omitempty"`

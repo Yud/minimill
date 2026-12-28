@@ -84,11 +84,14 @@ type stepJSON struct {
 	// connector's operation that served it.
 	Action   string `json:"action,omitempty"`
 	ServedBy string `json:"served_by,omitempty"`
+	// SkippedWaits lists the reasons for waits the human chose to skip.
+	SkippedWaits []string `json:"skipped_waits,omitempty"`
 }
 
 func toStep(s store.Step) stepJSON {
 	return stepJSON{
-		ID: int64(s.ID), Parent: int64(s.Parent), Round: s.Round, Workflow: s.Workflow,
+		SkippedWaits: s.SkippedWaits,
+		ID:           int64(s.ID), Parent: int64(s.Parent), Round: s.Round, Workflow: s.Workflow,
 		StepID: s.StepID, Kind: s.Kind, Status: s.Status, Attempts: s.Attempts,
 		NextTryAt: when(s.NextTryAt), Output: raw(s.Output), Error: s.Error,
 		StartedAt: when(s.StartedAt), EndedAt: when(s.EndedAt), Head: s.Head,

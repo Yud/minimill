@@ -4,6 +4,17 @@ import type { Kinds, RouteWait } from './api'
 import { eventNoun, interfaceOf } from './kinds'
 import { eventWords } from './format'
 
+/** Use the agent's readable label, including a linked ticket's key. */
+export function waitSubject(reason: string): string {
+  return reason.replace(/^waiting for\s+/i, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+}
+
+export function continueTip(wait: RouteWait): string {
+  return wait.conditions?.length || wait.links?.length
+    ? `Start without waiting for ${waitSubject(wait.reason ?? '')}`
+    : 'End the timer and start now'
+}
+
 export interface WaitLink {
   href: string
   /** "Open ticket": the noun is the connector's word for the resource. */

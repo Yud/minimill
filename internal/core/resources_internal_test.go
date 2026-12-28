@@ -35,3 +35,17 @@ func TestManifestCreated(t *testing.T) {
 		}
 	}
 }
+
+func TestValidWaitRef(t *testing.T) {
+	t.Parallel()
+	res := connector.Resource{Ref: "task:{key}", RefRegex: "task:[0-9]+"}
+	if !validWaitRef(res, "task:42") || validWaitRef(res, "task:42extra") {
+		t.Fatal("wait reference must match the full ID format")
+	}
+	res.RefRegex = ""
+	for _, ref := range []string{"task:42 extra", "task:42\nextra", "task:42\x00"} {
+		if validWaitRef(res, ref) {
+			t.Errorf("accepted %q", ref)
+		}
+	}
+}

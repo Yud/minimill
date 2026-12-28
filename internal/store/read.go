@@ -74,7 +74,23 @@ func (m *readModel) Definition(ctx context.Context, id contract.RunID) (contract
 	return d, nil
 }
 
+func (m *readModel) SkippedWaits(ctx context.Context, id contract.RunID) ([]contract.SkippedWait, error) {
+	return queryAll(ctx, m.db, `SELECT step, data FROM run_events WHERE run_id = ? AND type = 'wait.skipped' ORDER BY seq`, []any{string(id)}, func(r interface{ Scan(...any) error }) (contract.SkippedWait, error) {
+		var w contract.SkippedWait
+		var data string
+		if err := r.Scan(&w.Step, &data); err != nil {
+			return w, err
+		}
+		err := json.Unmarshal([]byte(data), &w)
+		return w, err
+	})
+}
+
 func (m *readModel) Steps(ctx context.Context, id contract.RunID) ([]contract.Step, error) {
+	skipped, err := m.SkippedWaits(ctx, id)
+	if err != nil {
+		return nil, err
+	}
 	return queryAll(ctx, m.db, `SELECT id, coalesce(parent_id, 0), coalesce(round, 0), workflow, step_id, kind, status, attempts,
 		next_try_at, coalesce(output, ''), coalesce(error, ''), started_at, ended_at, coalesce(head, ''),
 		coalesce(action, ''), coalesce(served_by, '')
@@ -88,6 +104,11 @@ func (m *readModel) Steps(ctx context.Context, id contract.RunID) ([]contract.St
 				&s.Action, &s.ServedBy)
 			s.ID, s.Parent, s.Output = contract.StepID(id), contract.StepID(parent), rawOrEmpty(output)
 			s.NextTryAt, s.StartedAt, s.EndedAt = parseTS(next), parseTS(started), parseTS(ended)
+			for _, w := range skipped {
+				if w.Step == s.ID {
+					s.SkippedWaits = append(s.SkippedWaits, w.Reason)
+				}
+			}
 			return s, err
 		})
 }

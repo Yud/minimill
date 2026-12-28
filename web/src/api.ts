@@ -81,6 +81,7 @@ export interface WorkItem {
 }
 
 export interface Step {
+  skipped_waits?: string[]
   id: number
   parent?: number
   round?: number

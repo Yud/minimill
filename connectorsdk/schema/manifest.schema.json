@@ -77,6 +77,7 @@
       "required": ["ref"],
       "properties": {
         "ref": {"type": "string", "description": "The pattern of its references: github:{owner}/{repo}#{number}. {name} is one part without / # or :; {name...} may have slashes."},
+        "ref_regex": {"type": "string", "description": "A regular expression that the full resource reference must match."},
         "noun": {"type": "string", "description": "What the service calls one, for people: PR, task."},
         "noun_plural": {"type": "string"},
         "title": {"type": "string", "description": "How the GUI labels one an action created, filled from the action's output: PR #{number}."},

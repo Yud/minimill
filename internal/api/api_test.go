@@ -150,6 +150,9 @@ func (f *fakeRead) Events(_ context.Context, id store.RunID) ([]store.Event, err
 	}
 	return out, nil
 }
+func (f *fakeRead) SkippedWaits(context.Context, store.RunID) ([]store.SkippedWait, error) {
+	return nil, nil
+}
 func (f *fakeRead) StepEvents(context.Context, store.StepID) ([]store.Event, error) { return nil, nil }
 func (f *fakeRead) Since(_ context.Context, after int64, limit int) ([]store.Event, error) {
 	f.mu.Lock()

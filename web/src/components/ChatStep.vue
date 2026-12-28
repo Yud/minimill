@@ -7,6 +7,7 @@ import { CollapsibleContent, CollapsibleRoot, CollapsibleTrigger } from 'reka-ui
 import { ChevronRight } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import { api, type Attempt, type InboxItem } from '../api'
+import { waitSubject } from '../waitWords'
 import { readable, took } from '../format'
 import { repeats, stepLabel, type StepNode } from '../steps'
 import AgentTranscript from './AgentTranscript.vue'
@@ -75,6 +76,10 @@ const pretty = (v: unknown) => JSON.stringify(v, null, 2)
     <p v-if="s.status === 'queued'" class="line-entry queued">
       Waiting for an agent slot: as many agents as your limits allow are running. It starts when one ends; raise
       <code>limits.agents</code> in your settings to run more at once.
+    </p>
+
+    <p v-for="(reason, i) in s.skipped_waits" :key="i" class="line-entry faint">
+      You continued without waiting for {{ waitSubject(reason) }}
     </p>
 
     <!-- Earlier attempts: their error, and an agent's conversation on demand. -->

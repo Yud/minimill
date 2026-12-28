@@ -174,6 +174,7 @@ type Writer interface {
 	// HandleEvent marks a waiting route step and its run running again,
 	// while a child handles what arrived (note, in words).
 	HandleEvent(ctx context.Context, q Querier, run RunID, step StepID, attempt int, note string, at time.Time) error
+	SkipWait(ctx context.Context, q Querier, run RunID, step StepID, attempt int, skip SkippedWait, at time.Time) error
 	// EndRouteWait records that the run's route step no longer waits.
 	// EndRun does it too.
 	EndRouteWait(ctx context.Context, q Querier, run RunID, at time.Time) error
@@ -343,6 +344,7 @@ type ReadModel interface {
 	Spans(ctx context.Context, id RunID) ([]Span, error)
 	// Events returns a run's events in order.
 	Events(ctx context.Context, id RunID) ([]Event, error)
+	SkippedWaits(ctx context.Context, run RunID) ([]SkippedWait, error)
 	StepEvents(ctx context.Context, step StepID) ([]Event, error)
 	// Since returns events of every run after the given event id, in
 	// order, for the live stream.
@@ -403,6 +405,13 @@ type RouteWait struct {
 	Conditions []WaitCondition
 	// RunValues are the run's values (run.base) a condition's If reads.
 	RunValues map[string]any
+}
+
+// SkippedWait records a decision to continue without these resources.
+type SkippedWait struct {
+	Step   StepID   `json:"-"`
+	Reason string   `json:"reason"`
+	Links  []string `json:"links"`
 }
 
 // WaitCondition is one condition of an agent's wait.
@@ -478,6 +487,8 @@ type Step struct {
 	// served it (jira.issue.get). Empty for other steps.
 	Action   string
 	ServedBy string
+	// SkippedWaits lists the reasons for waits the human chose to skip.
+	SkippedWaits []string
 }
 
 // Attempt is one try of a step.

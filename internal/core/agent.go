@@ -28,6 +28,7 @@ import (
 	"github.com/Yud/minimill/internal/contracts/connector"
 	corec "github.com/Yud/minimill/internal/contracts/core"
 	"github.com/Yud/minimill/internal/contracts/store"
+	"github.com/Yud/minimill/internal/lib/expr"
 	"github.com/Yud/minimill/internal/lib/usage"
 )
 
@@ -272,7 +273,17 @@ func (r *runState) agentSession(ctx context.Context, s *configc.Step, wf string,
 	}
 	log, closeLog := r.artifact(step, attempt, "transcript.jsonl")
 	defer closeLog()
+	skipped, err := r.c.o.Store.ReadModel().SkippedWaits(ctx, r.run)
+	if err != nil {
+		return failure(err, false)
+	}
 	h := &agentHost{r: r, s: s, step: step, attempt: attempt}
+	for _, w := range skipped {
+		h.skipped = append(h.skipped, w.Links...)
+	}
+	if len(h.skipped) > 0 {
+		prompt += "\n\nThe human chose to continue without waiting for these resources. This decision overrides instructions to wait for blockers. Carry on without them, even if they are still open. You may wait for other blockers.\n" + expr.DataBlock(strings.Join(h.skipped, "\n"))
+	}
 	w := &watch{last: time.Now(), open: map[string]bool{}}
 	var logMu sync.Mutex
 	off := disabledMinimill(def.DisableTools)
@@ -417,6 +428,7 @@ func (w *watch) wasStalled() bool {
 
 // agentHost is what Core does for a session (agent.Host).
 type agentHost struct {
+	skipped []string
 	r       *runState
 	s       *configc.Step
 	step    store.StepID
