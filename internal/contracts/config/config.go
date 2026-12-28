@@ -101,6 +101,9 @@ type Registry interface {
 	// it has errors, an *InUseError if a deleted workflow is still used.
 	// It returns what each folder held before, to undo it.
 	ApplyWorkflowChanges(project string, changes []WorkflowChange) ([]AppliedChange, error)
+	// Import previews or copies an accepted definition and its dependencies
+	// into the project. A stale overwrite hash returns ErrChanged.
+	Import(project string, req ImportRequest, preview bool) (ImportPreview, error)
 	// RenameWorkflow gives a workflow another name, keeping its id, at the
 	// version hash: its folder moves, and the workflows that use it are
 	// changed to use the new name, all or nothing.

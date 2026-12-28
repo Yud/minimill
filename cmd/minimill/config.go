@@ -29,6 +29,7 @@ import (
 
 func newRegistry() (*config.Registry, error) {
 	return config.New(config.Options{
+		Version: version,
 		CanonicalRef: func(ref string) (string, error) {
 			c, err := secrets.Canonical(secretsc.Ref(ref))
 			return string(c), err

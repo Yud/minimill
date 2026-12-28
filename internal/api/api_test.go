@@ -307,6 +307,16 @@ func (fakeConfig) CheckWorkflowChanges(_, root string, cs []configc.WorkflowChan
 	}
 	return configc.WorkflowCheck{Problems: configc.Problems{{Message: "checked " + root}}}, nil
 }
+func (fakeConfig) Import(project string, req configc.ImportRequest, preview bool) (configc.ImportPreview, error) {
+	if project != "app" || req.Source != "builtin" {
+		return configc.ImportPreview{}, configc.ErrNotFound
+	}
+	if !preview && req.Overwrite["agent:dev"] != "hash" {
+		return configc.ImportPreview{}, configc.ErrChanged
+	}
+	return configc.ImportPreview{Items: []configc.ImportItem{{Kind: req.Kind, Name: req.Name, ClashHash: "hash"}}}, nil
+}
+
 func (fakeConfig) ApplyWorkflowChanges(_ string, cs []configc.WorkflowChange) ([]configc.AppliedChange, error) {
 	if cs[0].Hash == "sha256:old" {
 		return nil, fmt.Errorf("workflow %s: %w", cs[0].Name, configc.ErrChanged)
@@ -1189,6 +1199,22 @@ func TestAgentsEndpoints(t *testing.T) {
 	}
 	if res := e.do("DELETE", "/api/projects/app/agents/reviewer?origin=project&hash=sha256:b", ""); res.StatusCode != http.StatusNoContent {
 		t.Errorf("delete: %d", res.StatusCode)
+	}
+}
+
+func TestImportEndpoints(t *testing.T) {
+	e := newEnv(t, nil)
+	const url = "/api/projects/app/imports"
+	const body = `{"source":"builtin","kind":"agent","name":"dev"}`
+	res := e.do("POST", url+"/preview", body)
+	if b := readBody(t, res); res.StatusCode != http.StatusOK || !strings.Contains(b, `"clash_hash":"hash"`) {
+		t.Fatalf("preview: %d %s", res.StatusCode, b)
+	}
+	if res := e.do("POST", url, body); res.StatusCode != http.StatusConflict {
+		t.Fatal(res.StatusCode)
+	}
+	if res := e.do("POST", url, `{"source":"builtin","kind":"agent","name":"dev","overwrite":{"agent:dev":"hash"}}`); res.StatusCode != http.StatusOK {
+		t.Fatal(res.StatusCode)
 	}
 }
 

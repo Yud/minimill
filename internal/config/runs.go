@@ -20,7 +20,10 @@ import (
 // are looked up, as you accepted them: the project's .minimill
 // folder, yours, then the built-ins, which are accepted with the binary.
 func (r *Registry) tiers(p contract.Project) ([]Tier, error) {
-	live := r.liveTiers(p)
+	return r.acceptedTiers(r.liveTiers(p))
+}
+
+func (r *Registry) acceptedTiers(live []Tier) ([]Tier, error) {
 	for i, t := range live {
 		if t.Origin == contract.OriginBuiltin {
 			continue

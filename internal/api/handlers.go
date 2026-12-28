@@ -538,6 +538,21 @@ func (s *Server) checkWorkflowChanges(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, chk)
 }
 
+func (s *Server) importDefinition(preview bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req configc.ImportRequest
+		if !decode(w, r, &req) {
+			return
+		}
+		result, err := s.o.Config.Import(r.PathValue("project"), req, preview)
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, result)
+	}
+}
+
 // applyWorkflowChanges writes a change set, all or nothing, and says what
 // each folder held before.
 func (s *Server) applyWorkflowChanges(w http.ResponseWriter, r *http.Request) {

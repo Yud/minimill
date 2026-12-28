@@ -200,6 +200,28 @@ func TestShippedWorkflows(t *testing.T) {
 			}
 		}
 	}
+	// A local child forces the import to rewrite a route case.
+	child := follow.Route.On[0].Run
+	dir := filepath.Join(app, ".minimill", "workflows", child)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "workflow.yaml"), []byte("name: "+child+"\nsteps: [{ id: local, shell: test }]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	result, err := reg.Import("app", configc.ImportRequest{Source: "builtin", Kind: "workflow", Name: "ticket-to-pr"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(app, ".minimill", "workflows", "ticket-to-pr", "workflow.yaml"))
+	if err != nil || !strings.Contains(string(b), "run: "+child+"-builtin") {
+		t.Fatalf("route child %s was not renamed: %v", child, err)
+	}
+	for _, c := range follow.Route.On {
+		if !slices.ContainsFunc(result.Items, func(i configc.ImportItem) bool { return i.Kind == "workflow" && i.Name == c.Run }) {
+			t.Errorf("missing route child %s", c.Run)
+		}
+	}
 }
 
 // TestShippedTriggers: the triggers suggested for the
