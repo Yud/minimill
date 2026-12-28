@@ -55,6 +55,10 @@ func run(args []string) error {
 		return uiCmd(os.Stdout)
 	case "connector":
 		return connectorCmd(args[1:])
+	case "logs":
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		return logsCmd(ctx, args[1:], os.Stdout)
 	case "config":
 		return configCmd(args[1:], os.Stdout)
 	case "docs":
