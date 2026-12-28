@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { withPreview } from '../preview.ts'
 import { checkFolder } from './preview.ts'
 
 const repo = new URL('../../', import.meta.url).pathname
@@ -22,6 +23,21 @@ test('checkFolder takes a fresh folder, not one with files', () => {
     checkFolder(join(dir, 'new'))
     writeFileSync(join(dir, 'x'), '')
     assert.throws(() => checkFolder(dir), /isn't empty/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('withPreview preserves files added after its initial folder check', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'preview-test-'))
+  try {
+    const preview = withPreview(dir, async () => assert.fail('started in a nonempty folder'))
+    // The preview yields while importing the seed loader.
+    const keep = join(dir, 'keep')
+    writeFileSync(keep, '')
+    await assert.rejects(preview, /isn't empty/)
+    assert.equal(existsSync(keep), true)
+    assert.equal(existsSync(join(dir, '.preview')), false)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

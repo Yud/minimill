@@ -15,6 +15,38 @@
   - Output goes to `e2e/out/` (git-ignored): the report, traces, screenshots of a failed stage, Minimill's log and a copy of its home.
   - `make ci` only typechecks `e2e/` and runs its unit tests.
 
+## Taking screenshots
+
+Run `make screenshots LIST=path/to/list.json` with Playwright's Chromium installed
+(`cd e2e && npx playwright install chromium` after `make e2e-deps`).
+The command checks the list, builds a seeded preview and removes it when finished.
+Each entry starts in a fresh browser context. Changes to the seeded app can carry
+over between entries in the same list.
+
+```json
+[
+  {
+    "title": "Import workflow",
+    "path": "/workflows?project=sandbox-1",
+    "steps": [
+      { "action": "click", "target": { "role": "button", "name": "Import" } },
+      { "action": "wait", "target": { "role": "dialog", "name": "Import workflow" } }
+    ]
+  }
+]
+```
+
+Use a local page path with a `project` query parameter. A target takes an exact
+accessible `role` and `name`, or an exact `label` such as `{"label":"Save as"}`.
+`wait` waits for the target to be visible. `fill` takes a string `value`, and
+`select` takes the option's accessible name as `value`. A step has up to five
+seconds to finish.
+
+Full-page PNGs at a 1440 × 900 viewport and a `results.json` report go in
+`e2e/out/screenshots/`. Filenames get a numeric suffix when already taken.
+A failed step gets a screenshot and a list of the buttons and fields present.
+The command tries the remaining entries and exits with an error if any failed.
+
 ## Trying a release
 
 - `make try-release VERSION=0.1.0` starts that release, draft or published, in a fresh Linux container (needs Docker and a `gh` login) and prints the address to open. Run it before you approve a release. Don't run it in a Minimill run.
