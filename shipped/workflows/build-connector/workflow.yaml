@@ -74,7 +74,7 @@ steps:
       - when: not steps.tests.skipped and not steps.tests.output.passed
         ask_human:
           message: "The connector still fails the conformance suite after {{ steps.tests.rounds }} rounds."
-          show: ["```\n{{ data(steps.tests.output.log) }}\n```"]
+          show: ["````\n{{ steps.tests.output.log }}\n````"]
           choices:
             - continue
             - stop: { end: gave_up }
@@ -84,7 +84,7 @@ steps:
   - id: approve
     ask_human:
       message: "Install the connector {{ inputs.name }} into your checkout's .minimill/connectors/{{ inputs.name }}/, replacing any connector there with that name, and accept it?"
-      show: ["{{ steps.build.output.summary }}", "```\n{{ data(steps.tests.output.log) }}\n```", diff]
+      show: ["{{ steps.build.output.summary }}", "````\n{{ steps.tests.output.log }}\n````", diff]
       choices:
         - install
         - reject: { end: rejected }

@@ -49,7 +49,7 @@ steps:
       - when: not steps.tests.skipped and not steps.tests.output.passed
         ask_human:
           message: "Tests still fail after {{ steps.tests.rounds }} rounds."
-          show: [diff, "{{ data(steps.tests.output.log) }}"]
+          show: [diff, "````\n{{ steps.tests.output.log }}\n````"]
           choices: [continue]
 
   - id: security
@@ -64,7 +64,17 @@ steps:
       - when: not steps.security.skipped and not steps.security.output.approved
         ask_human:
           message: "The security expert still has concerns after {{ steps.security.rounds }} rounds."
-          show: [diff, "{{ data(steps.security.output.findings) }}"]
+          show:
+            - diff
+            - |-
+              {% for finding in steps.security.output.findings %}
+              **{{ finding.severity | markdown_text }}** · {{ finding.file | markdown_text }}{% if finding.line is defined %}:{{ finding.line | markdown_text }}{% endif %}
+
+              **Problem:** {{ finding.problem | markdown_text }}
+
+              **Fix:** {{ finding.fix | markdown_text }}
+
+              {% endfor %}
           choices: [continue]
 
   - id: approve
