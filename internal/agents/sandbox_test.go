@@ -210,10 +210,8 @@ func TestStrictOwnSandboxPermissions(t *testing.T) {
 	}
 }
 
-// TestStrictCodexUntrustedRepo: Codex must not load the settings, and so the
-// MCP servers, of the repo it works in.
-func TestStrictCodexUntrustedRepo(t *testing.T) {
-	m, err := agents.New(agents.Options{Supervisor: &proc.Supervisor{}, Sandbox: &passSandbox{}, Commands: map[string][]string{"codex": {"/bin/sh", "-c", `printf %s "$CODEX_CONFIG" > config.json; exec "$1"`, "adapter", fakeAgent}}})
+func TestStrictCodexConfig(t *testing.T) {
+	m, err := agents.New(agents.Options{Supervisor: &proc.Supervisor{}, Sandbox: &passSandbox{}, Commands: map[string][]string{"codex": {"/bin/sh", "-c", `printf %s "$CODEX_CONFIG" > config.json; printf %s "$CODEX_HOME" > codex-home; exec "$1"`, "adapter", fakeAgent}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,6 +227,10 @@ func TestStrictCodexUntrustedRepo(t *testing.T) {
 		t.Fatal(err)
 	}
 	var c struct {
+		ApprovalsReviewer string `json:"approvals_reviewer"`
+		ShellEnvironment  struct {
+			Set map[string]string `json:"set"`
+		} `json:"shell_environment_policy"`
 		Projects map[string]struct {
 			TrustLevel string `json:"trust_level"`
 		} `json:"projects"`
@@ -240,7 +242,16 @@ func TestStrictCodexUntrustedRepo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Projects[dir].TrustLevel != "untrusted" || c.Projects[real].TrustLevel != "untrusted" {
+	if c.ApprovalsReviewer != "user" || c.Projects[dir].TrustLevel != "untrusted" || c.Projects[real].TrustLevel != "untrusted" {
 		t.Fatalf("CODEX_CONFIG = %s", b)
+	}
+	home, err := os.ReadFile(filepath.Join(dir, "codex-home"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"XDG_CACHE_HOME", "GOCACHE", "GOMODCACHE", "npm_config_cache", "YARN_CACHE_FOLDER", "PIP_CACHE_DIR", "UV_CACHE_DIR"} {
+		if got := c.ShellEnvironment.Set[key]; !strings.HasPrefix(got, filepath.Join(string(home), "cache")) {
+			t.Errorf("%s = %q, want a cache under %s", key, got, home)
+		}
 	}
 }
