@@ -34,8 +34,7 @@ import (
 	configc "github.com/Yud/minimill/internal/contracts/config"
 )
 
-// AgentName is the agent the chief of staff runs: a built-in, which you
-// can customize like any agent.
+// AgentName is the built-in agent the chief of staff runs.
 const AgentName = "chief-of-staff"
 
 // Config is what the chief needs of the configuration.

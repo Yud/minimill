@@ -36,13 +36,19 @@ func (r *Registry) Agents(project string) ([]contract.AgentInfo, error) {
 	}
 	tiers := r.liveTiers(p)
 	where := map[string][]Tier{} // agent name → the tiers that have it, in order
-	for _, t := range tiers {
+	for _, t := range append(tiers, r.builtinTiers()...) {
 		entries, err := fs.ReadDir(t.FS, "agents")
 		if err != nil {
 			continue
 		}
 		for _, e := range entries {
 			if name, ok := strings.CutSuffix(e.Name(), ".md"); ok && !e.IsDir() {
+				if t.Origin == contract.OriginBuiltin && name != "chief-of-staff" {
+					continue
+				}
+				if t.Origin != contract.OriginBuiltin && reservedDefinition("agent:"+name) {
+					continue
+				}
 				where[name] = append(where[name], t)
 			}
 		}
@@ -103,13 +109,6 @@ func (r *Registry) Agents(project string) ([]contract.AgentInfo, error) {
 		if info.UsedBy == nil {
 			info.UsedBy = []string{}
 		}
-		if len(in) > 1 {
-			o := contract.Source{Origin: in[1].Origin, Path: path.Join(in[1].Root, file)}
-			if in[1].Origin != contract.OriginBuiltin {
-				o.Path = filepath.Join(in[1].Root, "agents", name+".md")
-			}
-			info.Overrides = &o
-		}
 		out = append(out, info)
 	}
 	return out, nil
@@ -126,14 +125,14 @@ func (r *Registry) agentUsers(_ contract.Project, tiers []Tier) map[string][]str
 	})
 }
 
-// writableTier is where agents you save go: the project's folder or yours.
+// writableTier is where agents you save go: the project's folder.
 func (r *Registry) writableTier(p contract.Project, origin contract.Origin) (Tier, error) {
 	for _, t := range r.liveTiers(p) {
 		if t.Origin == origin && origin != contract.OriginBuiltin {
 			return t, nil
 		}
 	}
-	return Tier{}, fmt.Errorf("files are saved in the project's folder (project) or yours (shared), not %q", origin)
+	return Tier{}, fmt.Errorf("files are saved in the project's folder (project), not %q", origin)
 }
 
 // SaveAgent implements contracts/config.Registry.

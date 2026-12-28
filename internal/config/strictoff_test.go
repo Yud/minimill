@@ -15,8 +15,8 @@ const (
 func strictFiles() map[string]string {
 	files := maps.Clone(runFiles)
 	for k, id := range map[string]string{
-		"work/a/backend/.minimill/workflows/fix/workflow.yaml": fixID,
-		".minimill/workflows/test-loop/workflow.yaml":          loopID,
+		"work/a/backend/.minimill/workflows/fix/workflow.yaml":       fixID,
+		"work/a/backend/.minimill/workflows/test-loop/workflow.yaml": loopID,
 	} {
 		files[k] = strings.Replace(files[k], "name:", "id: "+id+"\nname:", 1)
 	}

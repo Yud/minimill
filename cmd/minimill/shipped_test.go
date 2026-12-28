@@ -20,6 +20,40 @@ import (
 	"github.com/Yud/minimill/shipped"
 )
 
+// Copy the shipped templates into the test project with their original IDs,
+// as when adopting them for an existing trigger or a waiting run.
+func installShippedWorkflows(t *testing.T, app string, reg *config.Registry) {
+	t.Helper()
+	root := filepath.Join(app, ".minimill")
+	for _, dir := range []string{"workflows", "agents", "steps"} {
+		if err := fs.WalkDir(shipped.FS(), dir, func(name string, entry fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			switch name {
+			case "workflows/build-connector", "workflows/check-go", "workflows/connector-test-and-fix":
+				return fs.SkipDir
+			case "agents/chief-of-staff.md", "agents/connector-builder.md":
+				return nil
+			}
+			target := filepath.Join(root, name)
+			if entry.IsDir() {
+				return os.MkdirAll(target, 0o755)
+			}
+			data, err := fs.ReadFile(shipped.FS(), name)
+			if err != nil {
+				return err
+			}
+			return os.WriteFile(target, data, 0o644)
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := reg.AcceptWorkflow("app", "ticket-to-pr"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // TestShippedWorkflows loads the built-in workflows as a project sees
 // them, checked against the built-in connectors' actions: they have no
 // problems, not even warnings, and ticket-to-pr freezes into a run for
@@ -39,6 +73,7 @@ func TestShippedWorkflows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	installShippedWorkflows(t, app, reg)
 	infos, err := reg.Workflows("app")
 	if err != nil {
 		t.Fatal(err)
@@ -61,7 +96,7 @@ func TestShippedWorkflows(t *testing.T) {
 			t.Errorf("%s: %s", in.Name, p)
 		}
 	}
-	for _, name := range []string{"ticket-to-pr", "test-and-fix", "security-review-and-fix", "fix-ci", "resolve-conflicts", "address-review", "after-merge", "after-close", "check-pr", "build-connector", "check-go", "connector-test-and-fix"} {
+	for _, name := range []string{"ticket-to-pr", "test-and-fix", "security-review-and-fix", "fix-ci", "resolve-conflicts", "address-review", "after-merge", "after-close", "check-pr", "build-connector"} {
 		if !seen[name] {
 			t.Errorf("%s isn't shipped", name)
 		}
@@ -201,7 +236,7 @@ func TestShippedWorkflows(t *testing.T) {
 		}
 	}
 	// A local child forces the import to rewrite a route case. The copy then
-	// differs from the built-in the project uses, so it gets its own name.
+	// differs from the template the project uses, so it gets its own name.
 	child := follow.Route.On[0].Run
 	dir := filepath.Join(app, ".minimill", "workflows", child)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -235,7 +270,7 @@ func TestShippedWorkflows(t *testing.T) {
 }
 
 // TestShippedTriggers: the triggers suggested for the
-// built-in fix-ci and address-review, naming them by id, load unbroken,
+// project copies of fix-ci and address-review, naming them by id, load unbroken,
 // pass the checks saving makes (the file's schema too), and, rendered
 // from the GitHub connector's own examples, give inputs the workflows
 // accept: the seams between the built-in workflows, the triggers file and
@@ -261,6 +296,7 @@ func TestShippedTriggers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	installShippedWorkflows(t, app, reg)
 	infos, err := reg.Workflows("app")
 	if err != nil {
 		t.Fatal(err)
@@ -435,6 +471,30 @@ func TestBuildConnectorWorkflow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for _, file := range []string{
+		"workflows/build-connector/workflow.yaml",
+		"workflows/check-go/workflow.yaml",
+		"workflows/connector-test-and-fix/workflow.yaml",
+		"agents/connector-builder.md",
+		"agents/chief-of-staff.md",
+	} {
+		target := filepath.Join(app, ".minimill", file)
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(target, []byte("invalid local definition"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	agents, err := reg.Agents("app")
+	if err != nil || len(agents) != 1 || agents[0].Name != "chief-of-staff" || agents[0].Source.Origin != configc.OriginBuiltin || agents[0].Problems.Errors() != nil {
+		t.Fatalf("chief agent: %+v, %v", agents, err)
+	}
+	for _, name := range []string{"build-connector", "check-go", "connector-test-and-fix"} {
+		if _, err := reg.AcceptWorkflow("app", name); err == nil || !strings.Contains(err.Error(), "reserved") {
+			t.Errorf("accept local %s: %v", name, err)
+		}
+	}
 	snap, err := reg.Snapshot("app", "build-connector", map[string]any{"name": "notes", "api": "https://api.example.com/openapi.json"}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -589,6 +649,7 @@ func TestShippedReviews(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	installShippedWorkflows(t, app, reg)
 	condition := func(src string) *expr.Expr {
 		t.Helper()
 		e, err := expr.ParseExpr(src)

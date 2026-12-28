@@ -580,7 +580,7 @@ func resolveWorkflow(t *contract.Trigger, infos []contract.WorkflowInfo) string 
 		}
 	}
 	if strings.HasPrefix(ref, "wf_") {
-		return fmt.Sprintf("project %s has no workflow with id %s; was it deleted?", cmp.Or(t.ProjectName, t.Project), ref)
+		return fmt.Sprintf("project %s has no workflow with id %s. Use Import to add a workflow, then select it in the trigger.", cmp.Or(t.ProjectName, t.Project), ref)
 	}
 	return "" // an unknown name is reported by Validate
 }

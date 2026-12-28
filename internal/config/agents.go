@@ -14,10 +14,14 @@ func (l *wfLoader) agent(name string, at contract.Position) (*contract.Agent, bo
 	file := path.Join("agents", name+".md")
 	tier, data, ok := l.find(file)
 	if !ok {
-		l.add(at, "agent", "agent %s not found in %s", name, l.where())
+		l.add(at, "agent", "agent %s not found in %s. Use Import to add it", name, l.where())
 		return nil, false
 	}
 	where := path.Join(tier.Root, file)
+	if tier.Origin != contract.OriginBuiltin && reservedDefinition("agent:"+name) {
+		l.add(contract.Position{File: where}, "name", "agent %s is reserved by Minimill", name)
+		return nil, false
+	}
 	l.set.Versions["agent:"+name] = hashBytes(data)
 	front, body, ok := frontMatter(data)
 	if !ok {

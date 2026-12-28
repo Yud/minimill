@@ -16,9 +16,7 @@ import (
 	"github.com/Yud/minimill/internal/lib/expr"
 )
 
-// tiers are where a project's workflows, shared steps, agents and prompts
-// are looked up, as you accepted them: the project's .minimill
-// folder, yours, then the built-ins, which are accepted with the binary.
+// tiers read the project's accepted workflow files.
 func (r *Registry) tiers(p contract.Project) ([]Tier, error) {
 	return r.acceptedTiers(r.liveTiers(p))
 }
@@ -40,14 +38,14 @@ func (r *Registry) acceptedTiers(live []Tier) ([]Tier, error) {
 // liveTiers are the tiers as the files are now, to validate changes.
 func (r *Registry) liveTiers(p contract.Project) []Tier {
 	own := filepath.Join(string(p.Path), ".minimill")
-	ts := []Tier{
-		{Origin: contract.OriginProject, FS: os.DirFS(own), Root: own},
-		{Origin: contract.OriginShared, FS: os.DirFS(r.opts.Dir), Root: r.opts.Dir},
+	return []Tier{{Origin: contract.OriginProject, FS: os.DirFS(own), Root: own}}
+}
+
+func (r *Registry) builtinTiers() []Tier {
+	if r.opts.Builtin == nil {
+		return nil
 	}
-	if r.opts.Builtin != nil {
-		ts = append(ts, Tier{Origin: contract.OriginBuiltin, FS: r.opts.Builtin, Root: "built-in"})
-	}
-	return ts
+	return []Tier{{Origin: contract.OriginBuiltin, FS: r.opts.Builtin, Root: "built-in"}}
 }
 
 func (r *Registry) loadOptions() LoadOptions {
@@ -92,7 +90,7 @@ func (r *Registry) Workflows(project string) ([]contract.WorkflowInfo, error) {
 			continue // no workflows folder in this tier
 		}
 		for _, e := range entries {
-			if !e.IsDir() || seen[e.Name()] {
+			if !e.IsDir() || seen[e.Name()] || reservedDefinition("workflow:"+e.Name()) {
 				continue
 			}
 			if _, err := fs.Stat(t.FS, filepath.ToSlash(filepath.Join("workflows", e.Name(), "workflow.yaml"))); err != nil {
@@ -108,7 +106,7 @@ func (r *Registry) Workflows(project string) ([]contract.WorkflowInfo, error) {
 	// New workflows, never accepted, are listed with their change so you
 	// can review and accept them, but can't be started yet.
 	for _, c := range changes {
-		if c.Kind == "workflow" && c.State == contract.ChangeNew && !seen[c.Name] {
+		if c.Kind == "workflow" && c.State == contract.ChangeNew && !seen[c.Name] && !reservedDefinition("workflow:"+c.Name) {
 			seen[c.Name] = true
 			// Its id, which the chief finds its conversation by.
 			id := ""
@@ -117,6 +115,12 @@ func (r *Registry) Workflows(project string) ([]contract.WorkflowInfo, error) {
 			}
 			out = append(out, contract.WorkflowInfo{Name: c.Name, ID: id, Source: contract.Source{Origin: c.Origin, Path: c.Path}, Problems: c.Problems, Changes: []contract.Change{c}})
 		}
+	}
+	// The New connector form uses the binary's workflow.
+	if builtin := r.builtinTiers(); len(tiersWith(builtin, "build-connector")) > 0 {
+		info := r.info(builtin, "build-connector", settings)
+		info.Source = contract.Source{Origin: contract.OriginBuiltin, Path: folderPath(builtin[0], info.Name)}
+		out = append(out, info)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
@@ -176,9 +180,12 @@ func (r *Registry) snapshot(project, workflow string, inputs, vars map[string]an
 	if err != nil {
 		return snap, err
 	}
+	if workflow == "build-connector" && !child {
+		tiers = r.builtinTiers()
+	}
 	set, problems := LoadWorkflow(tiers, workflow, r.loadOptions())
 	if errs := problems.Errors(); errs != nil {
-		if _, found := r.liveUnit(p, unit{kind: "workflow", name: workflow, rel: "workflows/" + workflow, dir: true}); found && set == nil && r.neverAccepted(p, workflow) {
+		if _, found := r.liveUnit(p, unit{kind: "workflow", name: workflow, rel: "workflows/" + workflow, dir: true}); found && !reservedDefinition("workflow:"+workflow) && set == nil && r.neverAccepted(p, workflow) {
 			return snap, fmt.Errorf("workflow %s is new and hasn't been accepted yet: review it, then run `minimill workflow accept %s %s`", workflow, p.Name, workflow)
 		}
 		return snap, errs
@@ -390,7 +397,7 @@ func (r *Registry) workflowProblems(projects []contract.Project, triggers []cont
 		can, found := ws[b.Workflow]
 		switch {
 		case !found:
-			out = append(out, contract.Problem{Position: b.Source, Field: "workflow", Message: fmt.Sprintf("project %s has no workflow %s", b.ProjectName, b.Workflow)})
+			out = append(out, contract.Problem{Position: b.Source, Field: "workflow", Message: fmt.Sprintf("project %s has no workflow %s. Use Import to add it", b.ProjectName, b.Workflow)})
 		case !can:
 			out = append(out, contract.Problem{Position: b.Source, Field: "workflow", Message: fmt.Sprintf("workflow %s can't be started for project %s; see its problems", b.Workflow, b.ProjectName)})
 		default:
@@ -439,7 +446,7 @@ func (r *Registry) TriggerProblems(t contract.Trigger) contract.Problems {
 		}
 		return triggerProblems(t, in, r.opts.Events)
 	}
-	return add("workflow", fmt.Sprintf("project %s has no workflow %s", p.Name, t.Workflow))
+	return add("workflow", fmt.Sprintf("project %s has no workflow %s. Use Import to add it", p.Name, t.Workflow))
 }
 
 // triggerSchemaProblems checks a trigger against triggers.json, written
@@ -536,20 +543,17 @@ func (r *Registry) Changes(project string) ([]contract.Change, error) {
 	}
 	live := r.liveTiers(p)
 	var out []contract.Change
-	for _, t := range live {
-		if t.Origin == contract.OriginBuiltin {
-			continue
-		}
+	for _, t := range append(live, r.connectorTiers(nil)...) {
 		cs, err := r.accepted.changes(t)
 		if err != nil {
 			return nil, err
 		}
-		for i := range cs {
-			if cs[i].State != contract.ChangeDeleted {
-				cs[i].Problems = r.validateUnit(live, t, cs[i])
+		for _, c := range cs {
+			if c.State != contract.ChangeDeleted {
+				c.Problems = r.validateUnit(live, t, c)
 			}
+			out = append(out, c)
 		}
-		out = append(out, cs...)
 	}
 	return out, nil
 }
@@ -612,7 +616,11 @@ func (r *Registry) Accept(project, kind, name, hash string) error {
 		if errs := c.Problems.Errors(); errs != nil {
 			return fmt.Errorf("%s %s has problems and can't be accepted:\n%w", kind, name, errs)
 		}
-		for _, t := range r.liveTiers(p) {
+		tiers := r.liveTiers(p)
+		if kind == "connector" {
+			tiers = r.connectorTiers(&p)
+		}
+		for _, t := range tiers {
 			if filepath.Join(t.Root, filepath.FromSlash(u.rel)) == c.Path {
 				return r.accepted.accept(t, u, hash)
 			}

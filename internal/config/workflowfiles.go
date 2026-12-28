@@ -31,9 +31,12 @@ func (r *Registry) Workflow(project, name string) (contract.WorkflowDoc, error) 
 		return contract.WorkflowDoc{}, err
 	}
 	tiers := r.liveTiers(p)
+	if name == "build-connector" {
+		tiers = r.builtinTiers()
+	}
 	in := tiersWith(tiers, name)
 	if len(in) == 0 || !agentName.MatchString(name) {
-		return contract.WorkflowDoc{}, fmt.Errorf("workflow %s: %w", name, contract.ErrNotFound)
+		return contract.WorkflowDoc{}, fmt.Errorf("workflow %s. Use Import to add it: %w", name, contract.ErrNotFound)
 	}
 	return r.workflowDoc(tiers, in, name)
 }
@@ -73,11 +76,6 @@ func (r *Registry) workflowDoc(tiers, in []Tier, name string) (contract.Workflow
 	if doc.UsedBy == nil {
 		doc.UsedBy = []string{}
 	}
-	if len(in) > 1 {
-		doc.Overrides = &contract.Source{Origin: in[1].Origin, Path: folderPath(in[1], name)}
-	}
-	// Checked from its own tier first, so a copy hidden by another (yours
-	// under the project's) is checked as itself.
 	doc.WorkflowCheck = checkLoad(append([]Tier{t}, tiers...), name, r.loadOptions())
 	return doc, nil
 }
@@ -181,7 +179,7 @@ func (r *Registry) CheckWorkflow(project, name string, e contract.WorkflowEdit) 
 	case e.Origin != "":
 		i := slices.IndexFunc(tiers, func(t Tier) bool { return t.Origin == e.Origin })
 		if i < 0 {
-			return contract.WorkflowCheck{}, fmt.Errorf("no place %q: project, shared or builtin", e.Origin)
+			return contract.WorkflowCheck{}, fmt.Errorf("no place %q: project", e.Origin)
 		}
 		t = tiers[i]
 	default:

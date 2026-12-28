@@ -318,6 +318,9 @@ func (s *acceptedStore) changes(t Tier) ([]contract.Change, error) {
 	seen := map[string]bool{}
 	var out []contract.Change
 	check := func(u unit) {
+		if t.Origin == contract.OriginShared && u.kind != "connector" {
+			return
+		}
 		k := key(t.Root, u)
 		if seen[k] {
 			return
@@ -347,7 +350,11 @@ func (s *acceptedStore) changes(t Tier) ([]contract.Change, error) {
 		out = append(out, c)
 	}
 	// Live units.
-	for _, dir := range []string{"workflows", "connectors"} {
+	dirs := []string{"connectors"}
+	if t.Origin == contract.OriginProject {
+		dirs = append(dirs, "workflows")
+	}
+	for _, dir := range dirs {
 		entries, _ := fs.ReadDir(t.FS, dir)
 		for _, e := range entries {
 			if u, ok := unitOf(dir + "/" + e.Name()); ok && e.IsDir() {
@@ -355,22 +362,24 @@ func (s *acceptedStore) changes(t Tier) ([]contract.Change, error) {
 			}
 		}
 	}
-	for _, dir := range []string{"steps", "agents"} {
-		entries, _ := fs.ReadDir(t.FS, dir)
-		for _, e := range entries {
-			if u, ok := unitOf(dir + "/" + e.Name()); ok && !e.IsDir() {
-				check(u)
+	if t.Origin == contract.OriginProject {
+		for _, dir := range []string{"steps", "agents"} {
+			entries, _ := fs.ReadDir(t.FS, dir)
+			for _, e := range entries {
+				if u, ok := unitOf(dir + "/" + e.Name()); ok && !e.IsDir() {
+					check(u)
+				}
 			}
 		}
+		_ = fs.WalkDir(t.FS, "prompts", func(p string, d fs.DirEntry, err error) error {
+			if err == nil && !d.IsDir() {
+				if u, ok := unitOf(p); ok {
+					check(u)
+				}
+			}
+			return nil
+		})
 	}
-	_ = fs.WalkDir(t.FS, "prompts", func(p string, d fs.DirEntry, err error) error {
-		if err == nil && !d.IsDir() {
-			if u, ok := unitOf(p); ok {
-				check(u)
-			}
-		}
-		return nil
-	})
 	// Accepted units that are gone.
 	prefix := string(filepath.Separator)
 	for k := range idx {

@@ -134,11 +134,11 @@ func TestChangedAgentAndPrompt(t *testing.T) {
 		files[k] = v
 	}
 	files[fixFile] = strings.Replace(files[fixFile], `prompt: "Fix {{ inputs.ticket }}"`, "prompt_file: shared/fix.md", 1)
-	files[".minimill/prompts/fix.md"] = "Fix {{ inputs.ticket }}, version one\n"
+	files["work/a/backend/.minimill/prompts/fix.md"] = "Fix {{ inputs.ticket }}, version one\n"
 	f := accepted(t, files, "fix")
 
-	f.write(t, ".minimill/agents/dev.md", "---\nname: dev\nruntime: claude-code\n---\nYou write better code.\n")
-	f.write(t, ".minimill/prompts/fix.md", "Fix {{ inputs.ticket }}, version two\n")
+	f.write(t, "work/a/backend/.minimill/agents/dev.md", "---\nname: dev\nruntime: claude-code\n---\nYou write better code.\n")
+	f.write(t, "work/a/backend/.minimill/prompts/fix.md", "Fix {{ inputs.ticket }}, version two\n")
 	snap := snapshotFix(t, f)
 	if snap.Agents["dev"].Instructions != "You write code." || !strings.Contains(snap.Workflows["fix"].Steps[0].Agent.Prompt, "version one") {
 		t.Errorf("runs must use the accepted agent and prompt: %q, %q", snap.Agents["dev"].Instructions, snap.Workflows["fix"].Steps[0].Agent.Prompt)
@@ -195,7 +195,7 @@ func TestChangeDiff(t *testing.T) {
 	f := accepted(t, files, "fix")
 	f.write(t, fixFile, strings.Replace(runFiles[fixFile], "description: Fix something", "description: Fix it differently", 1))
 	f.write(t, "work/a/backend/.minimill/workflows/fix/prompts/extra.md", "More help\n")
-	f.write(t, ".minimill/agents/dev.md", "---\nname: dev\nruntime: claude-code\n---\nYou write better code.\n")
+	f.write(t, "work/a/backend/.minimill/agents/dev.md", "---\nname: dev\nruntime: claude-code\n---\nYou write better code.\n")
 
 	d, err := f.reg.ChangeDiff("backend", "workflow", "fix")
 	if err != nil {

@@ -50,6 +50,20 @@ go.work.sum
 /e2e/node_modules/
 /e2e/out/
 
-# Your own Minimill project settings for this repo (customized workflows)
-/.minimill/
+# Keep local Minimill files private. Track the definitions used by this repo's runs.
+/.minimill/*
+!/.minimill/agents/
+/.minimill/agents/*
+!/.minimill/agents/implementer.md
+!/.minimill/agents/security-expert.md
+!/.minimill/workflows/
+/.minimill/workflows/*
+!/.minimill/workflows/address-review/
+!/.minimill/workflows/after-close/
+!/.minimill/workflows/after-merge/
+!/.minimill/workflows/check-pr/
+!/.minimill/workflows/fix-ci/
+!/.minimill/workflows/resolve-conflicts/
+!/.minimill/workflows/security-review-and-fix/
+!/.minimill/workflows/test-and-fix/
 __pycache__/

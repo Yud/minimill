@@ -26,6 +26,19 @@ Anything stored per project, workflow, trigger or connector is keyed and named b
 
 Core has no rules like "PR merged means done". Workflows end with outcomes; route steps list theirs in `done_when`. Child workflows read the current state first and end `not_needed` when there is nothing to do. When one definition references another's names (outcomes, inputs), validate both directions at save time.
 
+## Project workflow files
+
+Runs load workflows, agents, steps and prompts from the project's `.minimill`
+folder. Use Import to copy templates from the binary or another project.
+Move files you still use from `~/.minimill` into the project by hand, then
+accept them. Waiting runs resolve route children when events arrive, so
+accept those children before upgrading.
+
+The binary supplies `chief-of-staff` and `build-connector`, including
+`check-go`, `connector-test-and-fix` and `connector-builder`. These names
+are reserved for their respective workflows or agents. Custom connectors
+can still be installed in the global connectors folder.
+
 ## General, not exhaustive
 
 Prefer a general mechanism plus a workflow the user can tailor over a shipped special case. Don't add cases nobody asked for.

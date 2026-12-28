@@ -323,7 +323,6 @@ export interface WorkflowDoc extends WorkflowCheck {
   files: WorkflowFile[]
   /** Files that aren't text, which saving keeps. */
   other?: string[]
-  overrides?: { origin: Origin; path: string }
   used_by: string[]
 }
 
@@ -389,7 +388,6 @@ export interface AgentInfo {
   /** The file's version: pass it back to edit or delete this version. */
   hash: string
   /** The agent of the same name this one hides, such as a built-in. */
-  overrides?: { origin: Origin; path: string }
   used_by: string[]
   problems?: Problem[]
   /** Why its runtime can't start (not installed), or empty. */

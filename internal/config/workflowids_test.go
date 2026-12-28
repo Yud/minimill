@@ -7,7 +7,6 @@ import (
 	"regexp"
 	"strings"
 	"testing"
-	"testing/fstest"
 
 	contract "github.com/Yud/minimill/internal/contracts/config"
 )
@@ -15,12 +14,10 @@ import (
 var anID = regexp.MustCompile(`^wf_[a-z0-9]{16,20}$`)
 
 // TestWorkflowIDs: every workflow Minimill writes has an id, kept across
-// saves; a customized built-in keeps the built-in's; two workflows can't
+// saves. Two workflows can't
 // share one.
 func TestWorkflowIDs(t *testing.T) {
-	f := newFixtureWith(t, runFiles, fstest.MapFS{
-		"workflows/ticket-to-pr/workflow.yaml": {Data: []byte("name: ticket-to-pr\nid: wf_builtin0000000001\nworkspace: { source: new_branch }\nsteps:\n  - { id: say, shell: echo hi }\n")},
-	})
+	f := newFixture(t, runFiles)
 	hello := "name: hello\nworkspace: { source: new_branch }\nsteps:\n  - { id: say, shell: echo hi }\n"
 	doc, err := f.reg.SaveWorkflow("backend", "hello", contract.WorkflowEdit{Origin: contract.OriginProject, Files: wfFiles(hello)})
 	if err != nil {
@@ -49,23 +46,6 @@ func TestWorkflowIDs(t *testing.T) {
 		t.Errorf("a shared id, checked: %v %v", err, chk.Problems)
 	}
 
-	// A customized built-in keeps the built-in's id.
-	builtin, err := f.reg.Workflow("backend", "ticket-to-pr")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !anID.MatchString(builtin.ID) {
-		t.Fatalf("built-in id: %q", builtin.ID)
-	}
-	custom := withoutID(builtin.Files[0].Content)
-	files := append([]contract.WorkflowFile{{Path: "workflow.yaml", Content: custom}}, builtin.Files[1:]...)
-	mine, err := f.reg.SaveWorkflow("backend", "ticket-to-pr", contract.WorkflowEdit{Origin: contract.OriginProject, Files: files})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if mine.ID != builtin.ID {
-		t.Errorf("customized: %s, built-in %s", mine.ID, builtin.ID)
-	}
 }
 
 // TestRenameWorkflow: the folder moves, the id stays, and what uses it
