@@ -5,6 +5,7 @@
 //	system                say the system prompt it was given
 //	new                   say session/new's params, as JSON
 //	permission <title>    ask permission to run a tool; say the outcome
+//	permission-mcp <title> the same for an MCP tool, marked as codex-acp does
 //	call <tool> <json>    call a tool on the session's MCP server; say the result
 //	ask-first             from here on, ask permission before each call, as
 //	                      Claude does ("minimill: <tool>", kind other)
@@ -234,8 +235,9 @@ func prompt(id json.RawMessage, text string) {
 			say("system prompt: " + system)
 		case "new":
 			say("session/new: " + string(newParams))
-		case "permission":
+		case "permission", "permission-mcp":
 			b, _ := json.Marshal(map[string]any{"sessionId": "s1",
+				"_meta":    map[string]any{"is_mcp_tool_approval": cmd == "permission-mcp"},
 				"toolCall": map[string]any{"toolCallId": "t1", "title": arg, "kind": "execute"},
 				"options": []any{
 					map[string]any{"optionId": "yes", "name": "Allow", "kind": "allow_once"},
@@ -384,7 +386,19 @@ func main() {
 					map[string]any{"group": "older", "name": "Older", "options": []any{map[string]any{"value": "slow-0", "name": "Slow 0"}}},
 				}},
 			}})
-		case "session/set_config_option", "session/close":
+		case "session/set_config_option", "session/set_mode":
+			var p struct{ ConfigID, Value, ModeID string }
+			_ = json.Unmarshal(m.Params, &p)
+			mode := p.ModeID
+			if p.ConfigID == "mode" {
+				mode = p.Value
+			}
+			if mode != "" && mode == os.Getenv("FAKE_REJECT_MODE") && mode == os.Getenv("INITIAL_AGENT_MODE") {
+				send(msg{ID: m.ID, Error: json.RawMessage(`{"code":-32602,"message":"mode unavailable"}`)})
+				continue
+			}
+			reply(m.ID, map[string]any{})
+		case "session/close":
 			reply(m.ID, map[string]any{})
 		case "session/prompt":
 			var p struct {

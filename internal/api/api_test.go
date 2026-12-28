@@ -368,6 +368,13 @@ type fakeRuntimes struct{}
 
 func (fakeRuntimes) Known() []string { return []string{"claude-code", "codex"} }
 
+func (fakeRuntimes) StrictNotice(runtime string) string {
+	if runtime == "codex" {
+		return "Own sandbox"
+	}
+	return ""
+}
+
 func (fakeRuntimes) Logins(runtime string) []agent.LoginKind {
 	if runtime == "codex" {
 		return nil
@@ -1061,7 +1068,7 @@ func TestProjectsAndSetup(t *testing.T) {
 func TestProjectSettingsEndpoints(t *testing.T) {
 	e := newEnv(t, nil)
 	if b := readBody(t, e.do("GET", "/api/projects/app/settings", "")); !strings.Contains(b, `"settings":{"runtime":"codex"}`) || !strings.Contains(b, `"hash":"sha256:s1"`) ||
-		!strings.Contains(b, `"checkout_git":{"user_name":"Dev","user_email":"dev@example.com"}`) {
+		!strings.Contains(b, `"strict_notices":{"reviewer":"Own sandbox"}`) || !strings.Contains(b, `"checkout_git":{"user_name":"Dev","user_email":"dev@example.com"}`) {
 		t.Errorf("get: %s", b)
 	}
 	if res := e.do("GET", "/api/projects/nope/settings", ""); res.StatusCode != http.StatusNotFound {

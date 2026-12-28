@@ -84,6 +84,10 @@ const model = computed(() => {
   }
   return undefined
 })
+const sandbox = computed(() => {
+  const usage = attempts.value.at(-1)?.usage
+  return usage && typeof usage === 'object' && 'sandbox' in usage && typeof usage.sandbox === 'string' ? usage.sandbox : undefined
+})
 const live = computed(() => ['running', 'waiting', 'retrying'].includes(props.step.status))
 </script>
 
@@ -99,6 +103,7 @@ const live = computed(() => ['running', 'waiting', 'retrying'].includes(props.st
         <p v-if="agent" class="faint">
           agent <span class="mono">{{ agent }}</span><template v-if="agentVersion">, version <span class="mono">{{ agentVersion }}</span></template><template v-if="model">, model <span class="mono">{{ model }}</span></template>
         </p>
+        <p v-if="agent && sandbox" class="faint">Ran in {{ sandbox }}.</p>
       </div>
       <div class="head-actions">
         <Tip text="Run this step again, and the steps after it">

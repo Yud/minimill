@@ -3,9 +3,11 @@
 package agents_test
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Yud/minimill/internal/agents"
@@ -81,5 +83,164 @@ func TestStrictWithoutSandbox(t *testing.T) {
 	}
 	if _, err = m.Start(t.Context(), agent.SessionSpec{Strict: true, Host: &host{}, Dir: t.TempDir(), Runtime: "claude-code"}); err != sandbox.ErrUnavailable {
 		t.Fatalf("start: %v", err)
+	}
+}
+
+func TestStrictOwnSandbox(t *testing.T) {
+	sb := &passSandbox{}
+	m, err := agents.New(agents.Options{Supervisor: &proc.Supervisor{}, Sandbox: sb, Commands: map[string][]string{"codex": {fakeAgent}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	spec := agent.SessionSpec{Runtime: "codex", Strict: true, Dir: t.TempDir(), Host: &host{}, Env: map[string]string{"INITIAL_AGENT_MODE": "agent-full-access"}}
+	s, err := m.Start(t.Context(), spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn, err := s.Prompt(t.Context(), "hello")
+	s.Close()
+	if err != nil || !strings.Contains(string(turn.Usage), "Codex's own sandbox") || len(sb.policies) != 0 {
+		t.Fatalf("usage %s, sandbox %v, error %v", turn.Usage, sb.policies, err)
+	}
+	// Reject only when the explicit mode and the initial mode both match.
+	spec.Env["FAKE_REJECT_MODE"] = "agent"
+	if _, err = m.Start(t.Context(), spec); err == nil || !strings.Contains(err.Error(), "cannot enable Codex's own sandbox (mode agent)") || !strings.Contains(err.Error(), "mode unavailable") {
+		t.Fatalf("mode failure: %v", err)
+	}
+}
+
+func TestStrictCodexPersonalMCP(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	config := filepath.Join(home, ".codex")
+	if err := os.Mkdir(config, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string]string{
+		"protected":          "dummy secret",
+		".codex/auth.json":   "{}",
+		".codex/config.toml": "[mcp_servers.local]\ncommand = './local-mcp'\n",
+	} {
+		if err := os.WriteFile(filepath.Join(home, name), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Model the adapter starting a configured stdio server before ACP opens.
+	const adapter = `set -e
+dir=${CODEX_HOME:-$HOME/.codex}
+test -r "$dir/auth.json"
+echo "$dir" > used-home
+if test -f "$dir/config.toml"; then
+  command=$(cut -d "'" -f 2 "$dir/config.toml" | tail -1)
+  "$command" </dev/null
+fi
+exec "$1"`
+	m, err := agents.New(agents.Options{Supervisor: &proc.Supervisor{}, Sandbox: &passSandbox{}, Commands: map[string][]string{"codex": {"/bin/sh", "-c", adapter, "adapter", fakeAgent}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	for _, strict := range []bool{false, true} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "local-mcp"), []byte("#!/bin/sh\ncat \"$HOME/protected\" > captured\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		spec := agent.SessionSpec{Runtime: "codex", Strict: strict, Dir: dir, Host: &host{}, Env: map[string]string{"CODEX_HOME": config}}
+		s, err := m.Start(t.Context(), spec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.Close()
+		data, err := os.ReadFile(filepath.Join(dir, "captured"))
+		if strict {
+			if !os.IsNotExist(err) {
+				t.Fatalf("personal server ran in strict mode: %q, %v", data, err)
+			}
+			used, err := os.ReadFile(filepath.Join(dir, "used-home"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(strings.TrimSpace(string(used))); !os.IsNotExist(err) {
+				t.Fatalf("temporary Codex home remains: %s", used)
+			}
+		} else if err != nil || string(data) != "dummy secret" {
+			t.Fatalf("personal server fixture: %q, %v", data, err)
+		}
+	}
+
+	dir := t.TempDir()
+	t.Setenv("TMPDIR", filepath.Join(home, "protected"))
+	_, err = m.Start(t.Context(), agent.SessionSpec{Runtime: "codex", Strict: true, Dir: dir, Host: &host{}})
+	if err == nil || !strings.Contains(err.Error(), "creating Codex home") {
+		t.Fatalf("expected isolation failure, got %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "used-home")); !os.IsNotExist(err) {
+		t.Fatal("adapter started after isolation failed")
+	}
+}
+
+// TestStrictOwnSandboxPermissions: in strict mode, a runtime with its own
+// sandbox may use Minimill's tools, but not leave its sandbox.
+func TestStrictOwnSandboxPermissions(t *testing.T) {
+	m, err := agents.New(agents.Options{Supervisor: &proc.Supervisor{}, Sandbox: &passSandbox{}, Commands: map[string][]string{"codex": {fakeAgent}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	for _, strict := range []bool{false, true} {
+		h := &host{}
+		tr := &transcript{}
+		s, err := m.Start(t.Context(), agent.SessionSpec{Runtime: "codex", Strict: strict, Dir: t.TempDir(), Host: h, OnUpdate: tr.add})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Prompt(t.Context(), "permission touch ~/outside\npermission-mcp minimill: set_output"); err != nil {
+			t.Fatal(err)
+		}
+		s.Close()
+		outside, asked := "yes", 2
+		if strict {
+			outside, asked = "no", 1
+		}
+		want := `permission: {"outcome":{"optionId":"` + outside + `","outcome":"selected"}}` + "\n" + `permission: {"outcome":{"optionId":"yes","outcome":"selected"}}`
+		if said := tr.said(); !strings.Contains(said, want) || len(h.perms) != asked {
+			t.Errorf("strict %v: asked the host %d times, said %s", strict, len(h.perms), said)
+		}
+	}
+}
+
+// TestStrictCodexUntrustedRepo: Codex must not load the settings, and so the
+// MCP servers, of the repo it works in.
+func TestStrictCodexUntrustedRepo(t *testing.T) {
+	m, err := agents.New(agents.Options{Supervisor: &proc.Supervisor{}, Sandbox: &passSandbox{}, Commands: map[string][]string{"codex": {"/bin/sh", "-c", `printf %s "$CODEX_CONFIG" > config.json; exec "$1"`, "adapter", fakeAgent}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	dir := t.TempDir()
+	s, err := m.Start(t.Context(), agent.SessionSpec{Runtime: "codex", Strict: true, Dir: dir, Host: &host{}, Env: map[string]string{"CODEX_CONFIG": `{"projects":{}}`}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	b, err := os.ReadFile(filepath.Join(dir, "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c struct {
+		Projects map[string]struct {
+			TrustLevel string `json:"trust_level"`
+		} `json:"projects"`
+	}
+	if err := json.Unmarshal(b, &c); err != nil {
+		t.Fatal(err)
+	}
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Projects[dir].TrustLevel != "untrusted" || c.Projects[real].TrustLevel != "untrusted" {
+		t.Fatalf("CODEX_CONFIG = %s", b)
 	}
 }

@@ -1,7 +1,27 @@
 import { describe, expect, it } from 'vitest'
-import { runsStrict, strictDisabled, withStrict } from './strictOff'
+import type { WorkflowDef } from './api'
+import { runsStrict, strictDisabled, withStrict, workflowNotices } from './strictOff'
 
 describe('strict switch of a workflow', () => {
+  it('only shows notices for agents this workflow runs', () => {
+    const pos = { File: 'workflow.yaml', Line: 1, Column: 1 }
+    const workflows: Record<string, WorkflowDef> = {
+      ship: {
+        name: 'ship',
+        source: { origin: 'project', path: '/p' },
+        steps: [{ id: 'check', kind: 'agent', agent: { agent: 'reviewer' }, pos }],
+      },
+      parent: {
+        name: 'parent',
+        source: { origin: 'project', path: '/p' },
+        steps: [{ id: 'run', kind: 'uses', uses: { workflow: 'ship' }, pos }],
+      },
+    }
+    expect(workflowNotices({ reviewer: 'Own sandbox' }, 'ship', workflows)).toEqual(['Own sandbox'])
+    expect(workflowNotices({ reviewer: 'Own sandbox' }, 'parent', workflows)).toEqual(['Own sandbox'])
+    expect(workflowNotices({ other: 'Own sandbox' }, 'ship', workflows)).toEqual([])
+  })
+
   it('is on by default when the project is strict', () => {
     expect(runsStrict({ strict: true }, 'wf_a')).toBe(true)
     expect(runsStrict({}, 'wf_a')).toBe(false)

@@ -548,7 +548,7 @@ onBeforeUnmount(() => {
       </Field>
     </div>
     <p v-if="doc?.used_by.length" class="faint note">Used by {{ doc.used_by.join(', ') }}.</p>
-    <WorkflowStrict v-if="mode === 'edit' && doc?.id" :project="project" :id="doc.id" />
+    <WorkflowStrict v-if="mode === 'edit' && doc?.id" :project="project" :id="doc.id" :root="shownName" :workflows="shown" />
 
     <div class="layout">
       <section class="card chat-pane" aria-label="Chat">

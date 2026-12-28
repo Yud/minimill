@@ -105,7 +105,23 @@ func (s *Server) projectSettings(w http.ResponseWriter, r *http.Request) {
 		name, email := s.o.GitIdentity(r.Context(), string(p.Path))
 		ps.CheckoutGit = &configc.Git{UserName: name, UserEmail: email}
 	}
-	writeJSON(w, http.StatusOK, ps)
+	s.writeProjectSettings(w, r, ps)
+}
+
+func (s *Server) writeProjectSettings(w http.ResponseWriter, r *http.Request, ps configc.ProjectSettings) {
+	notices := map[string]string{}
+	if s.o.Runtimes != nil {
+		agents, _ := s.o.Config.Agents(r.PathValue("project"))
+		for _, a := range agents {
+			if notice := s.o.Runtimes.StrictNotice(a.RunsOn); notice != "" {
+				notices[a.Name] = notice
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, struct {
+		configc.ProjectSettings
+		StrictNotices map[string]string `json:"strict_notices,omitempty"`
+	}{ps, notices})
 }
 
 func (s *Server) saveProjectSettings(w http.ResponseWriter, r *http.Request) {
@@ -121,7 +137,7 @@ func (s *Server) saveProjectSettings(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, ps)
+	s.writeProjectSettings(w, r, ps)
 }
 
 func (s *Server) importProjectSettings(w http.ResponseWriter, r *http.Request) {
@@ -137,7 +153,7 @@ func (s *Server) importProjectSettings(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, ps)
+	s.writeProjectSettings(w, r, ps)
 }
 
 // exportProjectSettings sends a project's settings file as written. It
