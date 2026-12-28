@@ -42,6 +42,7 @@ func setupStrict(t *testing.T) (*host.Host, *fakeGitHub, *[]string) {
 		Supervisor: &connectortest.Supervisor{Connectors: map[string]func() connectorsdk.Connector{
 			"github": func() connectorsdk.Connector { return github.New() },
 		}},
+		Sandbox: connectortest.Sandbox{},
 		Secrets: sec,
 		Proxies: secrets.Proxies{Resolver: sec, Transport: srv.Client().Transport},
 		Bindings: &connectortest.Bindings{ByScope: map[base.Scope]map[string]host.Binding{

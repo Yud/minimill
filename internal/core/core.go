@@ -46,6 +46,7 @@ const (
 
 // Options are what Core runs on.
 type Options struct {
+	SandboxAvailable bool
 	// DB is the SQLite handle the Store opened, which DBOS shares.
 	DB         *sql.DB
 	Store      store.Store

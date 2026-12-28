@@ -93,11 +93,13 @@ type Options struct {
 
 // Registry implements contracts/config.Registry.
 type Registry struct {
-	opts     Options
-	folder   *jsonschema.Schema
-	triggers *jsonschema.Schema
-	projects *jsonschema.Schema
-	accepted *acceptedStore
+	// StrictUnavailable is set at startup when the daemon has no sandbox.
+	StrictUnavailable string
+	opts              Options
+	folder            *jsonschema.Schema
+	triggers          *jsonschema.Schema
+	projects          *jsonschema.Schema
+	accepted          *acceptedStore
 	// projectsMu serializes changes to the projects file.
 	projectsMu sync.Mutex
 	// triggersMu serializes changes to the triggers file.

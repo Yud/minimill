@@ -73,3 +73,13 @@ func TestStrictSandbox(t *testing.T) {
 		m.Close()
 	}
 }
+
+func TestStrictWithoutSandbox(t *testing.T) {
+	m, err := agents.New(agents.Options{Supervisor: &proc.Supervisor{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = m.Start(t.Context(), agent.SessionSpec{Strict: true, Host: &host{}, Dir: t.TempDir(), Runtime: "claude-code"}); err != sandbox.ErrUnavailable {
+		t.Fatalf("start: %v", err)
+	}
+}

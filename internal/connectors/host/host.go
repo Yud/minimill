@@ -89,8 +89,7 @@ type Options struct {
 	// Proxies run the proxy for connectors in proxy mode. Without it,
 	// they can't start.
 	Proxies secrets.Proxies
-	// Sandbox runs connectors in strict mode. Without it (Linux, for
-	// now) they run outside the sandbox, in proxy mode.
+	// Sandbox is required for strict connectors.
 	Sandbox  sandbox.Sandbox
 	Bindings Bindings
 	Logger   *slog.Logger
@@ -227,13 +226,13 @@ func (h *Host) manifest(ctx context.Context, scope base.Scope, name string) (*co
 	}
 	ctx, cancel := h.withTimeout(ctx)
 	defer cancel()
-	if b.Custom && (b.Strict || describeOnly) {
-		// A custom connector is code from a folder. In strict mode, or
-		// when no project's setting applies, it runs only in the
-		// sandbox, with no network, even to describe itself.
-		if err := h.sandboxed(name, b); err != nil {
+	if b.Strict || (b.Custom && describeOnly) {
+		if err := h.requireSandbox(name); err != nil {
 			return nil, err
 		}
+	}
+	if b.Custom && (b.Strict || describeOnly) {
+		// A custom connector runs with no network even to describe itself.
 		tmp, err := os.MkdirTemp("", "minimill-connector-")
 		if err != nil {
 			return nil, err
@@ -250,11 +249,9 @@ func (h *Host) manifest(ctx context.Context, scope base.Scope, name string) (*co
 	return h.describe(ctx, conn, name, spec)
 }
 
-// sandboxed fails a custom connector that must run in the sandbox when
-// there is none: it never runs outside it instead.
-func (h *Host) sandboxed(name string, b Binding) error {
-	if b.Custom && h.opts.Sandbox == nil {
-		return connector.Errorf(connector.ErrUnavailable, "custom connector %s must run in the sandbox, and there is none here", name)
+func (h *Host) requireSandbox(name string) error {
+	if h.opts.Sandbox == nil {
+		return connector.Errorf(connector.ErrUnavailable, "connector %s requires a sandbox, but none is available", name)
 	}
 	return nil
 }
@@ -530,7 +527,7 @@ func (h *Host) start(ctx context.Context, inst *instance) error {
 	}
 	inst.lastStart = time.Now()
 	if b.Strict {
-		if err := h.sandboxed(name, b); err != nil {
+		if err := h.requireSandbox(name); err != nil {
 			return err
 		}
 	}
@@ -554,7 +551,7 @@ func (h *Host) start(ctx context.Context, inst *instance) error {
 			_ = os.RemoveAll(tmp)
 		}
 	}
-	if b.Strict && h.opts.Sandbox != nil {
+	if b.Strict {
 		// The sandbox lets the process connect only to its proxy, so the
 		// proxy starts first.
 		if tmp, err = os.MkdirTemp("", "minimill-connector-"); err != nil {

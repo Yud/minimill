@@ -4,7 +4,7 @@
 // workflow id. It applies to new runs; a run keeps the mode it started with.
 import { onMounted, ref, watch } from 'vue'
 import { api, type ProjectSettings } from '../api'
-import { runsStrict, withStrict } from '../strictOff'
+import { runsStrict, strictDisabled, withStrict } from '../strictOff'
 import { toast } from '../toast'
 import ToggleSwitch from './ToggleSwitch.vue'
 
@@ -43,9 +43,10 @@ watch(on, change)
 
 <template>
   <div v-if="settings?.settings.strict === true && id" class="card pad strict-switch">
-    <ToggleSwitch v-model="on" :disabled="busy">
+    <ToggleSwitch v-model="on" :disabled="busy || strictDisabled(on, settings.strict_unavailable)">
       <span class="field-label">Run in strict mode</span>
-      <small class="field-help">Applies to new runs, and to the workflows this one calls. Runs already started keep their mode.</small>
+      <small v-if="settings.strict_unavailable" class="field-help">{{ settings.strict_unavailable }}</small>
+      <small v-else class="field-help">Applies to new runs, and to the workflows this one calls. Runs already started keep their mode.</small>
     </ToggleSwitch>
   </div>
 </template>

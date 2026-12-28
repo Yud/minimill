@@ -152,6 +152,9 @@ func runDaemon(ctx context.Context, addr string, logger *slog.Logger, out io.Wri
 		return err
 	}
 	defer closeSandbox()
+	if sb == nil {
+		reg.StrictUnavailable = "Not available on Linux yet."
+	}
 	conns, err := newHostWith(reg, sup, res, sb, logger)
 	if err != nil {
 		return err
@@ -181,7 +184,8 @@ func runDaemon(ctx context.Context, addr string, logger *slog.Logger, out io.Wri
 	defer ag.Close()
 
 	c, err := core.New(ctx, core.Options{
-		DB: st.DB(), Store: st, Registry: reg, Workspaces: ws, Connectors: conns, Agents: ag, Logger: logger,
+		SandboxAvailable: sb != nil,
+		DB:               st.DB(), Store: st, Registry: reg, Workspaces: ws, Connectors: conns, Agents: ag, Logger: logger,
 		Sessions: filepath.Join(dir, "sessions"), MCPCommand: []string{self, "mcp", "--dir", dir, "--run"},
 		CacheDir: filepath.Join(dir, "cache"),
 	})

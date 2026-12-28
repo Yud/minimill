@@ -41,6 +41,7 @@ func TestStrictModeGoesThroughTheProxy(t *testing.T) {
 		Supervisor: &connectortest.Supervisor{Connectors: map[string]func() connectorsdk.Connector{
 			"jira": func() connectorsdk.Connector { return jira.New() },
 		}},
+		Sandbox: connectortest.Sandbox{},
 		Secrets: sec,
 		Proxies: secrets.Proxies{Resolver: sec, Transport: srv.Client().Transport},
 		Bindings: &connectortest.Bindings{ByScope: map[base.Scope]map[string]host.Binding{

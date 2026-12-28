@@ -3,7 +3,13 @@
 // module (internal/sandbox) implements it.
 package sandbox
 
-import "github.com/Yud/minimill/internal/contracts/base"
+import (
+	"errors"
+
+	"github.com/Yud/minimill/internal/contracts/base"
+)
+
+var ErrUnavailable = errors.New("strict mode requires a sandbox, but none is available. Turn off Strict mode in project settings and start a new run.")
 
 // Policy is what a sandboxed process may do.
 type Policy struct {

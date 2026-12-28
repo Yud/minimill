@@ -260,8 +260,9 @@ type AgentEdit struct {
 // ProjectSettings is a project's own settings file
 // (~/.minimill/projects/<project>.yaml) and what applies to the project.
 type ProjectSettings struct {
-	Project string `json:"project"`
-	File    string `json:"file"`
+	StrictUnavailable string `json:"strict_unavailable,omitempty"`
+	Project           string `json:"project"`
+	File              string `json:"file"`
 	// Hash is the file's version, to pass back when saving; empty while
 	// there's no file.
 	Hash string `json:"hash,omitempty"`

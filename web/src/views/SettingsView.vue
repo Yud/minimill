@@ -19,6 +19,7 @@ import RuntimeList from '../components/RuntimeList.vue'
 import RuntimeLogin from '../components/RuntimeLogin.vue'
 import SelectBox from '../components/SelectBox.vue'
 import ToggleSwitch from '../components/ToggleSwitch.vue'
+import { strictDisabled } from '../strictOff'
 import { wholeNumber } from '../agentEdit'
 import {
   baseRuleOf,
@@ -579,14 +580,15 @@ onMounted(async () => {
           <p>Extra protection for running agents on code or tickets you don't fully trust.</p>
         </header>
         <div class="card pad">
-          <ToggleSwitch v-model="form.strict">
+          <ToggleSwitch v-model="form.strict" :disabled="strictDisabled(form.strict, ps?.strict_unavailable)">
             <span class="field-label">Strict mode</span>
-            <ul class="strict-list">
+            <small v-if="ps?.strict_unavailable" class="field-help">{{ ps.strict_unavailable }}</small>
+            <ul v-else class="strict-list">
               <li>Agents and shell steps run in the macOS sandbox. They can't read your SSH keys or other credential files.</li>
               <li>Agents never hold your tokens. Connectors and the model login go through Minimill's proxy.</li>
               <li>Some tools may fail in the sandbox. Turn it off if a step breaks for that reason.</li>
             </ul>
-            <small class="field-help">Off by default. A run keeps the mode it started with.</small>
+            <small v-if="!ps?.strict_unavailable" class="field-help">Off by default. A run keeps the mode it started with.</small>
           </ToggleSwitch>
           <template v-if="form.strict">
             <template v-for="(kinds, name) in loginKinds" :key="name">
