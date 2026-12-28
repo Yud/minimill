@@ -467,9 +467,9 @@ onMounted(() => {
       if (justCreated.name && justCreated.name === editing.value) saved.value = true
       justCreated.name = ''
       scheduleCheck()
-      // Opened from a notice: its message waits in the chat.
+      // Opened from a notice's "Ask Minimill to fix it": the chat sends it.
       const ask = editing.value ? takeAsk(project, editing.value) : undefined
-      if (ask) void nextTick(() => chat.value?.ask(ask))
+      if (ask) void nextTick(() => chat.value?.say(ask))
     })
     .catch(async (e) => {
       // Switched to a project that hasn't this workflow: its list instead.
