@@ -45,6 +45,7 @@ type Config interface {
 	SaveWorkflow(project, name string, edit configc.WorkflowEdit) (configc.WorkflowDoc, error)
 	DeleteWorkflow(project string, origin configc.Origin, name, hash string) error
 	CheckWorkflowChanges(project, root string, changes []configc.WorkflowChange) (configc.WorkflowCheck, error)
+	Import(project string, req configc.ImportRequest, preview bool) (configc.ImportPreview, error)
 	ApplyWorkflowChanges(project string, changes []configc.WorkflowChange) ([]configc.AppliedChange, error)
 	RenameWorkflow(project, name, to, hash string) (configc.WorkflowDoc, error)
 	AddProject(name, path string) (configc.Project, error)
@@ -225,6 +226,8 @@ func (s *Server) routes() {
 	m.HandleFunc("PUT /api/projects/{project}/workflows/{name}", s.saveWorkflow)
 	m.HandleFunc("DELETE /api/projects/{project}/workflows/{name}", s.deleteWorkflow)
 	m.HandleFunc("POST /api/projects/{project}/workflows/{name}/rename", s.renameWorkflow)
+	m.HandleFunc("POST /api/projects/{project}/imports/preview", s.importDefinition(true))
+	m.HandleFunc("POST /api/projects/{project}/imports", s.importDefinition(false))
 	m.HandleFunc("POST /api/projects/{project}/workflow-changes/check", s.checkWorkflowChanges)
 	m.HandleFunc("POST /api/projects/{project}/workflow-changes", s.applyWorkflowChanges)
 	m.HandleFunc("GET /api/projects/{project}/changes", s.changes)

@@ -99,13 +99,16 @@ type changeSet struct {
 // applied: each draft just before its own tier, whose copy it hides, as a
 // deletion does.
 func (r *Registry) prepare(p contract.Project, changes []contract.WorkflowChange) (*changeSet, error) {
+	return r.prepareWithTiers(p, changes, r.liveTiers(p))
+}
+
+func (r *Registry) prepareWithTiers(p contract.Project, changes []contract.WorkflowChange, live []Tier) (*changeSet, error) {
 	if len(changes) == 0 {
 		return nil, errors.New("the change set is empty")
 	}
 	if len(changes) > maxChanges {
 		return nil, fmt.Errorf("a change set touches at most %d workflows", maxChanges)
 	}
-	live := r.liveTiers(p)
 	// Every workflow Minimill writes has an id.
 	changes = slices.Clone(changes)
 	for i, c := range changes {

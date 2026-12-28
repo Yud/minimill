@@ -133,7 +133,18 @@ func (s *acceptedStore) update(fn func(map[string]acceptedEntry) error) error {
 func (s *acceptedStore) save(live fs.FS, u unit, hash string) error {
 	dst := s.copyDir(hash)
 	if _, err := os.Stat(dst); err == nil {
-		return nil // the same content was accepted before
+		// Identical prompts may have different names after an import.
+		if !u.dir {
+			file := filepath.Join(dst, path.Base(u.rel))
+			if _, err := os.Stat(file); errors.Is(err, fs.ErrNotExist) {
+				b, err := fs.ReadFile(live, u.rel)
+				if err != nil {
+					return err
+				}
+				return os.WriteFile(file, b, 0o600)
+			}
+		}
+		return nil
 	}
 	tmp := dst + ".tmp"
 	_ = os.RemoveAll(tmp)

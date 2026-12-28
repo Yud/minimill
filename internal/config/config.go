@@ -49,6 +49,8 @@ func Schemas() map[string][]byte {
 
 // Options configure a Registry.
 type Options struct {
+	// Version is the Minimill release recorded on imported files.
+	Version string
 	// Home is your home folder. Default: os.UserHomeDir.
 	Home string
 	// Dir is Minimill's own folder. Default: Home/.minimill.
@@ -93,6 +95,7 @@ type Options struct {
 
 // Registry implements contracts/config.Registry.
 type Registry struct {
+	importsMu sync.Mutex
 	// StrictUnavailable is set at startup when the daemon has no sandbox.
 	StrictUnavailable string
 	opts              Options
