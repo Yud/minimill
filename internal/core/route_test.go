@@ -224,14 +224,15 @@ func TestRouteChildFails(t *testing.T) {
 	}
 
 	// Mark done ends the route with marked_done: the parent's else case.
-	if err := e.core.MarkDone(context.Background(), run); err != nil {
+	w := e.routeWait(run)
+	if err := e.markDone(w); err != nil {
 		t.Fatal(err)
 	}
 	r := e.wait(run, store.RunFailed)
 	if r.Outcome != "dropped" {
 		t.Fatalf("run = %+v", r)
 	}
-	if err := e.core.MarkDone(context.Background(), run); err == nil {
+	if err := e.markDone(w); err == nil {
 		t.Fatal("mark done on an ended run")
 	}
 }
@@ -268,7 +269,7 @@ func TestRouteRetryChild(t *testing.T) {
 	if err := e.core.RetryChild(ctx, int64(item.ID)); err == nil {
 		t.Fatal("retried a closed notice")
 	}
-	if err := e.core.MarkDone(ctx, run); err != nil {
+	if err := e.markDone(e.routeWait(run)); err != nil {
 		t.Fatal(err)
 	}
 	e.wait(run, store.RunFailed)
@@ -409,4 +410,17 @@ func TestRouteReplayMismatch(t *testing.T) {
 			}
 		})
 	}
+}
+
+// routeWait is the run's open wait.
+func (e *env) routeWait(run string) store.RouteWait {
+	e.t.Helper()
+	ws, _ := e.st.ReadModel().RouteWaits(context.Background())
+	for _, w := range ws {
+		if string(w.Run) == run {
+			return w
+		}
+	}
+	e.t.Fatalf("run %s doesn't wait", run)
+	return store.RouteWait{}
 }

@@ -82,7 +82,7 @@ func (c *Connector) Manifest() connectorsdk.Manifest {
 		Version:  Version,
 		Protocol: connectorsdk.ProtocolVersion,
 		Resources: map[string]connectorsdk.Resource{
-			"pr": {Ref: "github:{owner}/{repo}#{number}", Noun: "PR", NounPlural: "PRs", Title: "PR #{number}"},
+			"pr": {Ref: "github:{owner}/{repo}#{number}", RefRegex: prRef.String(), Noun: "PR", NounPlural: "PRs", Title: "PR #{number}"},
 		},
 		Implements: map[string]connectorsdk.Implementation{
 			connectorsdk.CodeHost: {

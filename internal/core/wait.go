@@ -101,7 +101,7 @@ func (h *agentHost) WaitFor(ctx context.Context, w agent.Wait) error {
 	if pending {
 		return errors.New("this run is already pausing: end your turn")
 	}
-	req, err := h.r.acceptWait(ctx, w)
+	req, err := h.r.acceptWait(ctx, w, h.skipped)
 	if err != nil {
 		return err
 	}
@@ -112,7 +112,7 @@ func (h *agentHost) WaitFor(ctx context.Context, w agent.Wait) error {
 }
 
 // acceptWait checks what the agent asked for.
-func (r *runState) acceptWait(ctx context.Context, w agent.Wait) (*waitRequest, error) {
+func (r *runState) acceptWait(ctx context.Context, w agent.Wait, skipped []string) (*waitRequest, error) {
 	req := &waitRequest{After: strings.TrimSpace(w.After), Reason: strings.TrimSpace(w.Reason)}
 	switch {
 	case req.Reason == "":
@@ -136,6 +136,13 @@ func (r *runState) acceptWait(ctx context.Context, w agent.Wait) (*waitRequest, 
 	var err error
 	if req.Any, err = r.acceptConditions(ctx, w.Any, req.Values); err != nil {
 		return nil, err
+	}
+	for _, cond := range req.Any {
+		for _, link := range cond.On {
+			if slices.Contains(skipped, link) {
+				return nil, fmt.Errorf("the human chose to skip %s. Carry on without it, even if it is still open", link)
+			}
+		}
 	}
 	return req, nil
 }
@@ -286,7 +293,7 @@ func (r *runState) waitStep(sn string, s *configc.Step, step store.StepID, attem
 		}
 	}
 	if note == "" {
-		if note, why, err = r.waitLoop(wn, step, attempt, b.At, w); err != nil || why != "" {
+		if note, why, err = r.waitLoop(wn, step, attempt, b.At, w, links); err != nil || why != "" {
 			return "", why, err
 		}
 	}
@@ -399,11 +406,11 @@ func (r *runState) wakeKept(cx context.Context, s *configc.Step, step store.Step
 	return head, note, nil
 }
 
-// waitLoop waits for the event, the time, your Continue now, or your answer
+// waitLoop waits for the event, the time, a click on Continue anyway, or your answer
 // to a question, and returns what to tell the agent. After the timeout, or
 // when the connector keeps failing, it asks you in the inbox; the question
 // doesn't stop the wait.
-func (r *runState) waitLoop(wn string, step store.StepID, attempt int, start time.Time, w *waitRequest) (string, string, error) {
+func (r *runState) waitLoop(wn string, step store.StepID, attempt int, start time.Time, w *waitRequest, links []string) (string, string, error) {
 	timeout := r.c.waitTimeout()
 	deadline := start.Add(timeout)
 	var due time.Time // a wait for a time only
@@ -434,6 +441,15 @@ func (r *runState) waitLoop(wn string, step store.StepID, attempt int, start tim
 			id, err := r.c.o.Store.Notify(cx, q, r.run, step, attempt, store.InboxRequest{Kind: store.InboxDecision, Title: text, Body: body}, time.Now())
 			return int64(id), err
 		})
+	}
+	carryOn := func() (string, error) {
+		if len(links) == 0 {
+			return "The human ended the timer early.", nil
+		}
+		_, err := r.tx(wn+".skip", func(cx context.Context, q store.Querier) (int64, error) {
+			return 0, r.c.o.Store.SkipWait(cx, q, r.run, step, attempt, store.SkippedWait{Reason: w.Reason, Links: links}, time.Now())
+		})
+		return "The human chose to continue without waiting for this.", err
 	}
 	for seq := 1; ; seq++ {
 		now, err := dbos.RunAsStep(r.ctx, func(context.Context) (time.Time, error) { return wallNow(), nil }, dbos.WithStepName(fmt.Sprintf("%s.now%d", wn, seq)))
@@ -469,12 +485,16 @@ func (r *runState) waitLoop(wn string, step store.StepID, attempt int, start tim
 				return "It happened: " + happenedNote(e) + ".", nil
 			}, dbos.WithStepName(fmt.Sprintf("%s.event%d", wn, seq)))
 		case routeMarkDone:
-			note = "The human pressed Continue now."
+			var ok bool
+			if ok, err = r.inWait(fmt.Sprintf("%s.inwait%d", wn, seq), msg); err == nil && ok {
+				note, err = carryOn()
+			}
 		case routeAnswer:
 			switch {
 			case asked == 0 || msg.Item != asked:
 			case msg.Choice == choiceCarryOn:
-				asked, note = 0, "The human chose to carry on without it."
+				asked = 0
+				note, err = carryOn()
 			case msg.Choice == "abort":
 				return "", "", &aborted{step: step}
 			default: // wait longer

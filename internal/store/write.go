@@ -271,6 +271,11 @@ func (s *Store) WaitForEvents(ctx context.Context, q contract.Querier, w contrac
 	return appendEvent(ctx, q, w.Run, evStepWaiting, w.Step, attempt, map[string]any{"events": w.Events, "work_item": w.WorkItem}, at)
 }
 
+// SkipWait keeps the decision even when a retry replaces the step.
+func (s *Store) SkipWait(ctx context.Context, q contract.Querier, run contract.RunID, step contract.StepID, attempt int, skip contract.SkippedWait, at time.Time) error {
+	return appendEvent(ctx, q, run, "wait.skipped", step, attempt, skip, at)
+}
+
 // HandleEvent marks a waiting route step running while a child runs.
 func (s *Store) HandleEvent(ctx context.Context, q contract.Querier, run contract.RunID, step contract.StepID, attempt int, note string, at time.Time) error {
 	if err := live(ctx, q, run); err != nil {

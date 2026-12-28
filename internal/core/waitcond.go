@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/Yud/minimill/internal/contracts/agent"
 	configc "github.com/Yud/minimill/internal/contracts/config"
@@ -39,7 +40,7 @@ func (r *runState) acceptConditions(ctx context.Context, in []agent.WaitConditio
 	var out []store.WaitCondition
 	for i, cond := range in {
 		at := fmt.Sprintf("any[%d]", i)
-		ev, on, ifc := strings.TrimSpace(cond.Event), strings.TrimSpace(cond.On), strings.TrimSpace(cond.If)
+		ev, on, ifc := strings.TrimSpace(cond.Event), strings.Trim(cond.On, " "), strings.TrimSpace(cond.If)
 		if ev == "" || on == "" {
 			return nil, fmt.Errorf("%s needs an event and an on: the resource it's about", at)
 		}
@@ -88,11 +89,26 @@ func (c *Core) waitableEvents(ctx context.Context, s configc.Settings) []string 
 	return slices.Sorted(maps.Keys(seen))
 }
 
+func validWaitRef(res connector.Resource, ref string) bool {
+	re := refPattern(res.Ref)
+	if re == nil || !re.MatchString(ref) || strings.ContainsFunc(ref, unicode.IsSpace) || strings.ContainsFunc(ref, unicode.IsControl) {
+		return false
+	}
+	if res.RefRegex == "" {
+		return true
+	}
+	ok, err := regexp.MatchString("^(?:"+res.RefRegex+")$", ref)
+	return err == nil && ok
+}
+
 // resolveOn finds the references of the resource the agent named: the name
 // itself if it's a reference of a resource type of a connector of the
 // project; else what the connector's read says (its manifest's resolve),
 // which takes a web address or a key.
 func (c *Core) resolveOn(ctx context.Context, s configc.Settings, on string) ([]string, error) {
+	if strings.ContainsFunc(on, unicode.IsControl) {
+		return nil, fmt.Errorf("resource contains control characters")
+	}
 	type found struct {
 		name string
 		conn configc.Connector
@@ -108,7 +124,7 @@ func (c *Core) resolveOn(ctx context.Context, s configc.Settings, on string) ([]
 		conns = append(conns, found{name, s.Connectors[name], m})
 		for _, rt := range sortedKeys(m.Resources) {
 			res := m.Resources[rt]
-			if re := refPattern(res.Ref); re != nil && re.MatchString(on) {
+			if validWaitRef(res, on) {
 				return []string{on}, nil
 			}
 			how := "by its reference"
@@ -134,11 +150,11 @@ func (c *Core) resolveOn(ctx context.Context, s configc.Settings, on string) ([]
 				continue
 			}
 			ref, missing := fillRef(res.Ref, t)
-			if ref == "" || missing != "" {
+			if missing != "" || !validWaitRef(res, ref) {
 				continue
 			}
 			refs := []string{ref}
-			if u, _ := t["url"].(string); u != "" {
+			if u, _ := t["url"].(string); u != "" && !strings.ContainsFunc(u, unicode.IsControl) {
 				refs = append(refs, u)
 			}
 			return refs, nil

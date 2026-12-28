@@ -410,8 +410,13 @@ func dataFunction(v *exec.Value) (string, error) {
 		}
 		text = string(b)
 	}
+	return DataBlock(text), nil
+}
+
+// DataBlock marks untrusted text in a prompt and escapes closing tags.
+func DataBlock(text string) string {
 	text = closeTag.ReplaceAllString(text, "</untrusted-data​>") // a zero-width space breaks the tag
-	return dataOpen + "\n" + strings.TrimRight(text, "\n") + "\n" + dataClose, nil
+	return dataOpen + "\n" + strings.TrimRight(text, "\n") + "\n" + dataClose
 }
 
 func (l Limits) withDefaults() Limits {

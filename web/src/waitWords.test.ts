@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Kinds, RouteWait } from './api'
-import { homeWaitText, waitDetails, waitLinks } from './waitWords'
+import { continueTip, homeWaitText, waitDetails, waitLinks } from './waitWords'
 
 const kinds: Kinds = {
   connectors: [],
@@ -66,4 +66,10 @@ describe('a route step waiting for events', () => {
   it('links by the first event noun', () => expect(waitLinks(w, kinds)).toEqual([{ href: url, text: 'Open PR' }]))
   it('lists its events', () => expect(waitDetails(w, kinds)).toEqual([{ description: 'The PR was merged', event: 'code_host.pr.merged' }]))
   it('keeps "Waits for:" on Home', () => expect(homeWaitText(w)).toEqual({ text: 'Waits for: PR merged', markdown: false }))
+})
+
+it('names the skipped blocker or ends a timer', () => {
+  const wait = { step: 1, work_item: '', events: [], reason: 'Waiting for [ABC-1](https://example.com/1)' }
+  expect(continueTip({ ...wait, links: ['ticket:1'] })).toBe('Start without waiting for ABC-1')
+  expect(continueTip({ ...wait, reason: 'Cooling off' })).toBe('End the timer and start now')
 })

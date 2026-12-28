@@ -446,14 +446,17 @@ func (c *Core) Answer(ctx context.Context, item int64, a corec.Answer) error {
 }
 
 // MarkDone implements contracts/core.Core.
-func (c *Core) MarkDone(ctx context.Context, run string) error {
+func (c *Core) MarkDone(ctx context.Context, run string, step int64, since time.Time) error {
 	waits, err := c.o.Store.ReadModel().RouteWaits(ctx)
 	if err != nil {
 		return err
 	}
 	for _, w := range waits {
 		if string(w.Run) == run {
-			return dbos.Send(c.dbos, run, routeMsg{Kind: routeMarkDone}, routeTopic)
+			if int64(w.Step) != step || !w.StartedAt.Equal(since) {
+				return fmt.Errorf("%w: run %s isn't in that wait any more", corec.ErrInvalid, run)
+			}
+			return dbos.Send(c.dbos, run, routeMsg{Kind: routeMarkDone, Step: step, Since: since}, routeTopic)
 		}
 	}
 	return fmt.Errorf("%w: run %s isn't waiting for events", corec.ErrInvalid, run)

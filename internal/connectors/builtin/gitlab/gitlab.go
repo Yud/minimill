@@ -90,7 +90,7 @@ func (c *Connector) Manifest() connectorsdk.Manifest {
 		Version:  Version,
 		Protocol: connectorsdk.ProtocolVersion,
 		Resources: map[string]connectorsdk.Resource{
-			"mr": {Ref: "gitlab:{project...}!{iid}", Noun: "MR", NounPlural: "MRs", Title: "MR !{number}"},
+			"mr": {Ref: "gitlab:{project...}!{iid}", RefRegex: mrRef.String(), Noun: "MR", NounPlural: "MRs", Title: "MR !{number}"},
 		},
 		Implements: map[string]connectorsdk.Implementation{
 			connectorsdk.CodeHost: {

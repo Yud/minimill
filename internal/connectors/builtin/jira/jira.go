@@ -217,7 +217,7 @@ func (c *Connector) Manifest() connectorsdk.Manifest {
 		Version:  Version,
 		Protocol: connectorsdk.ProtocolVersion,
 		Resources: map[string]connectorsdk.Resource{
-			"issue": {Ref: "jira:{key}", Noun: "issue", NounPlural: "issues", Resolve: "issue.get"},
+			"issue": {Ref: "jira:{key}", RefRegex: issueRef.String(), Noun: "issue", NounPlural: "issues", Resolve: "issue.get"},
 		},
 		Implements: map[string]connectorsdk.Implementation{
 			connectorsdk.Tracker: {

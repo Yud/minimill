@@ -70,8 +70,8 @@ func (c *fakeCore) Answer(_ context.Context, item int64, a corec.Answer) error {
 func (c *fakeCore) Dismiss(_ context.Context, item int64) error {
 	return c.record(fmt.Sprintf("dismiss %d", item))
 }
-func (c *fakeCore) MarkDone(_ context.Context, run string) error {
-	return c.record("mark-done " + run)
+func (c *fakeCore) MarkDone(_ context.Context, run string, step int64, since time.Time) error {
+	return c.record(fmt.Sprintf("mark-done %s %d %s", run, step, since.Format(time.RFC3339Nano)))
 }
 func (c *fakeCore) WorkflowNotices(context.Context) ([]corec.WorkflowNotice, error) {
 	return c.notices, nil
@@ -149,6 +149,9 @@ func (f *fakeRead) Events(_ context.Context, id store.RunID) ([]store.Event, err
 		}
 	}
 	return out, nil
+}
+func (f *fakeRead) SkippedWaits(context.Context, store.RunID) ([]store.SkippedWait, error) {
+	return nil, nil
 }
 func (f *fakeRead) StepEvents(context.Context, store.StepID) ([]store.Event, error) { return nil, nil }
 func (f *fakeRead) Since(_ context.Context, after int64, limit int) ([]store.Event, error) {
@@ -714,8 +717,9 @@ func TestCommands(t *testing.T) {
 	e.do("POST", "/api/inbox/3/answer", `{"choice":"skip","text":"docker is down"}`)
 	e.do("DELETE", "/api/runs/run1/workspace", "")
 	e.do("POST", "/api/inbox/4/dismiss", "")
+	e.do("POST", "/api/runs/run1/mark-done", `{"step":7,"since":"2026-12-24T10:52:00.123456789Z"}`)
 	e.do("POST", "/api/runs/run1/steps/7/skip", `{"reason":"it hangs"}`)
-	want := []string{"start app ticket-to-pr map[ticket:A-1]", "retry run1 7", "answer 3 skip docker is down", "delete run1", "dismiss 4", "skip run1 7 it hangs"}
+	want := []string{"start app ticket-to-pr map[ticket:A-1]", "retry run1 7", "answer 3 skip docker is down", "delete run1", "dismiss 4", "mark-done run1 7 2026-12-24T10:52:00.123456789Z", "skip run1 7 it hangs"}
 	if fmt.Sprint(e.core.calls) != fmt.Sprint(want) {
 		t.Errorf("calls = %q, want %q", e.core.calls, want)
 	}

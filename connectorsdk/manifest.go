@@ -121,6 +121,8 @@ type Resource struct {
 	// "github:{owner}/{repo}#{number}". {name} is one part without / # or
 	// :; {name...} may have slashes.
 	Ref string `json:"ref"`
+	// RefRegex optionally restricts the full reference to valid service IDs.
+	RefRegex string `json:"ref_regex,omitempty"`
 	// Noun is what the service calls one, for people: PR, task, issue.
 	Noun       string `json:"noun,omitempty"`
 	NounPlural string `json:"noun_plural,omitempty"`

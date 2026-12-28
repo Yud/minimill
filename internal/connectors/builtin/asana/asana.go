@@ -209,7 +209,7 @@ func (c *Connector) Manifest() connectorsdk.Manifest {
 		Version:  Version,
 		Protocol: connectorsdk.ProtocolVersion,
 		Resources: map[string]connectorsdk.Resource{
-			"task": {Ref: "asana:{key}", Noun: "task", NounPlural: "tasks", Resolve: "task.get"},
+			"task": {Ref: "asana:{key}", RefRegex: taskRef.String(), Noun: "task", NounPlural: "tasks", Resolve: "task.get"},
 		},
 		Implements: map[string]connectorsdk.Implementation{
 			connectorsdk.Tracker: {

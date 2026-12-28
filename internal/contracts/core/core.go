@@ -43,8 +43,10 @@ type Core interface {
 	Dismiss(ctx context.Context, item int64) error
 	// MarkDone ends a run's route step that's waiting, with the outcome
 	// marked_done; the run goes on
-	// with its next step. ErrInvalid if the run isn't waiting for events.
-	MarkDone(ctx context.Context, run string) error
+	// with its next step. It ends an agent's wait too, and the run carries
+	// on without what it waited for. step and since name the wait you saw:
+	// ErrInvalid if the run isn't in that wait any more.
+	MarkDone(ctx context.Context, run string, step int64, since time.Time) error
 	// RetryChild runs a route step's failed child again, for the event or
 	// timer that started it, from its notice in the inbox; the notice
 	// closes. ErrInvalid if the item isn't such a notice, is closed, or

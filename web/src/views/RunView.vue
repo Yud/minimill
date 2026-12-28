@@ -29,7 +29,7 @@ import { usePageContext } from '../chief'
 import { railRows } from '../rail'
 import { fileSize } from '../files'
 import { createdBy } from '../resources'
-import { waitDetails, waitLinks } from '../waitWords'
+import { continueTip, waitDetails, waitLinks } from '../waitWords'
 import { inRepeat, runBase, runStrict, stepLabel, stepTree } from '../steps'
 
 const props = defineProps<{ id: string }>()
@@ -222,7 +222,8 @@ async function doRestart() {
   await router.push(`/runs/${encodeURIComponent(data.id)}`)
 }
 async function doMarkDone() {
-  await api.markDone(props.id)
+  if (!routeWait.value) return
+  await api.markDone(props.id, routeWait.value)
   await reload()
 }
 async function doCancel() {
@@ -319,7 +320,7 @@ async function doCancel() {
               </CollapsibleContent>
             </CollapsibleRoot>
           </div>
-          <Tip v-if="routeWait.reason" text="Carry on now, without what it waits for"><button class="positive" @click="doMarkDone">Continue now</button></Tip>
+          <Tip v-if="routeWait.reason" :text="continueTip(routeWait)"><button class="positive" @click="doMarkDone">Continue anyway</button></Tip>
           <Tip v-else text="End the route step now, with the outcome marked_done"><button class="positive" @click="markingDone = true">Mark done</button></Tip>
         </div>
         <div v-else-if="run.status === 'failed'" class="banner bad banner-row">

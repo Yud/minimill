@@ -20,7 +20,7 @@ Before you change any file, check the tickets that block this one. Done and canc
 {% for b in steps.ticket.output.blocked_by %}
 - {{ b.key }}: {{ data(b.title) }} ({{ b.url }}), {% if b.completed %}completed{% else %}not completed{% endif %}
 {% endfor %}
-For each blocker that isn't completed, call `wait_for` once. Give `reason` as a short sentence that names the blocker by its key and title, such as "Waiting for MIN-62: Add a login page". Give `any` as two conditions on the blocker (its URL or key), like this (for the blocker MIN-62):
+Skip any blocker the human chose to continue without, even if it is still open. For each other blocker that isn't completed, call `wait_for` once. Give `reason` as a short sentence that names the blocker by its key and title, such as "Waiting for MIN-62: Add a login page". Give `any` as two conditions on the blocker (its URL or key), like this (for the blocker MIN-62):
 
 ```yaml
 reason: "Waiting for MIN-62: Add a login page"
