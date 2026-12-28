@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { runsStrict, withStrict } from './strictOff'
+import { runsStrict, strictDisabled, withStrict } from './strictOff'
 
 describe('strict switch of a workflow', () => {
   it('is on by default when the project is strict', () => {
@@ -17,4 +17,12 @@ describe('strict switch of a workflow', () => {
     const again = { ...off, strict: true }
     expect(runsStrict(again, 'wf_a')).toBe(false)
   })
+})
+
+it('only allows turning strict mode off when unavailable', () => {
+  const reason = 'Not available on Linux yet.'
+  expect(strictDisabled(false, reason)).toBe(true)
+  expect(strictDisabled(true, reason)).toBe(false)
+  expect(strictDisabled(false)).toBe(false)
+  expect(strictDisabled(true)).toBe(false)
 })

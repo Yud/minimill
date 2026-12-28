@@ -506,6 +506,7 @@ export interface EffectiveSettings {
 
 /** A project's own settings file and what applies to the project. */
 export interface ProjectSettings {
+  strict_unavailable?: string
   project: string
   file: string
   /** The file's version; empty while there's no file. */

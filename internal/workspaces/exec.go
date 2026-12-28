@@ -25,9 +25,11 @@ var passEnv = []string{"PATH", "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LA
 
 // Exec implements workspace.Workspaces.
 func (m *Manager) Exec(ctx context.Context, ws workspace.Workspace, c workspace.Command) (workspace.Result, error) {
-	sandboxed := c.Strict && m.o.Sandbox != nil
+	if c.Strict && m.o.Sandbox == nil {
+		return workspace.Result{}, sandbox.ErrUnavailable
+	}
 	var tmp string
-	if sandboxed {
+	if c.Strict {
 		// The command's own temp folder: the one place it may write
 		// besides the workspace.
 		var err error
@@ -41,7 +43,7 @@ func (m *Manager) Exec(ctx context.Context, ws workspace.Workspace, c workspace.
 		if _, set := c.Env[k]; set {
 			continue
 		}
-		if k == "TMPDIR" && sandboxed {
+		if k == "TMPDIR" && c.Strict {
 			env = append(env, k+"="+tmp)
 		} else if v, ok := m.o.Getenv(k); ok {
 			env = append(env, k+"="+v)
@@ -70,7 +72,7 @@ func (m *Manager) Exec(ctx context.Context, ws workspace.Workspace, c workspace.
 	spec := base.ProcSpec{
 		Path: "/bin/sh", Args: []string{"-c", c.Script}, Env: env, Dir: ws.Path, Name: "workspace command",
 	}
-	if sandboxed {
+	if c.Strict {
 		var err error
 		if spec, err = m.o.Sandbox.Wrap(spec, sandbox.Policy{Write: []string{ws.Path, tmp}, Project: c.Project}); err != nil {
 			return workspace.Result{}, fmt.Errorf("sandbox: %w", err)
@@ -84,7 +86,7 @@ func (m *Manager) Exec(ctx context.Context, ws workspace.Workspace, c workspace.
 		return workspace.Result{Tail: tail.String()}, err
 	}
 	res := workspace.Result{ExitCode: code, Tail: tail.String()}
-	if sandboxed && code != 0 {
+	if c.Strict && code != 0 {
 		res.Blocked = m.o.Sandbox.Explain(res.Tail)
 	}
 	return res, nil

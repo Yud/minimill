@@ -46,8 +46,7 @@ type Options struct {
 	// Getenv reads Minimill's own environment, of which commands get only
 	// a few variables; nil means os.LookupEnv.
 	Getenv func(string) (string, bool)
-	// Sandbox wraps strict commands; nil runs them unsandboxed (no
-	// sandbox on this OS yet).
+	// Sandbox is required for strict commands.
 	Sandbox sandbox.Sandbox
 	Logger  *slog.Logger
 }

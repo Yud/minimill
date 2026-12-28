@@ -163,3 +163,10 @@ func TestExecStrict(t *testing.T) {
 		t.Errorf("git commit in the sandbox: exit %d: %s", res.ExitCode, res.Tail)
 	}
 }
+
+func TestExecStrictWithoutSandbox(t *testing.T) {
+	e := newEnv(t)
+	if _, err := e.m.Exec(t.Context(), workspace.Workspace{Path: t.TempDir()}, workspace.Command{Strict: true, Script: "true"}); err != contract.ErrUnavailable {
+		t.Fatalf("exec: %v", err)
+	}
+}

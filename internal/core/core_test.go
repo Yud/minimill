@@ -312,11 +312,12 @@ func (e *env) projectID(name string) string {
 }
 
 type env struct {
-	t    *testing.T
-	home string
-	st   *storeimpl.Store
-	reg  *config.Registry
-	ws   *fakeWorkspaces
+	noSandbox bool
+	t         *testing.T
+	home      string
+	st        *storeimpl.Store
+	reg       *config.Registry
+	ws        *fakeWorkspaces
 	// real is the Workspace manager on real git, used instead of ws when
 	// set (newGitEnv).
 	real  workspace.Workspaces
@@ -423,7 +424,7 @@ func (e *env) start() {
 	ctx, stop := context.WithCancel(context.Background())
 	e.stop = stop
 	e.t.Cleanup(stop)
-	c, err := core.New(ctx, core.Options{DB: e.st.DB(), Store: e.st, Registry: e.reg, Workspaces: ws, Connectors: e.conns, Agents: e.agents, Hold: e.hold,
+	c, err := core.New(ctx, core.Options{SandboxAvailable: !e.noSandbox, DB: e.st.DB(), Store: e.st, Registry: e.reg, Workspaces: ws, Connectors: e.conns, Agents: e.agents, Hold: e.hold,
 		Sessions: filepath.Join(e.home, ".minimill", "sessions"), CacheDir: filepath.Join(e.home, ".minimill", "cache"), MCPCommand: []string{"/bin/minimill", "mcp", "--run"},
 		PollEvery: e.pollEvery, PollTick: 20 * time.Millisecond,
 		WaitTimeout: e.waitTimeout, WaitCheck: e.waitCheck, WaitFailures: e.waitFailures})

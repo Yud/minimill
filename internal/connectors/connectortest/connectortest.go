@@ -15,8 +15,18 @@ import (
 	"github.com/Yud/minimill/internal/connectors/host"
 	"github.com/Yud/minimill/internal/contracts/base"
 	"github.com/Yud/minimill/internal/contracts/proc"
+	"github.com/Yud/minimill/internal/contracts/sandbox"
 	"github.com/Yud/minimill/internal/contracts/secrets"
 )
+
+// Sandbox leaves the process spec unchanged for the in-memory Supervisor.
+type Sandbox struct{}
+
+func (Sandbox) Wrap(spec base.ProcSpec, _ sandbox.Policy) (base.ProcSpec, error) {
+	return spec, nil
+}
+
+func (Sandbox) Explain(string) string { return "" }
 
 // Supervisor serves the connector named by ProcSpec.Path in-process.
 type Supervisor struct {

@@ -123,3 +123,28 @@ func TestRuntimeLoginNeedsKind(t *testing.T) {
 		t.Errorf("a login without a kind: %v", err)
 	}
 }
+
+func TestStrictUnavailable(t *testing.T) {
+	f := newFixture(t, map[string]string{".minimill/projects.yaml": "- { path: ~/work/api }\n", "work/api/.git/": ""})
+	strict := map[string]any{"strict": true}
+	ps, err := f.reg.SaveProjectSettings("api", strict, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.reg.StrictUnavailable = "Not available on Linux yet."
+	ps, err = f.reg.SaveProjectSettings("api", strict, ps.Hash)
+	if err != nil || ps.StrictUnavailable != f.reg.StrictUnavailable || !ps.Effective.Strict {
+		t.Fatalf("keeping strict: %+v, %v", ps, err)
+	}
+	yaml := ps.YAML
+	ps, err = f.reg.SaveProjectSettings("api", map[string]any{}, ps.Hash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.reg.SaveProjectSettings("api", strict, ps.Hash); err == nil || !strings.Contains(err.Error(), f.reg.StrictUnavailable) {
+		t.Fatalf("enabling strict: %v", err)
+	}
+	if _, err = f.reg.ImportProjectSettings("api", []byte(yaml), ps.Hash); err == nil || !strings.Contains(err.Error(), f.reg.StrictUnavailable) {
+		t.Fatalf("importing strict: %v", err)
+	}
+}

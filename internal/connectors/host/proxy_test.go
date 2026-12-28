@@ -163,7 +163,7 @@ func TestProxyMode(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			px := &fakeProxies{}
-			h := newProxyHostWith(t, tc.mode, tc.strict, tc.custom, px, nil)
+			h := newProxyHostWith(t, tc.mode, tc.strict, tc.custom, px, &fakeSandbox{})
 			proxy, token := readAuth(t, h)
 			if !tc.proxy {
 				if proxy != "" || token != "real-token" || len(px.started) != 0 {
@@ -207,7 +207,7 @@ func TestStrictModeRefusesConnectorWithoutProxySupport(t *testing.T) {
 	e.bindings.ByScope["strict"] = map[string]host.Binding{"fake": b}
 	e.secrets.Set("strict", "ref:acme-fake", "tok-1")
 	h := host.New(host.Options{
-		Supervisor: e.sup, Secrets: e.secrets, Bindings: e.bindings, Proxies: &fakeProxies{},
+		Supervisor: e.sup, Secrets: e.secrets, Bindings: e.bindings, Proxies: &fakeProxies{}, Sandbox: &fakeSandbox{},
 		CallTimeout: 5 * time.Second,
 	})
 	t.Cleanup(h.Close)
@@ -300,5 +300,13 @@ func TestStrictCustomManifestIsSandboxed(t *testing.T) {
 	_, err := h.Manifest(context.Background(), "acme", "svc")
 	wantKind(t, err, connector.ErrUnavailable)
 	_, err = h.Read(context.Background(), "acme", "svc", "auth", nil)
+	wantKind(t, err, connector.ErrUnavailable)
+}
+
+func TestStrictWithoutSandbox(t *testing.T) {
+	h := newProxyHost(t, "proxy", true, &fakeProxies{})
+	_, err := h.Manifest(t.Context(), "acme", "svc")
+	wantKind(t, err, connector.ErrUnavailable)
+	_, err = h.Read(t.Context(), "acme", "svc", "auth", nil)
 	wantKind(t, err, connector.ErrUnavailable)
 }

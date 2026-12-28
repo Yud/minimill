@@ -143,8 +143,7 @@ type Options struct {
 	Supervisor proc.Supervisor
 	// Proxies start the credential proxy for model logins in strict mode.
 	Proxies secrets.Proxies
-	// Sandbox wraps strict agents; nil runs them unsandboxed (no sandbox
-	// on this OS yet).
+	// Sandbox is required for strict agents.
 	Sandbox sandbox.Sandbox
 	// Commands override how a runtime's ACP adapter is started, by
 	// runtime name: the executable and its arguments.
@@ -346,6 +345,9 @@ func (m *Manager) Start(ctx context.Context, spec agent.SessionSpec) (agent.Sess
 }
 
 func (m *Manager) start(ctx context.Context, spec agent.SessionSpec) (*session, error) {
+	if spec.Strict && m.o.Sandbox == nil {
+		return nil, sandbox.ErrUnavailable
+	}
 	if spec.Host == nil || spec.Dir == "" {
 		return nil, errors.New("agents: Start needs a Host and a Dir")
 	}
@@ -417,7 +419,7 @@ func (m *Manager) start(ctx context.Context, spec agent.SessionSpec) (*session, 
 	}
 
 	ps := base.ProcSpec{Path: cmd[0], Args: cmd[1:], Dir: spec.Dir, Name: "agent:" + spec.Runtime}
-	if spec.Strict && m.o.Sandbox != nil {
+	if spec.Strict {
 		closeProxy, err = m.sandbox(&ps, rt, spec.Project, env, closeProxy)
 		if err != nil {
 			return nil, err

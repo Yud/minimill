@@ -19,6 +19,7 @@ import (
 	configc "github.com/Yud/minimill/internal/contracts/config"
 	"github.com/Yud/minimill/internal/contracts/connector"
 	corec "github.com/Yud/minimill/internal/contracts/core"
+	"github.com/Yud/minimill/internal/contracts/sandbox"
 	"github.com/Yud/minimill/internal/contracts/store"
 	"github.com/Yud/minimill/internal/contracts/workspace"
 	"github.com/Yud/minimill/internal/lib/expr"
@@ -154,6 +155,9 @@ func (r *runState) runAll() error {
 		return fmt.Errorf("run %s: definition: %w", run, err)
 	}
 	root := r.snap.Workflows[r.snap.Workflow]
+	if r.snap.Settings.Strict && !c.o.SandboxAvailable {
+		return r.finish(&stepFailed{msg: sandbox.ErrUnavailable.Error(), why: "Strict mode requires a sandbox"}, root)
+	}
 	r.runData = map[string]any{"id": string(r.run), "workflow": r.snap.Workflow}
 	r.setRepoData()
 	r.root = &frame{wf: root, inputs: r.snap.Inputs, steps: map[string]any{}}

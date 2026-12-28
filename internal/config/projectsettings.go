@@ -28,7 +28,7 @@ func (r *Registry) ProjectSettings(project string) (contract.ProjectSettings, er
 		return contract.ProjectSettings{}, err
 	}
 	file := r.ProjectSettingsFile(p)
-	out := contract.ProjectSettings{Project: p.Name, File: file, Settings: map[string]any{}}
+	out := contract.ProjectSettings{StrictUnavailable: r.StrictUnavailable, Project: p.Name, File: file, Settings: map[string]any{}}
 	data, err := os.ReadFile(file)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
@@ -102,7 +102,7 @@ func (r *Registry) writeProjectSettings(project, hash string, render func(old []
 	if err != nil {
 		return contract.ProjectSettings{}, err
 	}
-	if problems := r.checkProjectFile(file, data); problems != nil {
+	if problems := r.checkProjectFile(file, old, data); problems != nil {
 		return contract.ProjectSettings{}, problems
 	}
 	_, before := r.allFiles(nil)
@@ -140,12 +140,23 @@ func (r *Registry) writeProjectSettings(project, hash string, render func(old []
 }
 
 // checkProjectFile checks a project's settings before they're written.
-func (r *Registry) checkProjectFile(file string, data []byte) contract.Problems {
+func (r *Registry) checkProjectFile(file string, old, data []byte) contract.Problems {
 	yf, problems := parseYAML(file, data, r.folder)
 	if problems.Errors() != nil {
 		return problems.Errors()
 	}
-	if doc, _ := yf.doc.(map[string]any); doc["repos"] != nil {
+	doc, _ := yf.doc.(map[string]any)
+	if r.StrictUnavailable != "" && doc["strict"] == true {
+		previous, _ := parseYAML(file, old, r.folder)
+		var before map[string]any
+		if previous != nil {
+			before, _ = previous.doc.(map[string]any)
+		}
+		if before["strict"] != true {
+			return contract.Problems{{Position: yf.pos([]string{"strict"}), Field: "strict", Message: r.StrictUnavailable}}
+		}
+	}
+	if doc["repos"] != nil {
 		return contract.Problems{{Position: yf.pos([]string{"repos"}), Field: "repos",
 			Message: "a project's settings are already about one repo: put its settings at the top level"}}
 	}

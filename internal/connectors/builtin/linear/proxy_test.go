@@ -40,6 +40,7 @@ func TestStrictModeGoesThroughTheProxy(t *testing.T) {
 		Supervisor: &connectortest.Supervisor{Connectors: map[string]func() connectorsdk.Connector{
 			"linear": func() connectorsdk.Connector { return linear.New() },
 		}},
+		Sandbox: connectortest.Sandbox{},
 		Secrets: sec,
 		Proxies: secrets.Proxies{Resolver: sec, Transport: srv.Client().Transport},
 		Bindings: &connectortest.Bindings{ByScope: map[base.Scope]map[string]host.Binding{

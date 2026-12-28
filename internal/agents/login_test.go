@@ -53,7 +53,7 @@ func (p *fakeProxies) StartProxy(_ context.Context, scope base.Scope, ref secret
 func loginManager(t *testing.T) (*agents.Manager, *envSupervisor, *fakeProxies) {
 	t.Helper()
 	sup, px := &envSupervisor{Supervisor: &proc.Supervisor{}}, &fakeProxies{}
-	m, err := agents.New(agents.Options{Supervisor: sup, Proxies: px, Commands: map[string][]string{"claude-code": {fakeAgent}}})
+	m, err := agents.New(agents.Options{Supervisor: sup, Proxies: px, Sandbox: &passSandbox{}, Commands: map[string][]string{"claude-code": {fakeAgent}}})
 	if err != nil {
 		t.Fatal(err)
 	}

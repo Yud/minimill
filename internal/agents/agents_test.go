@@ -320,7 +320,7 @@ func TestDisabledTools(t *testing.T) {
 		m := newManager(t)
 		spec := agent.SessionSpec{Strict: strict}
 		if strict {
-			m2, err := agents.New(agents.Options{Supervisor: &proc.Supervisor{}, Proxies: &fakeProxies{}, Commands: map[string][]string{"claude-code": {fakeAgent}}})
+			m2, err := agents.New(agents.Options{Supervisor: &proc.Supervisor{}, Proxies: &fakeProxies{}, Sandbox: &passSandbox{}, Commands: map[string][]string{"claude-code": {fakeAgent}}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -648,7 +648,7 @@ func TestOnlyMinimillMCP(t *testing.T) {
 		} {
 			t.Run(tc.runtime+"/"+mode.name, func(t *testing.T) {
 				sup, px := &envSupervisor{Supervisor: &proc.Supervisor{}}, &fakeProxies{}
-				m, err := agents.New(agents.Options{Supervisor: sup, Proxies: px, Commands: map[string][]string{tc.runtime: {fakeAgent}}})
+				m, err := agents.New(agents.Options{Supervisor: sup, Proxies: px, Sandbox: &passSandbox{}, Commands: map[string][]string{tc.runtime: {fakeAgent}}})
 				if err != nil {
 					t.Fatal(err)
 				}

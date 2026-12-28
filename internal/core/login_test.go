@@ -152,3 +152,24 @@ steps:
 		})
 	}
 }
+
+func TestStrictRunWithoutSandbox(t *testing.T) {
+	e := newEnvWith(t, map[string]string{"work/app/.minimill/workflows/ship/workflow.yaml": `
+name: ship
+workspace: { source: new_branch }
+steps:
+  - id: build
+    shell: echo hello
+`}, false, func(e *env) { e.noSandbox = true })
+	if _, err := e.reg.SaveProjectSettings("app", map[string]any{"strict": true}, ""); err != nil {
+		t.Fatal(err)
+	}
+	run := e.startRun("ship", nil)
+	r := e.wait(run, store.RunFailed)
+	if !strings.Contains(r.Error, "sandbox") || !strings.Contains(r.Error, "Turn off Strict mode") {
+		t.Fatal(r.Error)
+	}
+	if steps, err := e.st.ReadModel().Steps(t.Context(), store.RunID(run)); err != nil || len(steps) != 0 {
+		t.Fatalf("steps: %v, %v", steps, err)
+	}
+}
