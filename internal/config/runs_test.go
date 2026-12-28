@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/Yud/minimill/internal/config"
 	contract "github.com/Yud/minimill/internal/contracts/config"
@@ -215,6 +216,30 @@ func TestWorkflowsList(t *testing.T) {
 	// and can't be started.
 	if b := byName["broken"]; b.Startable || b.ID != "wf_broken" || len(b.Problems.Errors()) == 0 || len(b.Changes) != 1 || b.Changes[0].State != contract.ChangeNew {
 		t.Errorf("broken: %+v", b)
+	}
+}
+
+func TestWorkflowListKeepsSourceWhenDependencyIsMissing(t *testing.T) {
+	const child = "workflows/child/workflow.yaml"
+	builtin := fstest.MapFS{
+		child: {Data: []byte("name: child\nsteps:\n  - { id: s, shell: make }\n")},
+	}
+	f := newFixtureWith(t, map[string]string{
+		".minimill/projects.yaml":                               "- { path: ~/work/backend }\n",
+		"work/backend/.git/":                                    "",
+		"work/backend/.minimill/workflows/parent/workflow.yaml": "name: parent\nsteps:\n  - { id: child, uses: child }\n",
+	}, builtin)
+	if _, err := f.reg.AcceptWorkflow("backend", "parent"); err != nil {
+		t.Fatal(err)
+	}
+	delete(builtin, child)
+
+	infos, err := f.reg.Workflows("backend")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(infos) != 1 || infos[0].Source.Origin != contract.OriginProject || len(infos[0].Problems.Errors()) == 0 {
+		t.Fatalf("workflows: %+v", infos)
 	}
 }
 

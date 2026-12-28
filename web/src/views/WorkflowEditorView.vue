@@ -1,13 +1,11 @@
 <script setup lang="ts">
-// Edit, create, duplicate or customize a workflow. The chat with the chief of staff comes first: you say what you
+// Edit, create or duplicate a workflow. The chat with the chief of staff comes first: you say what you
 // want, it proposes a change, which shows on the diagram, and you apply it
 // (and can undo it). The YAML tab has the folder's YAML files in a code
 // editor, checked as you type without saving; the last tab lists the errors
 // and warnings the check finds.
 // Editing saves over the version you opened; if the folder changed on disk
-// since (your editor, git pull), it isn't overwritten. A built-in can't be
-// edited: customizing it saves a copy, in the project or yours, that
-// overrides it.
+// since (your editor, git pull), it isn't overwritten.
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
@@ -28,7 +26,6 @@ import RowActions from '../components/RowActions.vue'
 import Tip from '../components/Tip.vue'
 import { Copy, Pencil, Trash2 } from 'lucide-vue-next'
 import { toast } from '../toast'
-import SelectBox from '../components/SelectBox.vue'
 import { applied, forgetNewChat, latestOpenWorkflow, newChatTopic, takeAsk, takeDraft, usePageContext } from '../chief'
 import { changed, fileLabel, isYAML, justCreated, languageOf, newWorkflowYAML, placeProblems, renamed, shortWhere } from '../workflowEditor'
 import { stepChanges } from '../workflowGraph'
@@ -45,7 +42,6 @@ const editing = ref(typeof route.query.name === 'string' ? route.query.name : ''
 const from = typeof route.query.from === 'string' ? route.query.from : ''
 
 const name = ref('')
-const origin = ref<'project' | 'shared'>('project')
 const doc = ref<WorkflowDoc>()
 // The triggers that start it ("Started by"), linking to their connector.
 const startedBy = ref<Trigger[]>([])
@@ -71,15 +67,13 @@ const editor = ref<InstanceType<typeof CodeEditor>>()
 // What's open is the chief of staff's proposal, not yet saved.
 const fromChief = ref(false)
 
-const mode = computed(() => (editing.value ? (doc.value?.source.origin === 'builtin' ? 'customize' : 'edit') : 'new'))
+const mode = computed(() => (editing.value ? 'edit' : 'new'))
 const title = computed(() =>
   mode.value === 'edit'
     ? `Edit ${editing.value}`
-    : mode.value === 'customize'
-      ? `Customize ${editing.value}`
-      : from
-        ? `Duplicate ${from}`
-        : 'New workflow',
+    : from
+      ? `Duplicate ${from}`
+      : 'New workflow',
 )
 // As the workflow format allows: lowercase letters and digits, with
 // single dashes between.
@@ -127,13 +121,16 @@ async function load() {
     const draft = takeDraft('workflow', project)
     name.value = draft?.name ?? 'my-workflow'
     files.value = draft ? draft.files.map((f) => ({ ...f })) : [{ path: 'workflow.yaml', content: newWorkflowYAML(name.value) }]
-    if (draft) origin.value = draft.origin
     fromChief.value = !!draft
     // The template isn't an edit of yours; a proposal opened here is.
     opened.value = draft ? [] : files.value.map((f) => ({ ...f }))
     return
   }
   const d = (await api.workflow(project, start)).data
+  if (d.source.origin !== 'project') {
+    await router.replace({ path: '/workflows', query: { project } })
+    return
+  }
   // Its conversation from before it had an id moves to the id.
   if (d.id && editing.value) await api.chiefMove(project, `workflow:${d.name}`, `workflow:${d.id}`).catch(() => undefined)
   doc.value = d
@@ -145,9 +142,6 @@ async function load() {
   active.value = 'workflow.yaml'
   if (mode.value === 'edit') {
     name.value = d.name
-    origin.value = d.source.origin as 'project' | 'shared'
-  } else if (mode.value === 'customize') {
-    name.value = d.name
   } else {
     name.value = `${d.name}-copy`
     renameYAML()
@@ -156,7 +150,6 @@ async function load() {
   const draft = editing.value ? takeDraft('workflow', project, editing.value) : undefined
   if (draft) {
     files.value = draft.files.map((f) => ({ ...f }))
-    if (mode.value !== 'edit') origin.value = draft.origin
   }
   fromChief.value = !!draft
 }
@@ -184,7 +177,7 @@ async function runCheck() {
   const mine = ++seq
   checking.value = true
   try {
-    const res = await api.checkWorkflow(project, name.value, { origin: mode.value === 'edit' ? undefined : origin.value, files: files.value })
+    const res = await api.checkWorkflow(project, name.value, { origin: mode.value === 'edit' ? undefined : 'project', files: files.value })
     if (mine === seq) check.value = res.data
   } catch (e) {
     if (mine === seq) fail(e)
@@ -192,7 +185,7 @@ async function runCheck() {
     if (mine === seq) checking.value = false
   }
 }
-watch([files, origin], scheduleCheck, { deep: true })
+watch(files, scheduleCheck, { deep: true })
 
 async function save() {
   if (busy.value) return
@@ -203,7 +196,7 @@ async function save() {
   try {
     const d = (
       await api.saveWorkflow(project, name.value, {
-        origin: origin.value,
+        origin: 'project',
         files: files.value,
         hash: mode.value === 'edit' ? doc.value?.hash : undefined,
       })
@@ -507,7 +500,7 @@ onBeforeUnmount(() => {
         <Tip :text="dirty && (!validName || errors.length) ? 'Fix the problems first' : undefined">
           <span class="tip-wrap">
             <button v-if="dirty" class="positive" :disabled="busy || !validName || errors.length > 0" @click="save">
-              {{ mode === 'edit' ? 'Save' : mode === 'customize' ? 'Save copy' : 'Create workflow' }}
+              {{ mode === 'edit' ? 'Save' : 'Create workflow' }}
             </button>
           </span>
         </Tip>
@@ -538,17 +531,7 @@ onBeforeUnmount(() => {
 
     <div v-if="mode !== 'edit'" class="card where">
       <Field label="Name" :error="validName ? undefined : 'Lowercase letters and digits, with single dashes between, such as fix-tests'">
-        <input v-model="name" class="mono" :disabled="mode === 'customize'" pattern="[a-z0-9]+(-[a-z0-9]+)*" />
-      </Field>
-      <Field label="Saved in" tag="div">
-        <SelectBox
-          v-model="origin"
-          aria-label="Saved in"
-          :options="[
-            { value: 'project', label: `this project (${project})` },
-            { value: 'shared', label: 'yours, for every project (~/.minimill/workflows)' },
-          ]"
-        />
+        <input v-model="name" class="mono" pattern="[a-z0-9]+(-[a-z0-9]+)*" />
       </Field>
     </div>
     <p v-if="doc?.used_by.length" class="faint note">Used by {{ doc.used_by.join(', ') }}.</p>
@@ -706,7 +689,6 @@ onBeforeUnmount(() => {
 
     <ConfirmDialog v-model:open="deleteOpen" :title="`Delete workflow ${editing}?`" confirm-label="Delete" cancel-label="Keep it" danger :action="doDelete">
       <p>Its folder goes: <span class="mono">{{ doc?.source.path }}</span>. Past runs keep their own copy.</p>
-      <p v-if="doc?.overrides">The {{ doc.overrides.origin === 'builtin' ? 'built-in' : 'shared' }} one takes over.</p>
     </ConfirmDialog>
 
     <ConfirmDialog
@@ -745,13 +727,7 @@ onBeforeUnmount(() => {
   box-sizing: border-box;
 }
 .where {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--space-4);
-  padding: var(--space-4) var(--space-5);
-  margin-top: var(--space-4);
-}
-.where {
+  padding: var(--space-3) var(--space-4);
   margin-top: var(--space-3);
 }
 .rename {
@@ -859,12 +835,6 @@ button.link.inline {
 .problems-line {
   margin: 0;
   font-size: var(--text-base);
-}
-.where {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--space-4);
-  padding: var(--space-3) var(--space-4);
 }
 .files {
   display: flex;

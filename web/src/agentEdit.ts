@@ -5,7 +5,6 @@ import type { AgentEdit, AgentToolGroup, AgentToolPart } from './api'
 
 /** The agent editor's fields, as the form holds them. */
 export interface AgentForm {
-  origin: 'project' | 'shared'
   description: string
   runtime: string
   model: string
@@ -19,7 +18,7 @@ export interface AgentForm {
 /** The edit to save. */
 export function agentEdit(f: AgentForm, hash?: string): AgentEdit {
   return {
-    origin: f.origin,
+    origin: 'project',
     description: f.description.trim() || undefined,
     runtime: f.runtime || undefined,
     model: f.model.trim() || undefined,
@@ -95,10 +94,3 @@ export function setOff(disabled: string[], id: string, off: boolean): string[] {
 /** What the Tools section's info icon says: it limits tools, not what an agent can reach. */
 export const toolsHelp =
   'This limits the tools Minimill offers the agent, not what it can reach: an agent may still reach a service through an external MCP or the shell. New tools follow their row.'
-
-/** Tells, before saving, who a change to the agent affects. It follows where the agent is saved. */
-export function affectsNote(origin: 'project' | 'shared', projectName: string): string {
-  return origin === 'shared'
-    ? 'Saved for every project: your changes to this page affect every project that uses this agent.'
-    : `Saved in this project (${projectName}): your changes to this page affect only this project.`
-}

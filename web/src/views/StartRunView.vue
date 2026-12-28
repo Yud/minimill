@@ -24,6 +24,8 @@ const loadedProjects = ref(false)
 const workflows = ref<WorkflowInfo[]>([])
 const project = ref(String(route.query.project ?? ''))
 const workflow = ref(String(route.query.workflow ?? ''))
+// The New connector link opens this built-in directly.
+const connectorBuilder = route.query.workflow === 'build-connector'
 const inputs = ref<Record<string, unknown>>({})
 const vars = ref<Record<string, string>>({})
 // A workflow that continues a PR needs the work item whose PR it is.
@@ -55,7 +57,7 @@ watch(
     workflows.value = []
     if (!p) return
     try {
-      workflows.value = (await api.workflows(p)).data.filter((w) => w.startable)
+      workflows.value = (await api.workflows(p)).data.filter((w) => w.startable && (connectorBuilder ? w.name === 'build-connector' : w.source.origin === 'project'))
       if (!workflows.value.some((w) => w.name === workflow.value)) workflow.value = ''
     } catch (e) {
       error.value = e instanceof Error ? e.message : String(e)
@@ -174,7 +176,9 @@ const inputType = (i: Input) => (i.type === 'number' ? 'number' : 'text')
       <p v-if="loadedProjects && !project" class="faint">No project to run on yet. <RouterLink to="/projects">Add a project</RouterLink> first.</p>
 
       <Field v-if="project" label="Workflow" tag="div">
+        <span v-if="connectorBuilder">Build connector</span>
         <SelectBox
+          v-else
           aria-label="Workflow"
           v-model="workflow"
           required

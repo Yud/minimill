@@ -9,10 +9,9 @@ import { Pencil, Play, Search, Trash2, Workflow } from 'lucide-vue-next'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { applied } from '../chief'
-import { setChangeCount } from '../changes'
+import { setChangeCount, visibleChanges } from '../changes'
 import { api, type Change, type Project, type WorkflowDoc, type WorkflowInfo } from '../api'
 import ChangeItem from '../components/ChangeItem.vue'
-import CheckBox from '../components/CheckBox.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import EmptyState from '../components/EmptyState.vue'
 import ImportDialog from '../components/ImportDialog.vue'
@@ -34,18 +33,18 @@ const error = ref<string>()
 const accepting = ref(false)
 
 const acceptable = computed(() => changes.value.filter((c) => !(c.problems ?? []).some((p) => !p.Warning)))
-const origin = { builtin: 'built in', project: 'this project', shared: 'yours (~/.minimill)' } as const
 const errorsOf = (w: WorkflowInfo) => (w.problems ?? []).filter((p) => !p.Warning)
 const warningsOf = (w: WorkflowInfo) => (w.problems ?? []).filter((p) => p.Warning)
 // A workflow never accepted isn't loaded yet: it's only its change.
 const isNew = (w: WorkflowInfo) => (w.changes ?? []).some((c) => c.kind === 'workflow' && c.name === w.name && c.state === 'new')
 // Workflows you start, and child workflows, which only run as a step of
 // another (they have no workspace of their own), each its own tab, so a
-// long list of either doesn't bury the other. The tab, search and filters
+// long list of either doesn't bury the other. The tab and search
 // are remembered when you come back.
 const view = ref(loadView())
 watch(view, (v) => saveView(v), { deep: true })
-const filtered = computed(() => view.value.search.trim() !== '' || !view.value.builtin || !view.value.project)
+const filtered = computed(() => view.value.search.trim() !== '')
+const empty = computed(() => !workflows.value.some((w) => w.source.origin === 'project'))
 const sections = computed(() =>
   [
     { key: 'main' as const, title: 'Workflows', note: '', empty: 'No workflows for this project.' },
@@ -61,21 +60,16 @@ const sections = computed(() =>
     return { ...sec, total: all.length, page, items }
   }),
 )
-// A new search or filter starts each tab from its first page.
+// A new search starts each tab from its first page.
 watch(
-  () => [view.value.search, view.value.builtin, view.value.project],
+  () => view.value.search,
   () => (view.value.pages = { main: 1, children: 1 }),
 )
 
 const edit = (w: WorkflowInfo) => router.push({ path: '/workflows/edit', query: { project: project.value, name: w.name } })
 
-const filters = [
-  { key: 'builtin', label: 'Show built in' },
-  { key: 'project', label: 'Show this project' },
-] as const
-
 // Delete reads the workflow first: the server refuses it if the folder
-// changed since, and the dialog says what takes over.
+// changed since.
 const deleting = ref<WorkflowDoc>()
 const deleteOpen = ref(false)
 async function askDelete(w: WorkflowInfo) {
@@ -96,8 +90,8 @@ async function load() {
   try {
     const [w, c] = await Promise.all([api.workflows(project.value), api.changes(project.value)])
     workflows.value = w.data
-    changes.value = c.data
-    setChangeCount(project.value, c.data.length)
+    changes.value = visibleChanges(c.data)
+    setChangeCount(project.value, changes.value.length)
     error.value = undefined
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
@@ -140,9 +134,9 @@ onUnmounted(() => window.removeEventListener('focus', onFocus))
   <div class="page">
     <PageHeader title="Workflows" :project="project ? projectName(project) : undefined">
       <template #actions>
-        <ImportDialog v-if="project" :key="project" :project="project" :projects="projects" kind="workflow" @imported="load" />
+        <ImportDialog v-if="project && !empty" :key="project" :project="project" :projects="projects" kind="workflow" @imported="load" />
         <button @click="load">Refresh</button>
-        <RouterLink v-if="project" class="button positive" :to="{ path: '/workflows/new', query: { project } }">New workflow</RouterLink>
+        <RouterLink v-if="project && !empty" class="button positive" :to="{ path: '/workflows/new', query: { project } }">New workflow</RouterLink>
       </template>
     </PageHeader>
 
@@ -162,15 +156,21 @@ onUnmounted(() => window.removeEventListener('focus', onFocus))
       </div>
     </template>
 
-    <div class="filters">
+    <EmptyState v-if="empty" class="card" :icon="Workflow" text="No workflows for this project.">
+      <div v-if="project" class="actions">
+        <ImportDialog :key="project" :project="project" :projects="projects" kind="workflow" @imported="load" />
+        <RouterLink class="button positive" :to="{ path: '/workflows/new', query: { project } }">New workflow</RouterLink>
+      </div>
+    </EmptyState>
+
+    <div v-if="!empty" class="filters">
       <label class="search">
         <Search :size="14" class="faint" aria-hidden="true" />
         <input v-model="view.search" type="search" placeholder="Search by name" aria-label="Search workflows by name" />
       </label>
-      <CheckBox v-for="f in filters" :key="f.key" v-model="view[f.key]" class="check">{{ f.label }}</CheckBox>
     </div>
 
-    <TabsRoot v-model="view.tab" class="tabs-root">
+    <TabsRoot v-if="!empty" v-model="view.tab" class="tabs-root">
       <TabsList class="tabs" aria-label="Workflows">
         <TabsTrigger v-for="sec in sections" :key="sec.key" :value="sec.key" class="tab">
           {{ sec.title }} <span class="count">{{ sec.total }}</span>
@@ -179,12 +179,11 @@ onUnmounted(() => window.removeEventListener('focus', onFocus))
       <TabsContent v-for="sec in sections" :key="sec.key" :value="sec.key">
         <Pager :page="sec.page" :total="sec.total" @update:page="(p) => (view.pages[sec.key] = p)">
           <div class="card list">
-            <EmptyState v-if="!sec.total" :icon="filtered ? Search : Workflow" :text="filtered ? 'Nothing matches the search and filters' : sec.empty" />
+            <EmptyState v-if="!sec.total" :icon="filtered ? Search : Workflow" :text="filtered ? 'Nothing matches the search' : sec.empty" />
             <div v-for="w in sec.items" :key="w.name" class="row wf row-link" @click="edit(w)">
               <div class="main">
                 <div class="title">
                   <span class="name">{{ w.name }}</span>
-                  <span class="origin">Source: {{ origin[w.source.origin] }}</span>
                   <span v-if="isNew(w)" class="changed">new: accept it to use it</span>
                   <span v-else-if="w.changes?.length" class="changed" title="files it uses that changed since you accepted them">
                     uses {{ w.changes.length }} changed file{{ w.changes.length > 1 ? 's' : '' }}
@@ -200,13 +199,11 @@ onUnmounted(() => window.removeEventListener('focus', onFocus))
               <RowActions
                 :label="w.name"
                 :items="[
-                  { label: w.source.origin === 'builtin' ? 'Customize' : 'Edit', icon: Pencil, onSelect: () => edit(w) },
+                  { label: 'Edit', icon: Pencil, onSelect: () => edit(w) },
                   {
                     label: 'Delete',
                     icon: Trash2,
                     danger: true,
-                    disabled: w.source.origin === 'builtin',
-                    reason: 'Built in',
                     onSelect: () => askDelete(w),
                   },
                 ]"
@@ -235,8 +232,7 @@ onUnmounted(() => window.removeEventListener('focus', onFocus))
       :action="doDelete"
     >
       <p>Its folder goes: <span class="mono">{{ deleting?.source.path }}</span>. Past runs keep their own copy.</p>
-      <p v-if="deleting?.overrides">The {{ deleting.overrides.origin === 'builtin' ? 'built-in' : 'shared' }} one takes over.</p>
-      <p v-else-if="deleting?.used_by?.length">
+      <p v-if="!deleting?.overrides && deleting?.used_by?.length">
         It can't be deleted while other workflows use it: {{ deleting.used_by.join(', ') }}.
       </p>
     </ConfirmDialog>
@@ -244,6 +240,10 @@ onUnmounted(() => window.removeEventListener('focus', onFocus))
 </template>
 
 <style scoped>
+.actions {
+  display: flex;
+  gap: var(--space-2);
+}
 .tabs-root {
   margin-top: var(--space-4);
 }
@@ -279,9 +279,6 @@ onUnmounted(() => window.removeEventListener('focus', onFocus))
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-ring);
 }
-.check {
-  color: var(--text-2);
-}
 .you-title {
   color: var(--you-strong);
 }
@@ -308,13 +305,6 @@ onUnmounted(() => window.removeEventListener('focus', onFocus))
 }
 .name {
   font-weight: 500;
-}
-.origin {
-  font-size: var(--text-sm);
-  padding: 0 var(--space-2);
-  border-radius: 999px;
-  background: var(--hover);
-  color: var(--text-2);
 }
 .changed {
   font-size: var(--text-sm);

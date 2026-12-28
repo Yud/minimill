@@ -24,6 +24,17 @@ describe('change counts', () => {
     expect(hasChanges(changeCounts.value, 'prj_b')).toBe(true) // switcher marks it
     expect(changes).not.toHaveBeenCalledWith('prj_c')
   })
+  it('counts project workflows and agents alongside other changes', async () => {
+    changes.mockResolvedValue({ data: [
+      { kind: 'workflow', origin: 'project' },
+      { kind: 'agent', origin: 'project' },
+      { kind: 'workflow', origin: 'shared' },
+      { kind: 'agent', origin: 'shared' },
+      { kind: 'connector', origin: 'shared' },
+    ] })
+    await refreshChangeCounts(projects)
+    expect(changeCounts.value.prj_a).toBe(3)
+  })
   it('drops the count when the last change is accepted', () => {
     setChangeCount('prj_a', 1)
     expect(hasChanges(changeCounts.value, 'prj_a')).toBe(true)
