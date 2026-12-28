@@ -2,6 +2,10 @@
 // what the page remembers between visits.
 import type { WorkflowInfo } from './api'
 
+export const errorsOf = (w: WorkflowInfo) => (w.problems ?? []).filter((p) => !p.Warning)
+// A workflow never accepted isn't loaded yet: it's only its change.
+export const isNew = (w: WorkflowInfo) => (w.changes ?? []).some((c) => c.kind === 'workflow' && c.name === w.name && c.state === 'new')
+
 export type Tab = 'main' | 'children'
 
 export interface ListView {
@@ -43,11 +47,11 @@ export function saveView(v: ListView, store: Pick<Storage, 'setItem'> = sessionS
  * tab, child workflows (they only run as a step of another) in the second.
  * A new one isn't loaded yet, so it's in the first until you accept it.
  */
-export function tabItems(all: WorkflowInfo[], tab: Tab, isNew: (w: WorkflowInfo) => boolean, v: Pick<ListView, 'search'>) {
+export function tabItems(all: WorkflowInfo[], tab: Tab, isNew: (w: WorkflowInfo) => boolean, v: Pick<ListView, 'search'>, includeBuiltins = false) {
   const q = v.search.trim().toLowerCase()
   return all
     .filter((w) => (tab === 'main') === (w.startable || isNew(w)))
-    .filter((w) => w.source.origin === 'project')
+    .filter((w) => includeBuiltins || w.source.origin === 'project')
     .filter((w) => !q || w.name.toLowerCase().includes(q))
     .sort((a, b) => a.name.localeCompare(b.name))
 }

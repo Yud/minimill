@@ -348,7 +348,7 @@ async function init() {
       </template>
       <div v-if="offerImport" class="pad">
         <h2 class="first">Add your first workflow</h2>
-        <ImportDialog :key="project" :project="project" :projects="projects" kind="workflow" suggested-name="ticket-to-pr" @imported="offerImport = false" />
+        <ImportDialog :key="project" :project="project" kind="workflow" workflow-name="ticket-to-pr" @imported="offerImport = false">Import ticket-to-pr</ImportDialog>
       </div>
       <div class="pad actions">
         <button @click="step = 3">Back</button>

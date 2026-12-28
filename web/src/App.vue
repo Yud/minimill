@@ -143,7 +143,7 @@ onUnmounted(() => window.removeEventListener('focus', countChanges))
       <div v-if="unauthorized" class="banner bad locked">
         This page isn't logged in to Minimill. Open it with <code>minimill ui</code>, which passes the daemon's token.
       </div>
-      <RouterView v-else :key="$route.fullPath" />
+      <RouterView v-else :key="route.path === '/workflows' ? `/workflows/${route.query.project ?? ''}` : route.fullPath" />
     </main>
     <ChiefDrawer v-if="chiefOpen && !unauthorized && route.path !== '/setup'" class="chief" @close="toggleChief(false)" />
   </div>

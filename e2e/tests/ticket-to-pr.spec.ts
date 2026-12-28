@@ -125,7 +125,8 @@ async function agentAndRepo(app: string) {
 
 async function importStarterWorkflow() {
   await page.getByRole('button', { name: 'Import ticket-to-pr', exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: 'Import workflow' })
+  const dialog = page.getByRole('dialog', { name: 'Import ticket-to-pr' })
+  await expect(dialog.getByLabel('Save as')).toHaveValue('ticket-to-pr')
   await dialog.getByRole('button', { name: 'Import', exact: true }).click()
   await expect(dialog).toBeHidden()
   await expect(page.getByRole('button', { name: 'Import ticket-to-pr', exact: true })).toBeHidden()

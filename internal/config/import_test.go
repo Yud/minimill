@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"encoding/json"
 	"errors"
 	"maps"
 	"os"
@@ -35,7 +36,13 @@ func TestImportProject(t *testing.T) {
 	if err != nil || !slices.Contains(catalog.Names, "dev") {
 		t.Fatalf("accepted agent catalog: %+v %v", catalog, err)
 	}
-	req := contract.ImportRequest{Source: "backend", Kind: "workflow", Name: "fix"}
+	req := contract.ImportRequest{Source: "backend", Kind: "workflow"}
+	catalog, err = f.reg.Import("app", req, true)
+	if err != nil || len(catalog.Workflows) != 2 || catalog.Workflows[0].Name != "fix" ||
+		!catalog.Workflows[0].Startable || catalog.Workflows[1].Name != "test-loop" || catalog.Workflows[1].Startable {
+		t.Fatalf("accepted workflow catalog: %+v %v", catalog.Workflows, err)
+	}
+	req.Name = "fix"
 	preview, err := f.reg.Import("app", req, true)
 	if err != nil || len(preview.Items) != 3 || !slices.Equal(preview.Vars["fix"], []string{"rounds"}) || !slices.Equal(preview.AgentOverrides, []string{"dev"}) {
 		t.Fatalf("%+v %v", preview, err)
@@ -50,6 +57,32 @@ func TestImportProject(t *testing.T) {
 	again, err := f.reg.Import("app", req, true)
 	if err != nil || slices.ContainsFunc(again.Items, func(i contract.ImportItem) bool { return !i.Reuse }) {
 		t.Fatalf("%+v %v", again, err)
+	}
+}
+
+func TestImportPreviewOmitsVariableValues(t *testing.T) {
+	const override = "private-test-override"
+	files := maps.Clone(runFiles)
+	files[".minimill/projects.yaml"] += "- { path: ~/work/app }\n"
+	files["work/app/.git/"] = ""
+	files[".minimill/projects/backend.yaml"] = "workflows: { fix: { vars: { rounds: " + override + " } } }\n"
+	f := accepted(t, files, "fix")
+
+	for _, name := range []string{"", "fix"} {
+		preview, err := f.reg.Import("app", contract.ImportRequest{Source: "backend", Kind: "workflow", Name: name}, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := json.Marshal(preview)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(body), override) {
+			t.Errorf("preview for name %q contains the source override", name)
+		}
+		if !strings.Contains(string(body), "a folder config sets var rounds to type string, expected number") {
+			t.Errorf("preview for name %q lacks the type mismatch diagnostic", name)
+		}
 	}
 }
 
@@ -443,14 +476,17 @@ func TestImportEditedTargets(t *testing.T) {
 		dir + "workflows/user/workflow.yaml": "name: user\nsteps: [{ id: work, agent: reviewer, prompt: hi }]\n",
 	}
 	builtin := fstest.MapFS{
-		"workflows/fix/workflow.yaml":             {Data: []byte("name: fix\nsteps: [{ id: work, agent: dev, prompt: hi }]\n")},
+		"workflows/fix/workflow.yaml":             {Data: []byte("name: fix\ndescription: Fix a ticket\nsteps: [{ id: work, agent: dev, prompt: hi }]\n")},
+		"workflows/broken/workflow.yaml":          {Data: []byte("name: broken\ndescription: Uses a missing agent\nworkspace: { source: new_branch }\nsteps: [{ id: work, agent: missing, prompt: hi }]\n")},
 		"workflows/build-connector/workflow.yaml": {Data: []byte("name: build-connector\n")},
 		"agents/dev.md":                           {Data: []byte("---\nname: dev\n---\nNew\n")},
 	}
 	f := newFixtureWith(t, files, builtin)
 	req := contract.ImportRequest{Source: "builtin", Kind: "workflow"}
 	catalog, err := f.reg.Import("app", req, true)
-	if err != nil || !slices.Equal(catalog.Names, []string{"fix"}) {
+	if err != nil || !slices.Equal(catalog.Names, []string{"broken", "fix"}) || len(catalog.Workflows) != 2 ||
+		catalog.Workflows[0].Description != "Uses a missing agent" || !catalog.Workflows[0].Startable || len(catalog.Workflows[0].Problems) == 0 ||
+		catalog.Workflows[1].Description != "Fix a ticket" || catalog.Workflows[1].Startable {
 		t.Fatalf("catalog: %+v %v", catalog, err)
 	}
 	req.Name = "fix"

@@ -313,7 +313,7 @@ func resolveVars(wf *contract.Workflow, settings contract.Settings, form map[str
 			case !ok:
 				problems = append(problems, contract.Problem{Field: "vars." + k, Message: fmt.Sprintf("%s sets var %s, but %s has no such var", from, k, wf.Name)})
 			case !sameKind(def, v):
-				problems = append(problems, contract.Problem{Field: "vars." + k, Message: fmt.Sprintf("%s sets var %s to %v, but its default %v is a %s", from, k, v, def, kindOf(def))})
+				problems = append(problems, contract.Problem{Field: "vars." + k, Message: fmt.Sprintf("%s sets var %s to type %s, expected %s", from, k, kindOf(v), kindOf(def))})
 			default:
 				out[k] = v
 			}

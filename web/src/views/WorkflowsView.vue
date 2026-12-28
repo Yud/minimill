@@ -16,17 +16,18 @@ import ConfirmDialog from '../components/ConfirmDialog.vue'
 import EmptyState from '../components/EmptyState.vue'
 import ImportDialog from '../components/ImportDialog.vue'
 import PageHeader from '../components/PageHeader.vue'
-import Pager from '../components/Pager.vue'
+import SelectBox from '../components/SelectBox.vue'
+import WorkflowRows from '../components/WorkflowRows.vue'
 import RowActions from '../components/RowActions.vue'
-import ProblemList from '../components/ProblemList.vue'
-import WarningList from '../components/WarningList.vue'
+import { toast } from '../toast'
 import { pageOf } from '../pages'
-import { loadView, saveView, tabItems } from '../workflowList'
+import { defaultView, errorsOf, isNew, loadView, saveView, tabItems } from '../workflowList'
 
 const route = useRoute()
 const router = useRouter()
 
 const projects = ref<Project[]>([])
+const projectsLoaded = ref(false)
 const project = ref(String(route.query.project ?? ''))
 const workflows = ref<WorkflowInfo[]>([])
 const changes = ref<Change[]>([])
@@ -34,38 +35,84 @@ const error = ref<string>()
 const accepting = ref(false)
 
 const acceptable = computed(() => changes.value.filter((c) => !(c.problems ?? []).some((p) => !p.Warning)))
-const errorsOf = (w: WorkflowInfo) => (w.problems ?? []).filter((p) => !p.Warning)
-const warningsOf = (w: WorkflowInfo) => (w.problems ?? []).filter((p) => p.Warning)
-// A workflow never accepted isn't loaded yet: it's only its change.
-const isNew = (w: WorkflowInfo) => (w.changes ?? []).some((c) => c.kind === 'workflow' && c.name === w.name && c.state === 'new')
-// Workflows you start, and child workflows, which only run as a step of
-// another (they have no workspace of their own), each its own tab, so a
-// long list of either doesn't bury the other. The tab and search
-// are remembered when you come back.
 const view = ref(loadView())
+const fallbackTab = view.value.tab
 watch(view, (v) => saveView(v), { deep: true })
-const filtered = computed(() => view.value.search.trim() !== '')
+const activeTab = computed(() => {
+  const tab = route.query.tab
+  return tab === 'main' || tab === 'children' || tab === 'import' ? tab : fallbackTab
+})
+function selectTab(tab: string | number) {
+  if (tab === 'main' || tab === 'children') view.value.tab = tab
+  void router.push({ query: { ...route.query, project: project.value, tab: String(tab),
+    source: tab === 'import' ? source.value : undefined, importTab: undefined } })
+}
+
+const sources = computed(() => [
+  { label: 'Built-in', value: 'builtin' },
+  ...projects.value.filter((p) => p.id !== project.value && !p.broken)
+    .sort((a, b) => a.name.localeCompare(b.name)).map((p) => ({ label: p.name, value: p.id })),
+])
+const source = computed({
+  get: () => sources.value.find((s) => s.value === route.query.source)?.value ?? 'builtin',
+  set: (value) => void router.push({ query: { ...route.query, source: value } }),
+})
+const catalog = ref<WorkflowInfo[]>([])
+const catalogError = ref('')
+const listing = ref(false)
+const refreshCatalog = ref(0)
+const importView = ref(defaultView())
+const importTab = computed({
+  get: () => route.query.importTab === 'children' ? 'children' : 'main',
+  set: (tab: string | number) => void router.push({ query: { ...route.query, importTab: tab === 'children' ? tab : undefined } }),
+})
+watch([activeTab, project, source, refreshCatalog, projectsLoaded], async ([tab, destination, origin, , ready], _, onCleanup) => {
+  catalog.value = []
+  catalogError.value = ''
+  listing.value = tab === 'import' && !!destination
+  if (!listing.value || !ready) return
+  let active = true
+  onCleanup(() => { active = false })
+  try {
+    const { data } = await api.previewImport(destination, { source: origin, kind: 'workflow', name: '' })
+    if (active) catalog.value = data.workflows ?? []
+  } catch (e) {
+    if (active) catalogError.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    if (active) listing.value = false
+  }
+}, { immediate: true })
+watch(source, () => { importView.value.pages = { main: 1, children: 1 } })
+
+const listView = computed(() => activeTab.value === 'import' ? importView.value : view.value)
+const filtered = computed(() => listView.value.search.trim() !== '')
 const empty = computed(() => !workflows.value.some((w) => w.source.origin === 'project'))
-const sections = computed(() =>
-  [
-    { key: 'main' as const, title: 'Workflows', note: '', empty: 'No workflows for this project.' },
-    {
-      key: 'children' as const,
-      title: 'Child workflows',
-      note: '',
-      empty: 'No child workflows for this project.',
-    },
-  ].map((sec) => {
-    const all = tabItems(workflows.value, sec.key, isNew, view.value)
-    const { page, items } = pageOf(all, view.value.pages[sec.key])
-    return { ...sec, total: all.length, page, items }
-  }),
-)
-// A new search starts each tab from its first page.
-watch(
-  () => view.value.search,
-  () => (view.value.pages = { main: 1, children: 1 }),
-)
+const tabs = [
+  { key: 'main' as const, title: 'Workflows' },
+  { key: 'children' as const, title: 'Child workflows' },
+]
+function sectionsFor(importing: boolean) {
+  const list = importing ? catalog.value : workflows.value
+  const state = importing ? importView.value : view.value
+  return tabs.map((sec) => {
+    const all = tabItems(list, sec.key, isNew, state, importing)
+    const { page, items } = pageOf(all, state.pages[sec.key])
+    const label = sec.title.toLowerCase()
+    return { ...sec, total: all.length, page, items,
+      empty: importing ? `No ${label} available to import.` : `No ${label} for this project.` }
+  })
+}
+const sections = computed(() => sectionsFor(false))
+const importSections = computed(() => sectionsFor(true))
+// A new search starts both lists on their first page.
+for (const state of [view, importView]) {
+  watch(() => state.value.search, () => (state.value.pages = { main: 1, children: 1 }))
+}
+
+function imported(name: string) {
+  toast(`Imported ${name}`, 'ok')
+  void load()
+}
 
 const edit = (w: WorkflowInfo) => router.push({ path: '/workflows/edit', query: { project: project.value, name: w.name } })
 
@@ -113,7 +160,7 @@ async function acceptAll() {
 
 watch(project, (p) => {
   setCurrentProject(p)
-  void router.replace({ query: p ? { project: p } : {} })
+  void router.replace({ query: { ...route.query, project: p || undefined } })
   void load()
 })
 const onFocus = () => void load()
@@ -125,6 +172,7 @@ onMounted(async () => {
   projects.value = (await api.projects()).data
   // The project the link names, else the one you're working on.
   const p = pickProject(project.value, currentProject.value, projects.value)
+  projectsLoaded.value = true
   if (p !== project.value) project.value = p
   else void load()
 })
@@ -135,15 +183,14 @@ onUnmounted(() => window.removeEventListener('focus', onFocus))
   <div class="page">
     <PageHeader title="Workflows" :project="project ? projectName(project) : undefined">
       <template #actions>
-        <ImportDialog v-if="project && !empty" :key="project" :project="project" :projects="projects" kind="workflow" @imported="load" />
-        <button @click="load">Refresh</button>
-        <RouterLink v-if="project && !empty" class="button positive" :to="{ path: '/workflows/new', query: { project } }">New workflow</RouterLink>
+        <button @click="activeTab === 'import' ? refreshCatalog++ : load()">Refresh</button>
+        <RouterLink v-if="project && !empty && activeTab !== 'import'" class="button positive" :to="{ path: '/workflows/new', query: { project } }">New workflow</RouterLink>
       </template>
     </PageHeader>
 
     <p v-if="error" class="banner bad">{{ error }}</p>
 
-    <template v-if="changes.length">
+    <template v-if="changes.length && activeTab !== 'import'">
       <h2 class="you-title">
         Changes waiting for you <span class="count">{{ changes.length }}</span>
       </h2>
@@ -157,68 +204,77 @@ onUnmounted(() => window.removeEventListener('focus', onFocus))
       </div>
     </template>
 
-    <EmptyState v-if="empty" class="card" :icon="Workflow" text="No workflows for this project.">
-      <div v-if="project" class="actions">
-        <ImportDialog :key="project" :project="project" :projects="projects" kind="workflow" @imported="load" />
-        <RouterLink class="button positive" :to="{ path: '/workflows/new', query: { project } }">New workflow</RouterLink>
-      </div>
-    </EmptyState>
-
-    <div v-if="!empty" class="filters">
-      <label class="search">
-        <Search :size="14" class="faint" aria-hidden="true" />
-        <input v-model="view.search" type="search" placeholder="Search by name" aria-label="Search workflows by name" />
-      </label>
-    </div>
-
-    <TabsRoot v-if="!empty" v-model="view.tab" class="tabs-root">
+    <TabsRoot :model-value="activeTab" activation-mode="manual" class="tabs-root" @update:model-value="selectTab">
       <TabsList class="tabs" aria-label="Workflows">
         <TabsTrigger v-for="sec in sections" :key="sec.key" :value="sec.key" class="tab">
           {{ sec.title }} <span class="count">{{ sec.total }}</span>
         </TabsTrigger>
+        <TabsTrigger :disabled="!project" value="import" class="tab">Import</TabsTrigger>
       </TabsList>
+      <EmptyState v-if="empty && activeTab !== 'import'" class="card" :icon="Workflow" text="No workflows for this project.">
+        <div v-if="project" class="actions">
+          <button @click="selectTab('import')">Import</button>
+          <RouterLink class="button positive" :to="{ path: '/workflows/new', query: { project } }">New workflow</RouterLink>
+        </div>
+      </EmptyState>
+
+      <div v-if="!empty || activeTab === 'import'" class="filters">
+        <div v-if="activeTab === 'import'" class="source">
+          <span>Source</span>
+          <SelectBox v-model="source" :options="sources" aria-label="Source" />
+        </div>
+        <label class="search">
+          <Search :size="14" class="faint" aria-hidden="true" />
+          <input v-model="listView.search" type="search" placeholder="Search by name" aria-label="Search workflows by name" />
+        </label>
+      </div>
+
       <TabsContent v-for="sec in sections" :key="sec.key" :value="sec.key">
-        <Pager :page="sec.page" :total="sec.total" @update:page="(p) => (view.pages[sec.key] = p)">
-          <div class="card list">
-            <EmptyState v-if="!sec.total" :icon="filtered ? Search : Workflow" :text="filtered ? 'Nothing matches the search' : sec.empty" />
-            <div v-for="w in sec.items" :key="w.name" class="row wf row-link" @click="edit(w)">
-              <div class="main">
-                <div class="title">
-                  <span class="name">{{ w.name }}</span>
-                  <span v-if="isNew(w)" class="changed">new: accept it to use it</span>
-                  <span v-else-if="w.changes?.length" class="changed" title="files it uses that changed since you accepted them">
-                    uses {{ w.changes.length }} changed file{{ w.changes.length > 1 ? 's' : '' }}
-                  </span>
-                </div>
-                <p v-if="w.description" class="desc">{{ w.description }}</p>
-                <ProblemList :problems="errorsOf(w).map((p) => (p.Field ? `${p.Field}: ${p.Message}` : p.Message))" />
-                <WarningList :scope="`${project}/${w.name}`" :warnings="warningsOf(w)" />
-                <p class="faint mono path">{{ w.source.path }}</p>
-              </div>
-              <RowActions
-                :label="w.name"
-                :items="[
-                  { label: 'Edit', icon: Pencil, onSelect: () => edit(w) },
-                  {
-                    label: 'Delete',
-                    icon: Trash2,
-                    danger: true,
-                    onSelect: () => askDelete(w),
-                  },
-                ]"
+        <WorkflowRows v-if="!empty" :page="sec.page" :total="sec.total" :items="sec.items" :empty="sec.empty" :filtered="filtered" :scope="project" editable
+          @update:page="(p) => (view.pages[sec.key] = p)" @edit="edit">
+          <template #default="{ workflow: w }">
+            <RowActions
+              :label="w.name"
+              :items="[
+                { label: 'Edit', icon: Pencil, onSelect: () => edit(w) },
+                {
+                  label: 'Delete',
+                  icon: Trash2,
+                  danger: true,
+                  onSelect: () => askDelete(w),
+                },
+              ]"
+            >
+              <RouterLink
+                v-if="w.startable && !isNew(w) && !errorsOf(w).length"
+                class="button"
+                :to="{ path: '/start', query: { project, workflow: w.name } }"
+                :aria-label="`Start ${w.name}`"
               >
-                <RouterLink
-                  v-if="w.startable && !isNew(w) && !errorsOf(w).length"
-                  class="button"
-                  :to="{ path: '/start', query: { project, workflow: w.name } }"
-                  :aria-label="`Start ${w.name}`"
-                >
-                  <Play :size="14" aria-hidden="true" /> Start
-                </RouterLink>
-              </RowActions>
-            </div>
-          </div>
-        </Pager>
+                <Play :size="14" aria-hidden="true" /> Start
+              </RouterLink>
+            </RowActions>
+          </template>
+        </WorkflowRows>
+      </TabsContent>
+      <TabsContent value="import">
+        <p v-if="listing" role="status">Loading…</p>
+        <p v-else-if="catalogError" class="banner bad" role="alert">{{ catalogError }}</p>
+        <TabsRoot v-else v-model="importTab" activation-mode="manual">
+          <TabsList class="tabs" aria-label="Workflows to import">
+            <TabsTrigger v-for="sec in importSections" :key="sec.key" :value="sec.key" class="tab">
+              {{ sec.title }} <span class="count">{{ sec.total }}</span>
+            </TabsTrigger>
+          </TabsList>
+          <TabsContent v-for="sec in importSections" :key="sec.key" :value="sec.key">
+            <WorkflowRows :page="sec.page" :total="sec.total" :items="sec.items" :empty="sec.empty" :filtered="filtered" :scope="`import/${source}`"
+              @update:page="(p) => (importView.pages[sec.key] = p)">
+              <template #default="{ workflow: w }">
+                <ImportDialog :key="project" :project="project" kind="workflow" :workflow-name="w.name" :workflow-source="source" @imported="imported" />
+              </template>
+            </WorkflowRows>
+          </TabsContent>
+        </TabsRoot>
       </TabsContent>
     </TabsRoot>
 
@@ -250,16 +306,19 @@ onUnmounted(() => window.removeEventListener('focus', onFocus))
   margin-bottom: var(--space-4);
 }
 .filters {
-  margin-top: var(--space-6);
+  margin-bottom: var(--space-4);
   display: flex;
   align-items: center;
   gap: var(--space-3);
   flex-wrap: wrap;
 }
+.source,
 .search {
   display: flex;
   align-items: center;
   gap: var(--space-2);
+}
+.search {
   border: 1px solid var(--border-strong);
   border-radius: var(--radius);
   padding: 0 var(--space-2);
@@ -285,36 +344,5 @@ onUnmounted(() => window.removeEventListener('focus', onFocus))
   margin-top: var(--space-3);
   display: flex;
   justify-content: flex-end;
-}
-.wf {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-4);
-  padding: var(--space-4) var(--space-5);
-}
-.main {
-  flex: 1;
-  min-width: 0;
-}
-.title {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-3);
-  flex-wrap: wrap;
-}
-.name {
-  font-weight: 500;
-}
-.changed {
-  font-size: var(--text-sm);
-  color: var(--you);
-}
-.desc {
-  margin: var(--space-1) 0 0;
-}
-.path {
-  margin: var(--space-1) 0 0;
-  font-size: var(--text-sm);
-  overflow-wrap: anywhere;
 }
 </style>

@@ -123,7 +123,7 @@ func TestSnapshotProblems(t *testing.T) {
 		{"wrong type", "backend", "fix", map[string]any{"ticket": "x", "dry_run": "yes"}, nil, "inputs.dry_run: must be a boolean"},
 		{"enum value", "backend", "fix", map[string]any{"ticket": "x", "priority": "urgent"}, nil, `"urgent" isn't one of low, high`},
 		{"unknown var", "backend", "fix", map[string]any{"ticket": "x"}, map[string]any{"round": 5}, "the start form sets var round, but fix has no such var"},
-		{"var of another kind", "backend", "fix", map[string]any{"ticket": "x"}, map[string]any{"rounds": "five"}, "its default 3 is a number"},
+		{"var of another kind", "backend", "fix", map[string]any{"ticket": "x"}, map[string]any{"rounds": "five"}, "the start form sets var rounds to type string, expected number"},
 		{"child workflow only", "backend", "test-loop", nil, nil, "test-loop has no workspace: it runs as part of another workflow"},
 		{"broken project", "gone", "fix", nil, nil, "doesn't exist"},
 		{"unknown project", "nope", "fix", nil, nil, `project "nope" isn't in`},
