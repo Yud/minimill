@@ -12,6 +12,7 @@ import { Bot, Copy, Trash2 } from 'lucide-vue-next'
 import { CollapsibleContent, CollapsibleRoot, CollapsibleTrigger } from 'reka-ui'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import EmptyState from '../components/EmptyState.vue'
+import ImportDialog from '../components/ImportDialog.vue'
 import PageHeader from '../components/PageHeader.vue'
 import RowActions from '../components/RowActions.vue'
 
@@ -75,6 +76,7 @@ onUnmounted(() => window.removeEventListener('focus', onFocus))
   <div class="page">
     <PageHeader title="Agents" :project="project ? projectName(project) : undefined">
       <template #actions>
+        <ImportDialog v-if="project" :key="project" :project="project" :projects="projects" kind="agent" @imported="load" />
         <RouterLink class="button positive" :to="{ path: '/agents/new', query: { project } }">New agent</RouterLink>
       </template>
     </PageHeader>

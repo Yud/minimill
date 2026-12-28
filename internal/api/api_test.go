@@ -311,10 +311,10 @@ func (fakeConfig) Import(project string, req configc.ImportRequest, preview bool
 	if project != "app" || req.Source != "builtin" {
 		return configc.ImportPreview{}, configc.ErrNotFound
 	}
-	if !preview && req.Overwrite["agent:dev"] != "hash" {
+	if !preview && (req.Overwrite["agent:dev"] != "hash" || req.SourceHashes["agent:dev"] != "source") {
 		return configc.ImportPreview{}, configc.ErrChanged
 	}
-	return configc.ImportPreview{Items: []configc.ImportItem{{Kind: req.Kind, Name: req.Name, ClashHash: "hash"}}}, nil
+	return configc.ImportPreview{Items: []configc.ImportItem{{Kind: req.Kind, Name: req.Name, ClashHash: "hash", SourceHash: "source"}}}, nil
 }
 
 func (fakeConfig) ApplyWorkflowChanges(_ string, cs []configc.WorkflowChange) ([]configc.AppliedChange, error) {
@@ -1207,13 +1207,13 @@ func TestImportEndpoints(t *testing.T) {
 	const url = "/api/projects/app/imports"
 	const body = `{"source":"builtin","kind":"agent","name":"dev"}`
 	res := e.do("POST", url+"/preview", body)
-	if b := readBody(t, res); res.StatusCode != http.StatusOK || !strings.Contains(b, `"clash_hash":"hash"`) {
+	if b := readBody(t, res); res.StatusCode != http.StatusOK || !strings.Contains(b, `"clash_hash":"hash"`) || !strings.Contains(b, `"source_hash":"source"`) {
 		t.Fatalf("preview: %d %s", res.StatusCode, b)
 	}
 	if res := e.do("POST", url, body); res.StatusCode != http.StatusConflict {
 		t.Fatal(res.StatusCode)
 	}
-	if res := e.do("POST", url, `{"source":"builtin","kind":"agent","name":"dev","overwrite":{"agent:dev":"hash"}}`); res.StatusCode != http.StatusOK {
+	if res := e.do("POST", url, `{"source":"builtin","kind":"agent","name":"dev","overwrite":{"agent:dev":"hash"},"source_hashes":{"agent:dev":"source"}}`); res.StatusCode != http.StatusOK {
 		t.Fatal(res.StatusCode)
 	}
 }

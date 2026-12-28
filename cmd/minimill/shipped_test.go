@@ -210,7 +210,16 @@ func TestShippedWorkflows(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "workflow.yaml"), []byte("name: "+child+"\nsteps: [{ id: local, shell: test }]\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	result, err := reg.Import("app", configc.ImportRequest{Source: "builtin", Kind: "workflow", Name: "ticket-to-pr"}, false)
+	req := configc.ImportRequest{Source: "builtin", Kind: "workflow", Name: "ticket-to-pr"}
+	preview, err := reg.Import("app", req, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.SourceHashes = make(map[string]string, len(preview.Items))
+	for _, item := range preview.Items {
+		req.SourceHashes[item.Kind+":"+item.Name] = item.SourceHash
+	}
+	result, err := reg.Import("app", req, false)
 	if err != nil {
 		t.Fatal(err)
 	}
