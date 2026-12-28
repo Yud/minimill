@@ -77,6 +77,7 @@ func TestShippedWorkflows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	checkQuestionText(t, snap.Workflows["ticket-to-pr"].Steps)
 	if snap.Agents["implementer"] == nil || snap.Agents["security-expert"] == nil {
 		t.Errorf("agents %v", snap.Agents)
 	}
@@ -406,6 +407,7 @@ func TestBuildConnectorWorkflow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	checkQuestionText(t, snap.Workflows["build-connector"].Steps)
 	if snap.Agents["connector-builder"] == nil {
 		t.Errorf("agents %v", snap.Agents)
 	}
@@ -631,6 +633,47 @@ func TestShippedReviews(t *testing.T) {
 		}
 		if dropped == tc.want {
 			t.Errorf("%s: address-review ends at once = %v", tc.name, dropped)
+		}
+	}
+}
+
+func checkQuestionText(t *testing.T, steps []configc.Step) {
+	t.Helper()
+	const log = "failed\n  expected  value\n```\n\tactual"
+	const fenced = "````\n" + log + "\n````"
+	findings := []any{
+		map[string]any{"severity": "high", "file": "a`\r.go", "line": 12, "problem": "Token logged.\n\n# Fake finding\n```", "fix": "Redact it.\r\n~~~"},
+		map[string]any{"severity": "low", "file": "b.go", "problem": "Missing check.", "fix": "Check input."},
+	}
+	data := map[string]any{"steps": map[string]any{
+		"tests":    map[string]any{"output": map[string]any{"log": log}},
+		"security": map[string]any{"output": map[string]any{"findings": findings}},
+	}}
+	for _, st := range steps {
+		var src, want string
+		switch st.ID {
+		case "tests_result":
+			show := st.Branch[0].Step.AskHuman.Show
+			src, want = show[len(show)-1], fenced
+		case "security_result":
+			src = st.Branch[0].Step.AskHuman.Show[1]
+			want = "**high** · a\\` \\.go:12\n\n**Problem:** Token logged\\. \\# Fake finding \\`\\`\\`\n\n**Fix:** Redact it\\. \\~\\~\\~\n\n\n" +
+				"**low** · b\\.go\n\n**Problem:** Missing check\\.\n\n**Fix:** Check input\\."
+		case "approve":
+			if len(st.AskHuman.Show) != 3 {
+				continue
+			}
+			src, want = st.AskHuman.Show[1], fenced
+		default:
+			continue
+		}
+		tmpl, err := expr.Parse(src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := tmpl.Render(data, expr.Limits{})
+		if err != nil || strings.TrimSpace(got) != want {
+			t.Errorf("%s rendered %q, want %q (err %v)", st.ID, got, want, err)
 		}
 	}
 }

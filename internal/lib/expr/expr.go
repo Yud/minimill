@@ -310,6 +310,7 @@ var environment = func() *exec.Environment {
 
 	filters := exec.NewFilterSet(map[string]exec.FilterFunction{}).Update(builtins.Filters)
 	_ = filters.Register("slug", slugFilter)
+	_ = filters.Register("markdown_text", markdownTextFilter)
 	_ = filters.Register(nullToBlank, nullToBlankFilter)
 	_ = filters.Replace("default", defaultFilter)
 	_ = filters.Replace("d", defaultFilter)
@@ -322,6 +323,25 @@ var environment = func() *exec.Environment {
 		Methods:           builtins.Methods,
 	}
 }()
+
+// markdownTextFilter keeps a value on one line and escapes Markdown's
+// ASCII punctuation so it can't change the surrounding paragraph.
+func markdownTextFilter(_ *exec.Evaluator, in *exec.Value, params *exec.VarArgs) *exec.Value {
+	if in.IsError() {
+		return in
+	}
+	if err := params.Take(); err != nil {
+		return exec.AsValue(exec.ErrInvalidCall(err))
+	}
+	var out strings.Builder
+	for _, r := range strings.Join(strings.Fields(in.String()), " ") {
+		if strings.ContainsRune("!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~", r) {
+			out.WriteByte('\\')
+		}
+		out.WriteRune(r)
+	}
+	return exec.AsValue(out.String())
+}
 
 func newConfig() *config.Config {
 	c := config.New()
