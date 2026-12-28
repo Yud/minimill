@@ -69,8 +69,15 @@ bin/minimill ui                                    # open the GUI again, logged 
 bin/minimill config validate                       # check your settings, triggers and folder configs
 bin/minimill config show ~/work/acme/backend       # the layered settings for a repo
 bin/minimill connector check ~/work/acme/backend jira
+bin/minimill logs -f                               # print the log; -f follows it live
 bin/minimill help                                  # every command
 ```
+
+## Reporting a bug
+
+Minimill also writes its log to `~/.minimill/logs/minimill.log`, readable only by you. It keeps three older files of up to 5 MB each. `minimill logs` prints it, also after Minimill has stopped or crashed. A crash (a Go panic) is in it too. Tokens are never written to it.
+
+Attach the log to a bug report, but read it first: it can hold project names, file paths and ticket links.
 
 ## Screenshots
 

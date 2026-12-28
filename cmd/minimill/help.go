@@ -13,6 +13,7 @@ Usage: minimill <command>
   start        run Minimill and open the GUI, until Ctrl-C
   stop         stop the running Minimill
   ui           open the GUI of the running Minimill
+  logs         print Minimill's log file; -f follows it
   version      show the version and the commit
 
   project      list, add, rename or remove projects
@@ -33,6 +34,8 @@ const usageText = `  minimill version                           show the version
                                              running, asks to stop it (--replace: don't ask)
   minimill stop                              stop the running Minimill
   minimill ui                                open the GUI of the running Minimill
+  minimill logs [-f]                         print the log file, ~/.minimill/logs/minimill.log
+                                             (-f: keep printing new lines); needs no daemon
   minimill config validate [repo…]           check your settings, projects, triggers,
                                              workflows and the folder configs of every
                                              project (and of repo…)

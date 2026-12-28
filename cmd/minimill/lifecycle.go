@@ -58,7 +58,9 @@ func startCmd(args []string, stdin io.Reader, stderr io.Writer) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	logger := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	logOut, closeLog := teeLog(dir, stderr)
+	defer closeLog()
+	logger := slog.New(slog.NewTextHandler(logOut, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	return runDaemon(ctx, *addr, logger, stderr, func(info daemonInfo) {
 		if !*noUI {
 			openGUI(info, stderr)
