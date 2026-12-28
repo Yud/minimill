@@ -3,6 +3,7 @@
 package agents_test
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -176,5 +177,70 @@ exec "$1"`
 	}
 	if _, err := os.Stat(filepath.Join(dir, "used-home")); !os.IsNotExist(err) {
 		t.Fatal("adapter started after isolation failed")
+	}
+}
+
+// TestStrictOwnSandboxPermissions: in strict mode, a runtime with its own
+// sandbox may use Minimill's tools, but not leave its sandbox.
+func TestStrictOwnSandboxPermissions(t *testing.T) {
+	m, err := agents.New(agents.Options{Supervisor: &proc.Supervisor{}, Sandbox: &passSandbox{}, Commands: map[string][]string{"codex": {fakeAgent}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	for _, strict := range []bool{false, true} {
+		h := &host{}
+		tr := &transcript{}
+		s, err := m.Start(t.Context(), agent.SessionSpec{Runtime: "codex", Strict: strict, Dir: t.TempDir(), Host: h, OnUpdate: tr.add})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Prompt(t.Context(), "permission touch ~/outside\npermission-mcp minimill: set_output"); err != nil {
+			t.Fatal(err)
+		}
+		s.Close()
+		outside, asked := "yes", 2
+		if strict {
+			outside, asked = "no", 1
+		}
+		want := `permission: {"outcome":{"optionId":"` + outside + `","outcome":"selected"}}` + "\n" + `permission: {"outcome":{"optionId":"yes","outcome":"selected"}}`
+		if said := tr.said(); !strings.Contains(said, want) || len(h.perms) != asked {
+			t.Errorf("strict %v: asked the host %d times, said %s", strict, len(h.perms), said)
+		}
+	}
+}
+
+// TestStrictCodexUntrustedRepo: Codex must not load the settings, and so the
+// MCP servers, of the repo it works in.
+func TestStrictCodexUntrustedRepo(t *testing.T) {
+	m, err := agents.New(agents.Options{Supervisor: &proc.Supervisor{}, Sandbox: &passSandbox{}, Commands: map[string][]string{"codex": {"/bin/sh", "-c", `printf %s "$CODEX_CONFIG" > config.json; exec "$1"`, "adapter", fakeAgent}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	dir := t.TempDir()
+	s, err := m.Start(t.Context(), agent.SessionSpec{Runtime: "codex", Strict: true, Dir: dir, Host: &host{}, Env: map[string]string{"CODEX_CONFIG": `{"projects":{}}`}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	b, err := os.ReadFile(filepath.Join(dir, "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c struct {
+		Projects map[string]struct {
+			TrustLevel string `json:"trust_level"`
+		} `json:"projects"`
+	}
+	if err := json.Unmarshal(b, &c); err != nil {
+		t.Fatal(err)
+	}
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Projects[dir].TrustLevel != "untrusted" || c.Projects[real].TrustLevel != "untrusted" {
+		t.Fatalf("CODEX_CONFIG = %s", b)
 	}
 }

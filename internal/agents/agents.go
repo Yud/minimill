@@ -54,6 +54,10 @@ type runtime struct {
 	ownSandboxMode string
 	strictNotice   string
 	sandboxLabel   string
+	// toolApproval is the _meta field the adapter sets on a permission
+	// request for an MCP tool. With its own sandbox, a strict session
+	// allows only those: any other request asks to leave the sandbox.
+	toolApproval string
 	// toolTimeout is how long the runtime waits for an MCP tool call
 	// before giving up on it, or zero for the default.
 	toolTimeout time.Duration
@@ -122,8 +126,8 @@ var runtimes = map[string]runtime{
 		blockMeta: map[string]any{"claudeCode": map[string]any{"options": map[string]any{"strictMcpConfig": true}}}},
 	// Codex: codex-acp adds session/new's MCP servers to the ones in
 	// ~/.codex/config.toml. Strict sessions get a separate Codex home.
-	"codex": {command: []string{"codex-acp"}, installCommand: "npm install -g @agentclientprotocol/codex-acp", ownSandboxMode: "agent", sandboxLabel: "Codex's own sandbox",
-		strictNotice: "Codex agents don't use Minimill's sandbox. They run in Codex's own sandbox. Strict sessions skip your personal Codex configuration. Other steps still use strict mode."},
+	"codex": {command: []string{"codex-acp"}, installCommand: "npm install -g @agentclientprotocol/codex-acp", ownSandboxMode: "agent", sandboxLabel: "Codex's own sandbox", toolApproval: "is_mcp_tool_approval",
+		strictNotice: "Codex agents don't use Minimill's sandbox. They run in Codex's own sandbox. Other steps still use strict mode."},
 	// Grok Build: it signs in with its own login (`grok`, then the xAI API
 	// key or a Cursor account) and takes no system prompt, so instructions
 	// go before the first prompt. Its session/new doesn't check the login.
@@ -456,6 +460,18 @@ func (m *Manager) start(ctx context.Context, spec agent.SessionSpec) (*session, 
 		if env == nil {
 			env = map[string]string{}
 		}
+		// The adapter trusts the workspace unless told otherwise, and then
+		// Codex starts the MCP servers in the repo's own .codex/config.toml.
+		projects := map[string]any{spec.Dir: map[string]string{"trust_level": "untrusted"}}
+		if real, err := filepath.EvalSymlinks(spec.Dir); err == nil {
+			projects[real] = projects[spec.Dir]
+		}
+		config, err := json.Marshal(map[string]any{"projects": projects})
+		if err != nil {
+			_ = closeProxy()
+			return nil, fmt.Errorf("strict mode: writing Codex settings: %w", err)
+		}
+		env["CODEX_CONFIG"] = string(config)
 		env["CODEX_HOME"] = dir
 		env["INITIAL_AGENT_MODE"] = rt.ownSandboxMode
 		ps.Env = m.env(env)
@@ -598,6 +614,7 @@ type session struct {
 	canClose     bool
 	models       agent.Models
 	sandboxLabel string
+	toolApproval string
 	unregister   func()
 	closeProxy   func() error
 	maxHold      time.Duration
@@ -672,7 +689,7 @@ func (s *session) open(ctx context.Context, mcpURL string, rt runtime) error {
 		if err := s.setOption(cx, "mode", rt.ownSandboxMode); err != nil {
 			return fmt.Errorf("strict mode: cannot enable %s (mode %s): %w", rt.sandboxLabel, rt.ownSandboxMode, err)
 		}
-		s.sandboxLabel = rt.sandboxLabel
+		s.sandboxLabel, s.toolApproval = rt.sandboxLabel, rt.toolApproval
 	} else if rt.mode != "" {
 		if err := s.setOption(cx, "mode", rt.mode); err != nil {
 			return fmt.Errorf("setting permission mode %s: %w", rt.mode, err)
@@ -905,6 +922,7 @@ func (s *session) permission(params json.RawMessage) any {
 			OptionID string `json:"optionId"`
 			Kind     string `json:"kind"`
 		} `json:"options"`
+		Meta map[string]any `json:"_meta"`
 	}
 	_ = json.Unmarshal(params, &p)
 	cancelled := map[string]any{"outcome": map[string]any{"outcome": "cancelled"}}
@@ -912,7 +930,12 @@ func (s *session) permission(params json.RawMessage) any {
 	if turn.Err() != nil {
 		return cancelled
 	}
-	d := s.spec.Host.Permission(turn, agent.PermissionRequest{Title: p.ToolCall.Title, Kind: p.ToolCall.Kind, Raw: params})
+	var d agent.Decision
+	if s.sandboxLabel != "" && p.Meta[s.toolApproval] != true {
+		d = agent.RejectOnce // the runtime's own sandbox is the only one here
+	} else {
+		d = s.spec.Host.Permission(turn, agent.PermissionRequest{Title: p.ToolCall.Title, Kind: p.ToolCall.Kind, Raw: params})
+	}
 	s.record("permission", map[string]any{"title": p.ToolCall.Title, "kind": p.ToolCall.Kind, "decision": d})
 	if turn.Err() != nil {
 		return cancelled
