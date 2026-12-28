@@ -310,6 +310,8 @@ func (m *Manager) clone(ctx context.Context, ws workspace.Workspace, mdir, from 
 		steps = append(steps, []string{"switch", "--quiet", "--create", ws.Branch})
 	}
 	steps = append(steps, [][]string{
+		// Keep the review base even when we cloned a continuing branch.
+		{"update-ref", "refs/minimill/base", "refs/remotes/origin/" + ws.Base},
 		// A casual git push fails at once. The real protection is that
 		// nothing in the clone has credentials.
 		{"remote", "remove", "origin"},

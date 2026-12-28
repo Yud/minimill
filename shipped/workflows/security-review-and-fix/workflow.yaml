@@ -4,6 +4,7 @@ id: wf_g2tmmq6sfo7u5lxo
 description: One round of security review; from the second round, the implementer fixes the last findings first.
 
 inputs:
+  ticket: { type: string, default: null }
   previous: { type: object, default: null }
 
 output:
