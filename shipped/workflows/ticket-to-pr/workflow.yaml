@@ -55,7 +55,9 @@ steps:
   - id: security
     uses: security-review-and-fix
     repeat: { until: "output.approved", max: "{{ vars.security_rounds }}" }
-    with: { previous: "{{ repeat.previous }}" }
+    with:
+      ticket: "{{ steps.ticket.output.key }}"
+      previous: "{{ repeat.previous }}"
 
   - id: security_result
     branch:

@@ -135,6 +135,22 @@ func TestShippedWorkflows(t *testing.T) {
 			t.Errorf("%s isn't frozen with the run", child)
 		}
 	}
+	review, err := expr.Parse(snap.Workflows["security-review-and-fix"].Steps[1].Agent.Prompt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ticket := range []any{nil, "TEST-42"} {
+		out, err := review.Render(map[string]any{"inputs": map[string]any{"ticket": ticket}}, expr.Limits{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		prompt := fmt.Sprint(out)
+		if !strings.Contains(prompt, "git diff refs/minimill/base...HEAD") ||
+			strings.Contains(prompt, "tracker") != (ticket != nil) ||
+			strings.Contains(prompt, "TEST-42") != (ticket != nil) {
+			t.Errorf("review with ticket %v: %s", ticket, prompt)
+		}
+	}
 	// It follows its PR with a route step whose children end it with
 	// merged or closed, and checks which in wrap_up.
 	var follow *configc.Step

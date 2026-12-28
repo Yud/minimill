@@ -176,6 +176,9 @@ func TestEnsureStartsFromTheLatestBase(t *testing.T) {
 	e.git(e.checkout, "push", "--quiet", "origin", "main")
 
 	ws := e.ensure(workspace.Spec{Run: "B"})
+	if got := e.git(ws.Path, "rev-parse", "refs/minimill/base"); got != ws.Head {
+		t.Errorf("review base = %s, want %s", got, ws.Head)
+	}
 	if !exists(filepath.Join(ws.Path, "new.txt")) {
 		t.Error("the mirror wasn't fetched before cloning")
 	}
@@ -503,6 +506,9 @@ func TestContinueABranch(t *testing.T) {
 		t.Fatalf("workspace = %+v", ws)
 	}
 	head = e.step(ctx, ws, "b.txt")
+	if got := e.git(ws.Path, "diff", "--name-only", "refs/minimill/base...HEAD"); got != "a.txt\nb.txt" {
+		t.Errorf("review diff = %q, want both runs' changes", got)
+	}
 	res, err = e.m.Push(ctx, ws, workspace.PushSpec{Commit: head, Message: "fix CI"})
 	if err != nil {
 		t.Fatal(err)
