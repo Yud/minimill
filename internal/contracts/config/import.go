@@ -1,15 +1,22 @@
 package config
 
 // ImportRequest names a built-in or an accepted project definition.
-// Overwrite maps kind:name to the destination hash shown in the preview.
+// An empty Name lists available definitions in preview mode.
+// Targets maps kind:name to an explicit destination name.
+// Overwrite maps kind:name to the destination token shown in the preview.
+// SourceHashes maps every previewed kind:name to its source hash for apply.
 type ImportRequest struct {
-	Source    string            `json:"source"`
-	Kind      string            `json:"kind"`
-	Name      string            `json:"name"`
-	Overwrite map[string]string `json:"overwrite,omitempty"`
+	Source       string            `json:"source"`
+	Kind         string            `json:"kind"`
+	Name         string            `json:"name"`
+	Targets      map[string]string `json:"targets,omitempty"`
+	Overwrite    map[string]string `json:"overwrite,omitempty"`
+	SourceHashes map[string]string `json:"source_hashes,omitempty"`
 }
 
 type ImportPreview struct {
+	Names          []string            `json:"names,omitempty"`
+	Files          []WorkflowFile      `json:"files,omitempty"`
 	Items          []ImportItem        `json:"items"`
 	Vars           map[string][]string `json:"vars,omitempty"`
 	AgentOverrides []string            `json:"agent_overrides,omitempty"`

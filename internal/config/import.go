@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/goccy/go-yaml/ast"
 	"github.com/goccy/go-yaml/parser"
+	"github.com/goccy/go-yaml/token"
 
 	contract "github.com/Yud/minimill/internal/contracts/config"
 )
@@ -27,8 +29,9 @@ type importPlan struct {
 	source                   []Tier
 	dest                     Tier
 	suffix                   string
-	overwrite                map[string]string
-	targets                  map[string]string
+	overwrite, sourceHashes  map[string]string
+	targets, requested       map[string]string
+	preview                  bool
 	reserved                 map[string]bool
 	files                    map[string][]contract.WorkflowFile
 }
@@ -38,8 +41,8 @@ type importPlan struct {
 type importVersions struct{ live, accepted, inherited string }
 
 // Bind overwrite approval to every version, including deletions.
-func (v importVersions) token() string {
-	return hashBytes([]byte(v.live + "\x00" + v.accepted + "\x00" + v.inherited))
+func (v importVersions) token(dst unit) string {
+	return hashBytes([]byte(dst.rel + "\x00" + v.live + "\x00" + v.accepted + "\x00" + v.inherited))
 }
 
 // inheritedVersion finds the version of a unit a project uses when it has no
@@ -129,13 +132,14 @@ func (f importFS) Open(name string) (fs.File, error) {
 	return file, nil
 }
 
-// Import plans from scratch on each call. Only a matching preview hash
-// authorizes replacing a file in the project.
+// Import plans from scratch on each call. Applying requires the source
+// versions shown in the preview and an overwrite token for each replacement.
 func (r *Registry) Import(project string, req contract.ImportRequest, preview bool) (contract.ImportPreview, error) {
 	r.importsMu.Lock()
 	defer r.importsMu.Unlock()
 	plan := importPlan{
 		suffix: "builtin", overwrite: maps.Clone(req.Overwrite),
+		requested: maps.Clone(req.Targets), sourceHashes: req.SourceHashes, preview: preview,
 		targets: map[string]string{}, reserved: map[string]bool{},
 		files: map[string][]contract.WorkflowFile{},
 	}
@@ -192,10 +196,14 @@ func (r *Registry) Import(project string, req contract.ImportRequest, preview bo
 	if req.Kind != "workflow" && req.Kind != "agent" && req.Kind != "step" {
 		return plan.ImportPreview, invalidImport("choose a workflow, agent or step")
 	}
+	if preview && req.Name == "" {
+		plan.Names, err = importNames(plan.source, req.Kind)
+		return plan.ImportPreview, err
+	}
 	if err := plan.visit(req.Kind, req.Name); err != nil {
 		return plan.ImportPreview, err
 	}
-	if len(plan.overwrite) > 0 {
+	if len(plan.overwrite) > 0 || len(plan.requested) > 0 || (!preview && len(req.SourceHashes) != len(plan.Items)) {
 		return plan.ImportPreview, contract.ErrChanged
 	}
 	plan.listSettings(settings.Settings)
@@ -207,7 +215,11 @@ func (r *Registry) Import(project string, req contract.ImportRequest, preview bo
 			plan.liveUsers = r.importUsers(live)
 			plan.acceptedUsers = r.importUsers(plan.accepted)
 		}
-		k := item.Kind + ":" + item.Name
+		target := item.Name
+		if _, explicit := req.Targets[item.Kind+":"+item.Name]; explicit {
+			target = item.Target
+		}
+		k := item.Kind + ":" + target
 		all := slices.Concat(plan.liveUsers[k], plan.acceptedUsers[k])
 		slices.Sort(all)
 		plan.Items[i].Users = slices.Compact(all)
@@ -280,9 +292,6 @@ func (p *importPlan) read(u unit) ([]contract.WorkflowFile, string, error) {
 		if err != nil {
 			return nil, "", err
 		}
-		if !u.dir && !isText([]byte(files[0].Content)) {
-			return nil, "", invalidImport(u.rel + " isn't text")
-		}
 		hash, err := importHash(u, files)
 		if err != nil {
 			return nil, "", err
@@ -333,7 +342,67 @@ func importFiles(t Tier, u unit) ([]contract.WorkflowFile, error) {
 
 // Plan dependencies first. A renamed child can turn an otherwise identical
 // parent into a clash.
+func validImportName(kind, name string) bool {
+	return fs.ValidPath(name) && name != "." && !strings.Contains(name, "\\") && (kind == "prompt" || agentName.MatchString(name))
+}
+
+func excludedImport(k string) bool {
+	switch k {
+	case "workflow:build-connector", "workflow:check-go", "workflow:connector-test-and-fix", "agent:connector-builder", "agent:chief-of-staff", "workflow:chief-of-staff":
+		return true
+	}
+	return false
+}
+
+func importNames(tiers []Tier, kind string) ([]string, error) {
+	dir, ext := "workflows", ""
+	switch kind {
+	case "agent":
+		dir, ext = "agents", ".md"
+	case "step":
+		dir, ext = "steps", ".yaml"
+	}
+	names := map[string]bool{}
+	for _, t := range tiers {
+		var candidates []string
+		if accepted, ok := t.FS.(*acceptedFS); ok && kind != "workflow" {
+			prefix := kind + ":" + filepath.Join(t.Root, dir) + string(filepath.Separator)
+			for k := range accepted.index {
+				if file, ok := strings.CutPrefix(k, prefix); ok {
+					candidates = append(candidates, file)
+				}
+			}
+		} else {
+			entries, err := fs.ReadDir(t.FS, dir)
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return nil, err
+			}
+			for _, e := range entries {
+				if e.IsDir() == (kind == "workflow") {
+					candidates = append(candidates, e.Name())
+				}
+			}
+		}
+		for _, file := range candidates {
+			name, ok := strings.CutSuffix(file, ext)
+			if !ok || !validImportName(kind, name) || excludedImport(kind+":"+name) {
+				continue
+			}
+			u, _ := unitFor(kind, name)
+			rel := u.rel
+			if u.dir {
+				rel = path.Join(rel, workflowFile)
+			}
+			if info, err := fs.Stat(t.FS, rel); err == nil && info.Mode().IsRegular() {
+				names[name] = true
+			}
+		}
+	}
+	return slices.Sorted(maps.Keys(names)), nil
+}
+
 func (p *importPlan) visit(kind, name string) error {
+	root := len(p.targets) == 0
 	k := kind + ":" + name
 	if target, ok := p.targets[k]; ok {
 		if target == "" {
@@ -341,21 +410,40 @@ func (p *importPlan) visit(kind, name string) error {
 		}
 		return nil
 	}
-	if !fs.ValidPath(name) || name == "." || strings.Contains(name, "\\") || kind != "prompt" && !agentName.MatchString(name) {
+	if !validImportName(kind, name) {
 		return invalidImport("invalid " + k)
 	}
-	switch k {
-	case "workflow:build-connector", "workflow:check-go", "workflow:connector-test-and-fix", "agent:connector-builder", "agent:chief-of-staff", "workflow:chief-of-staff":
+	if excludedImport(k) {
 		return invalidImport(k + " isn't available for import")
 	}
 	p.targets[k] = ""
 	u, _ := unitFor(kind, name)
+	expectedHash := p.sourceHashes[k]
+	if !p.preview && expectedHash == "" {
+		return contract.ErrChanged
+	}
 	files, hash, err := p.read(u)
 	if err != nil {
+		if !p.preview && (errors.Is(err, contract.ErrNotFound) || errors.Is(err, fs.ErrNotExist)) {
+			return contract.ErrChanged
+		}
 		return err
+	}
+	if !p.preview && hash != expectedHash {
+		return contract.ErrChanged
+	}
+	if !u.dir && !isText([]byte(files[0].Content)) {
+		return invalidImport(u.rel + " isn't text")
 	}
 	if u.dir && (len(files) == 0 || files[0].Path != workflowFile || !isText([]byte(files[0].Content))) {
 		return invalidImport("expected a workflow.yaml in " + u.rel)
+	}
+	if root && p.preview {
+		for _, f := range files {
+			if isText([]byte(f.Content)) {
+				p.Files = append(p.Files, f)
+			}
+		}
 	}
 	item := contract.ImportItem{Kind: kind, Name: name, SourceHash: hash}
 	if kind == "workflow" || kind == "step" {
@@ -373,9 +461,16 @@ func (p *importPlan) choose(item contract.ImportItem, files []contract.WorkflowF
 	k := kind + ":" + name
 	expected, overwrite := p.overwrite[k]
 	delete(p.overwrite, k)
+	requested, explicit := p.requested[k]
+	delete(p.requested, k)
+	if explicit && !validImportName(kind, requested) {
+		return invalidImport("invalid name for " + name)
+	}
 	for n := 0; ; n++ {
 		target := name
-		if n > 0 {
+		if explicit {
+			target = requested
+		} else if n > 0 {
 			suffix := "-" + p.suffix
 			if n > 1 {
 				suffix += fmt.Sprintf("-%d", n)
@@ -397,10 +492,13 @@ func (p *importPlan) choose(item contract.ImportItem, files []contract.WorkflowF
 			return err
 		}
 		versions := importVersions{hash, index[key(p.dest.Root, dst)].Hash, inherited}
-		if overwrite && (versions.token() != expected || p.reserved[dst.rel]) {
+		if overwrite && (versions.token(dst) != expected || p.reserved[dst.rel]) {
 			return contract.ErrChanged
 		}
 		if p.reserved[dst.rel] {
+			if explicit {
+				return invalidImport("more than one " + kind + " would be imported as " + target)
+			}
 			continue
 		}
 		out := slices.Clone(files)
@@ -451,10 +549,15 @@ func (p *importPlan) choose(item contract.ImportItem, files []contract.WorkflowF
 		if hides || (hash != "" && !item.Reuse) || (versions.accepted != "" && versions.accepted != proposed) {
 			item.Reuse = false
 			if n == 0 {
-				item.ClashHash = versions.token()
+				item.ClashHash = versions.token(dst)
 			}
 			if !overwrite {
-				continue
+				if !explicit {
+					continue
+				}
+				if !p.preview {
+					return contract.ErrChanged
+				}
 			}
 		}
 		p.before[dst] = versions
@@ -504,6 +607,13 @@ func (p *importPlan) references(text string) (string, error) {
 		}
 		if target := p.targets[kind+":"+name]; target != name {
 			value.Value = prefix + target
+			if kind == "prompt" {
+				// A prompt's name can hold YAML punctuation, which unquoted
+				// could end the value and add fields to the step.
+				quoted := *value.Token
+				quoted.Type = token.DoubleQuoteType
+				value.Token = &quoted
+			}
 			changed = true
 		}
 	}

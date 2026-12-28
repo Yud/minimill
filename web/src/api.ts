@@ -248,6 +248,33 @@ export interface WorkflowFile {
   content: string
 }
 
+export interface ImportRequest {
+  source: string
+  kind: 'workflow' | 'agent'
+  name: string
+  targets?: Record<string, string>
+  overwrite?: Record<string, string>
+  source_hashes?: Record<string, string>
+}
+
+export interface ImportItem {
+  kind: 'workflow' | 'agent' | 'step' | 'prompt'
+  name: string
+  target: string
+  reuse: boolean
+  clash_hash?: string
+  source_hash: string
+  users?: string[]
+}
+
+export interface ImportPreview {
+  names?: string[]
+  files?: WorkflowFile[]
+  items: ImportItem[] | null
+  vars?: Record<string, string[]>
+  agent_overrides?: string[]
+}
+
 /** A step of a parsed workflow, as the diagram draws it. */
 export interface WorkflowStep {
   id: string
@@ -995,6 +1022,8 @@ export const api = {
     call<BaseRuleTest>('POST', `${p(project)}/base-rule/test`, { ticket, rule }),
   renameProject: (project: string, to: string) => call<Project>('POST', `/api/projects/${encodeURIComponent(project)}/rename`, { to }),
   workflows: (project: string) => call<WorkflowInfo[]>('GET', `/api/projects/${encodeURIComponent(project)}/workflows`),
+  previewImport: (project: string, req: ImportRequest) => call<ImportPreview>('POST', `${p(project)}/imports/preview`, req),
+  importDefinition: (project: string, req: ImportRequest) => call<ImportPreview>('POST', `${p(project)}/imports`, req),
   runs: (f: { project?: string; workflow?: string; status?: string; limit?: number } = {}) => call<Run[]>('GET', `/api/runs${q(f)}`),
   changes: (project: string) => call<Change[]>('GET', `/api/projects/${encodeURIComponent(project)}/changes`),
   changeDiff: (project: string, c: Pick<Change, 'kind' | 'name'>) =>

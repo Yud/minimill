@@ -15,6 +15,7 @@ import ChangeItem from '../components/ChangeItem.vue'
 import CheckBox from '../components/CheckBox.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import EmptyState from '../components/EmptyState.vue'
+import ImportDialog from '../components/ImportDialog.vue'
 import PageHeader from '../components/PageHeader.vue'
 import Pager from '../components/Pager.vue'
 import RowActions from '../components/RowActions.vue'
@@ -139,6 +140,7 @@ onUnmounted(() => window.removeEventListener('focus', onFocus))
   <div class="page">
     <PageHeader title="Workflows" :project="project ? projectName(project) : undefined">
       <template #actions>
+        <ImportDialog v-if="project" :key="project" :project="project" :projects="projects" kind="workflow" @imported="load" />
         <button @click="load">Refresh</button>
         <RouterLink v-if="project" class="button positive" :to="{ path: '/workflows/new', query: { project } }">New workflow</RouterLink>
       </template>

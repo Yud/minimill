@@ -102,7 +102,7 @@ type Registry interface {
 	// It returns what each folder held before, to undo it.
 	ApplyWorkflowChanges(project string, changes []WorkflowChange) ([]AppliedChange, error)
 	// Import previews or copies an accepted definition and its dependencies
-	// into the project. A stale overwrite hash returns ErrChanged.
+	// into the project. A stale source or overwrite hash returns ErrChanged.
 	Import(project string, req ImportRequest, preview bool) (ImportPreview, error)
 	// RenameWorkflow gives a workflow another name, keeping its id, at the
 	// version hash: its folder moves, and the workflows that use it are
