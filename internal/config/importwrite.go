@@ -62,7 +62,14 @@ func (r *Registry) checkImport(p contract.Project, plan *importPlan, stage Tier)
 		return err
 	}
 	if ps := chk.Problems.Errors(); ps != nil {
-		return ps
+		// The check covers every workflow that uses an imported name. A problem
+		// one of them already had isn't the import's. Imported files are in
+		// the staging folder, so theirs never look like old ones.
+		had := r.currentProblems(live)
+		ps = slices.DeleteFunc(slices.Clone(ps), func(p contract.Problem) bool { return had[p.String()] })
+		if len(ps) > 0 {
+			return ps
+		}
 	}
 	for _, item := range plan.Items {
 		if item.Target != item.Name || item.Kind != "step" && item.Kind != "prompt" {
@@ -84,6 +91,24 @@ func (r *Registry) checkImport(p contract.Project, plan *importPlan, stage Tier)
 		}
 	}
 	return nil
+}
+
+// currentProblems are the errors in the workflows tiers hold now.
+func (r *Registry) currentProblems(tiers []Tier) map[string]bool {
+	had, seen := map[string]bool{}, map[string]bool{}
+	for _, t := range tiers {
+		entries, _ := fs.ReadDir(t.FS, "workflows")
+		for _, e := range entries {
+			if !e.IsDir() || seen[e.Name()] {
+				continue
+			}
+			seen[e.Name()] = true
+			for _, p := range checkLoad(tiers, e.Name(), r.loadOptions()).Problems.Errors() {
+				had[p.String()] = true
+			}
+		}
+	}
+	return had
 }
 
 func (r *Registry) applyImport(p contract.Project, plan *importPlan, source string, root *os.Root) error {
@@ -183,7 +208,11 @@ func (r *Registry) applyImport(p contract.Project, plan *importPlan, source stri
 			if err != nil {
 				return err
 			}
-			if (importVersions{cur, entries[key(dir, u)].Hash}) != plan.before[u] {
+			_, inherited, err := inheritedVersion(plan.accepted, entries, u)
+			if err != nil {
+				return err
+			}
+			if (importVersions{cur, entries[key(dir, u)].Hash, inherited}) != plan.before[u] {
 				return contract.ErrChanged
 			}
 			if err := r.accepted.save(stage.FS, u, hashes[u]); err != nil {

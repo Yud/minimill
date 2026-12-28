@@ -200,7 +200,8 @@ func TestShippedWorkflows(t *testing.T) {
 			}
 		}
 	}
-	// A local child forces the import to rewrite a route case.
+	// A local child forces the import to rewrite a route case. The copy then
+	// differs from the built-in the project uses, so it gets its own name.
 	child := follow.Route.On[0].Run
 	dir := filepath.Join(app, ".minimill", "workflows", child)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -213,7 +214,7 @@ func TestShippedWorkflows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := os.ReadFile(filepath.Join(app, ".minimill", "workflows", "ticket-to-pr", "workflow.yaml"))
+	b, err := os.ReadFile(filepath.Join(app, ".minimill", "workflows", "ticket-to-pr-builtin", "workflow.yaml"))
 	if err != nil || !strings.Contains(string(b), "run: "+child+"-builtin") {
 		t.Fatalf("route child %s was not renamed: %v", child, err)
 	}

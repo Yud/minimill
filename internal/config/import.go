@@ -33,11 +33,43 @@ type importPlan struct {
 	files                    map[string][]contract.WorkflowFile
 }
 
-type importVersions struct{ live, accepted string }
+// inherited is the version the project uses from the shared folder or the
+// built-ins: a copy of that name in the project would hide it.
+type importVersions struct{ live, accepted, inherited string }
 
-// Bind overwrite approval to both versions, including deletions.
+// Bind overwrite approval to every version, including deletions.
 func (v importVersions) token() string {
-	return hashBytes([]byte(v.live + "\x00" + v.accepted))
+	return hashBytes([]byte(v.live + "\x00" + v.accepted + "\x00" + v.inherited))
+}
+
+// inheritedVersion finds the version of a unit a project uses when it has no
+// copy of its own. It returns the tier that holds it, and its hash or "".
+func inheritedVersion(tiers []Tier, entries map[string]acceptedEntry, u unit) (Tier, string, error) {
+	for _, t := range tiers[1:] { // tiers[0] is the project's own folder
+		hash := entries[key(t.Root, u)].Hash
+		if t.Origin == contract.OriginBuiltin {
+			var err error
+			if hash, err = unitHash(t.FS, u); err != nil {
+				return Tier{}, "", err
+			}
+		}
+		if hash != "" {
+			return t, hash, nil
+		}
+	}
+	return Tier{}, "", nil
+}
+
+// sameDefinition compares files, but not a workflow's id: every copy gets
+// its own.
+func sameDefinition(a, b []contract.WorkflowFile) bool {
+	return slices.EqualFunc(a, b, func(x, y contract.WorkflowFile) bool {
+		if x.Path == workflowFile && y.Path == workflowFile {
+			x.Content = idLine.ReplaceAllString(x.Content, "id:")
+			y.Content = idLine.ReplaceAllString(y.Content, "id:")
+		}
+		return x == y
+	})
 }
 
 func openImportRoot(dir string) (*os.Root, error) {
@@ -66,6 +98,17 @@ type importFS struct{ root *os.Root }
 func (f importFS) Open(name string) (fs.File, error) {
 	if !fs.ValidPath(name) {
 		return nil, fs.ErrInvalid
+	}
+	// A symlinked folder could make two names one file, and an import would
+	// then replace what it just wrote.
+	for dir := path.Dir(name); dir != "."; dir = path.Dir(dir) {
+		info, err := f.root.Lstat(dir)
+		if err != nil {
+			return nil, err
+		}
+		if !info.IsDir() {
+			return nil, invalidImport(dir + " in the project's .minimill isn't a real folder, so nothing can be imported into it")
+		}
 	}
 	info, err := f.root.Lstat(name)
 	if err != nil {
@@ -348,7 +391,12 @@ func (p *importPlan) choose(item contract.ImportItem, files []contract.WorkflowF
 		if err != nil {
 			return err
 		}
-		versions := importVersions{hash, p.accepted[0].FS.(*acceptedFS).index[key(p.dest.Root, dst)].Hash}
+		index := p.accepted[0].FS.(*acceptedFS).index
+		from, inherited, err := inheritedVersion(p.accepted, index, dst)
+		if err != nil {
+			return err
+		}
+		versions := importVersions{hash, index[key(p.dest.Root, dst)].Hash, inherited}
 		if overwrite && (versions.token() != expected || p.reserved[dst.rel]) {
 			return contract.ErrChanged
 		}
@@ -371,6 +419,15 @@ func (p *importPlan) choose(item contract.ImportItem, files []contract.WorkflowF
 				out[0].Content = nameLine.ReplaceAllString(out[0].Content, "name: "+target)
 			}
 		}
+		// With no copy in the project, its workflows use the inherited one.
+		hides := false
+		if hash == "" && versions.accepted == "" && inherited != "" {
+			cur, err := importFiles(from, dst)
+			if err != nil {
+				return err
+			}
+			hides = !sameDefinition(cur, out)
+		}
 		var old []contract.WorkflowFile
 		if hash != "" {
 			old, err = importFiles(p.dest, dst)
@@ -391,7 +448,7 @@ func (p *importPlan) choose(item contract.ImportItem, files []contract.WorkflowF
 			return err
 		}
 		item.Reuse = hash == proposed
-		if (hash != "" && !item.Reuse) || (versions.accepted != "" && versions.accepted != proposed) {
+		if hides || (hash != "" && !item.Reuse) || (versions.accepted != "" && versions.accepted != proposed) {
 			item.Reuse = false
 			if n == 0 {
 				item.ClashHash = versions.token()

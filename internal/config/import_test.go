@@ -63,7 +63,7 @@ func TestImportBuiltin(t *testing.T) {
 		t.Fatalf("%+v %v", preview, err)
 	}
 	root := filepath.Join(f.home, dir)
-	if _, err := os.Stat(filepath.Join(root, "steps/help.yaml")); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(filepath.Join(root, "steps/help-builtin.yaml")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("preview wrote files")
 	}
 	for _, i := range preview.Items {
@@ -84,7 +84,8 @@ func TestImportBuiltin(t *testing.T) {
 	if data := read("workflows/fix-builtin/assets/data"); data != "\x00\xff" {
 		t.Fatalf("asset: %q", data)
 	}
-	if step := read("steps/help.yaml"); !strings.Contains(step, "dev-builtin") || !strings.Contains(step, "shared/help-builtin.md") {
+	// It points to the renamed agent, so it can't hide the built-in step.
+	if step := read("steps/help-builtin.yaml"); !strings.Contains(step, "dev-builtin") || !strings.Contains(step, "shared/help-builtin.md") {
 		t.Fatal(step)
 	}
 	if wf := read("workflows/fix-builtin/workflow.yaml"); !strings.Contains(wf, "id: wf_") || strings.Contains(wf, "wf_bbbbbbbbbbbbbbbb") {
@@ -231,5 +232,132 @@ func TestImportUnsafeDestination(t *testing.T) {
 				t.Fatal("unsafe destination passed preview")
 			}
 		})
+	}
+}
+
+// A copy named like something the project uses from the shared folder or the
+// built-ins would hide it, so it's a clash too.
+func TestImportInheritedClash(t *testing.T) {
+	agent := func(text string) string { return "---\nname: dev\n---\n" + text + "\n" }
+	for _, origin := range []contract.Origin{contract.OriginShared, contract.OriginBuiltin} {
+		t.Run(string(origin), func(t *testing.T) {
+			files := map[string]string{
+				".minimill/projects.yaml": "- { path: ~/work/app }\n- { path: ~/work/other }\n",
+				"work/app/.git/":          "", "work/other/.git/": "",
+				"work/app/.minimill/workflows/user/workflow.yaml":    "name: user\nsteps: [{ id: work, agent: dev, prompt: hi }]\n",
+				"work/other/.minimill/agents/dev.md":                 agent("Other"),
+				"work/other/.minimill/workflows/other/workflow.yaml": "name: other\nsteps: [{ id: work, agent: dev, prompt: hi }]\n",
+			}
+			builtin := fstest.MapFS{}
+			if origin == contract.OriginShared {
+				files[".minimill/agents/dev.md"] = agent("Trusted")
+			} else {
+				builtin["agents/dev.md"] = &fstest.MapFile{Data: []byte(agent("Trusted"))}
+			}
+			f := newFixtureWith(t, files, builtin)
+			for project, workflow := range map[string]string{"app": "user", "other": "other"} {
+				if _, err := f.reg.AcceptWorkflow(project, workflow); err != nil {
+					t.Fatal(err)
+				}
+			}
+			dev := func() string {
+				t.Helper()
+				agents, err := f.reg.Agents("app")
+				if err != nil {
+					t.Fatal(err)
+				}
+				i := slices.IndexFunc(agents, func(a contract.AgentInfo) bool { return a.Name == "dev" })
+				if i < 0 {
+					t.Fatal("no agent dev")
+				}
+				return agents[i].Instructions
+			}
+			req := contract.ImportRequest{Source: "other", Kind: "agent", Name: "dev"}
+			result, err := f.reg.Import("app", req, false)
+			if err != nil || len(result.Items) != 1 {
+				t.Fatalf("%+v %v", result, err)
+			}
+			item := result.Items[0]
+			if item.Target != "dev-other" || item.ClashHash == "" || !slices.Contains(item.Users, "user") {
+				t.Fatalf("%+v", item)
+			}
+			if got := dev(); !strings.Contains(got, "Trusted") {
+				t.Fatalf("the import replaced dev: %q", got)
+			}
+			req.Overwrite = map[string]string{"agent:dev": item.ClashHash}
+			if _, err := f.reg.Import("app", req, false); err != nil {
+				t.Fatal(err)
+			}
+			if got := dev(); !strings.Contains(got, "Other") {
+				t.Fatalf("the approved overwrite wasn't used: %q", got)
+			}
+		})
+	}
+}
+
+// Importing a built-in the project already uses isn't a clash, though the
+// copy gets an id of its own.
+func TestImportInheritedSame(t *testing.T) {
+	f := newFixtureWith(t, map[string]string{
+		".minimill/projects.yaml": "- { path: ~/work/app }\n", "work/app/.git/": "",
+	}, fstest.MapFS{
+		"workflows/fix/workflow.yaml": {Data: []byte("name: fix\nid: wf_bbbbbbbbbbbbbbbb\nsteps: [{ id: work, step: help }]\n")},
+		"steps/help.yaml":             {Data: []byte("step: { shell: test }\n")},
+	})
+	result, err := f.reg.Import("app", contract.ImportRequest{Source: "builtin", Kind: "workflow", Name: "fix"}, false)
+	if err != nil || len(result.Items) != 2 {
+		t.Fatalf("%+v %v", result, err)
+	}
+	for _, i := range result.Items {
+		if i.Target != i.Name || i.ClashHash != "" {
+			t.Fatalf("%+v", i)
+		}
+	}
+}
+
+// With prompts pointing to agents, a prompt and an agent of one name are the
+// same file: nothing is written.
+func TestImportSymlinkedFolder(t *testing.T) {
+	f := newFixtureWith(t, map[string]string{
+		".minimill/projects.yaml": "- { path: ~/work/app }\n", "work/app/.git/": "",
+		"work/app/.minimill/agents/": "",
+	}, fstest.MapFS{
+		"workflows/fix/workflow.yaml": {Data: []byte("name: fix\nsteps: [{ id: work, agent: dev, prompt_file: shared/dev.md }]\n")},
+		"agents/dev.md":               {Data: []byte("---\nname: dev\n---\nAgent\n")},
+		"prompts/dev.md":              {Data: []byte("Prompt")},
+	})
+	dir := filepath.Join(f.home, "work/app/.minimill")
+	if err := os.Symlink("agents", filepath.Join(dir, "prompts")); err != nil {
+		t.Fatal(err)
+	}
+	req := contract.ImportRequest{Source: "builtin", Kind: "workflow", Name: "fix"}
+	if _, err := f.reg.Import("app", req, false); err == nil || !strings.Contains(err.Error(), "isn't a real folder") {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "agents/dev.md")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("the import wrote through the symlink")
+	}
+}
+
+// An import may not break a workflow that worked, even with an approved
+// overwrite.
+func TestImportBreaksUser(t *testing.T) {
+	const dir = "work/app/.minimill/workflows/"
+	f := newFixtureWith(t, map[string]string{
+		".minimill/projects.yaml": "- { path: ~/work/app }\n", "work/app/.git/": "",
+		dir + "child/workflow.yaml": "name: child\ninputs: { ticket: { type: string } }\nsteps: [{ id: work, shell: test }]\n",
+		dir + "user/workflow.yaml":  "name: user\nsteps: [{ id: work, uses: child, with: { ticket: a } }]\n",
+	}, fstest.MapFS{"workflows/child/workflow.yaml": {Data: []byte("name: child\nsteps: [{ id: work, shell: other }]\n")}})
+	if _, err := f.reg.AcceptWorkflow("app", "user"); err != nil {
+		t.Fatal(err)
+	}
+	req := contract.ImportRequest{Source: "builtin", Kind: "workflow", Name: "child"}
+	preview, err := f.reg.Import("app", req, true)
+	if err != nil || preview.Items[0].ClashHash == "" {
+		t.Fatalf("%+v %v", preview, err)
+	}
+	req.Overwrite = map[string]string{"workflow:child": preview.Items[0].ClashHash}
+	if _, err := f.reg.Import("app", req, false); err == nil || !strings.Contains(err.Error(), "ticket") {
+		t.Fatalf("the import broke user: %v", err)
 	}
 }
