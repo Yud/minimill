@@ -23,7 +23,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { api, ApiError, type Problem, type Project, type ProjectSettings, type Setup } from '../api'
 import PageHeader from '../components/PageHeader.vue'
 import AddProjectDialog from '../components/AddProjectDialog.vue'
-import ImportDialog from '../components/ImportDialog.vue'
+import ImportConfirmation from '../components/ImportConfirmation.vue'
 import ConnectorCard from '../components/ConnectorCard.vue'
 import RuntimeList from '../components/RuntimeList.vue'
 import { implementers, loadKinds, useKinds } from '../kinds'
@@ -348,7 +348,7 @@ async function init() {
       </template>
       <div v-if="offerImport" class="pad">
         <h2 class="first">Add your first workflow</h2>
-        <ImportDialog :key="project" :project="project" kind="workflow" workflow-name="ticket-to-pr" @imported="offerImport = false">Import ticket-to-pr</ImportDialog>
+        <ImportConfirmation :key="project" :project="project" kind="workflow" name="ticket-to-pr" @imported="offerImport = false">Import ticket-to-pr</ImportConfirmation>
       </div>
       <div class="pad actions">
         <button @click="step = 3">Back</button>

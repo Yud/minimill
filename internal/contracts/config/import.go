@@ -14,7 +14,15 @@ type ImportRequest struct {
 	SourceHashes map[string]string `json:"source_hashes,omitempty"`
 }
 
+type ImportAgent struct {
+	Name        string   `json:"name"`
+	Description string   `json:"description,omitempty"`
+	Model       string   `json:"model,omitempty"`
+	Problems    Problems `json:"problems,omitempty"`
+}
+
 type ImportPreview struct {
+	Agents         []ImportAgent       `json:"agents,omitempty"`
 	Workflows      []WorkflowInfo      `json:"workflows,omitempty"`
 	Problems       Problems            `json:"problems,omitempty"`
 	Names          []string            `json:"names,omitempty"`

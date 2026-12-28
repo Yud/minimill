@@ -198,9 +198,15 @@ func (r *Registry) Import(project string, req contract.ImportRequest, preview bo
 	}
 	if preview && req.Name == "" {
 		plan.Names, err = importNames(plan.source, req.Kind)
-		if err == nil && req.Kind == "workflow" {
-			for _, name := range plan.Names {
+		for _, name := range plan.Names {
+			switch req.Kind {
+			case "workflow":
 				plan.Workflows = append(plan.Workflows, r.importWorkflowInfo(plan.source, name, settings.Effective))
+			case "agent":
+				info := r.readAgentInfo(plan.source, name)
+				plan.Agents = append(plan.Agents, contract.ImportAgent{
+					Name: name, Description: info.Description, Model: info.Model, Problems: info.Problems,
+				})
 			}
 		}
 		return plan.ImportPreview, err
@@ -232,6 +238,8 @@ func (r *Registry) Import(project string, req contract.ImportRequest, preview bo
 	if preview {
 		if req.Kind == "workflow" {
 			plan.Problems = r.importWorkflowInfo(plan.source, req.Name, settings.Effective).Problems
+		} else if req.Kind == "agent" {
+			plan.Problems = r.readAgentInfo(plan.source, req.Name).Problems
 		}
 		return plan.ImportPreview, nil
 	}

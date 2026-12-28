@@ -14,9 +14,10 @@ import { api, type Change, type Project, type WorkflowDoc, type WorkflowInfo } f
 import ChangeItem from '../components/ChangeItem.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import EmptyState from '../components/EmptyState.vue'
-import ImportDialog from '../components/ImportDialog.vue'
+import ImportConfirmation from '../components/ImportConfirmation.vue'
 import PageHeader from '../components/PageHeader.vue'
-import SelectBox from '../components/SelectBox.vue'
+import ImportSource from '../components/ImportSource.vue'
+import { useImportCatalog } from '../importCatalog'
 import WorkflowRows from '../components/WorkflowRows.vue'
 import RowActions from '../components/RowActions.vue'
 import { toast } from '../toast'
@@ -42,46 +43,18 @@ const activeTab = computed(() => {
   const tab = route.query.tab
   return tab === 'main' || tab === 'children' || tab === 'import' ? tab : fallbackTab
 })
+const { sources, source, navigateTab, catalog, catalogError, listing, refreshCatalog } =
+  useImportCatalog('workflow', project, projects, projectsLoaded, activeTab)
 function selectTab(tab: string | number) {
   if (tab === 'main' || tab === 'children') view.value.tab = tab
-  void router.push({ query: { ...route.query, project: project.value, tab: String(tab),
-    source: tab === 'import' ? source.value : undefined, importTab: undefined } })
+  navigateTab(tab)
 }
 
-const sources = computed(() => [
-  { label: 'Built-in', value: 'builtin' },
-  ...projects.value.filter((p) => p.id !== project.value && !p.broken)
-    .sort((a, b) => a.name.localeCompare(b.name)).map((p) => ({ label: p.name, value: p.id })),
-])
-const source = computed({
-  get: () => sources.value.find((s) => s.value === route.query.source)?.value ?? 'builtin',
-  set: (value) => void router.push({ query: { ...route.query, source: value } }),
-})
-const catalog = ref<WorkflowInfo[]>([])
-const catalogError = ref('')
-const listing = ref(false)
-const refreshCatalog = ref(0)
 const importView = ref(defaultView())
 const importTab = computed({
   get: () => route.query.importTab === 'children' ? 'children' : 'main',
   set: (tab: string | number) => void router.push({ query: { ...route.query, importTab: tab === 'children' ? tab : undefined } }),
 })
-watch([activeTab, project, source, refreshCatalog, projectsLoaded], async ([tab, destination, origin, , ready], _, onCleanup) => {
-  catalog.value = []
-  catalogError.value = ''
-  listing.value = tab === 'import' && !!destination
-  if (!listing.value || !ready) return
-  let active = true
-  onCleanup(() => { active = false })
-  try {
-    const { data } = await api.previewImport(destination, { source: origin, kind: 'workflow', name: '' })
-    if (active) catalog.value = data.workflows ?? []
-  } catch (e) {
-    if (active) catalogError.value = e instanceof Error ? e.message : String(e)
-  } finally {
-    if (active) listing.value = false
-  }
-}, { immediate: true })
 watch(source, () => { importView.value.pages = { main: 1, children: 1 } })
 
 const listView = computed(() => activeTab.value === 'import' ? importView.value : view.value)
@@ -92,7 +65,7 @@ const tabs = [
   { key: 'children' as const, title: 'Child workflows' },
 ]
 function sectionsFor(importing: boolean) {
-  const list = importing ? catalog.value : workflows.value
+  const list = importing ? catalog.value?.workflows ?? [] : workflows.value
   const state = importing ? importView.value : view.value
   return tabs.map((sec) => {
     const all = tabItems(list, sec.key, isNew, state, importing)
@@ -219,10 +192,7 @@ onUnmounted(() => window.removeEventListener('focus', onFocus))
       </EmptyState>
 
       <div v-if="!empty || activeTab === 'import'" class="filters">
-        <div v-if="activeTab === 'import'" class="source">
-          <span>Source</span>
-          <SelectBox v-model="source" :options="sources" aria-label="Source" />
-        </div>
+        <ImportSource v-if="activeTab === 'import'" v-model="source" :options="sources" />
         <label class="search">
           <Search :size="14" class="faint" aria-hidden="true" />
           <input v-model="listView.search" type="search" placeholder="Search by name" aria-label="Search workflows by name" />
@@ -270,7 +240,7 @@ onUnmounted(() => window.removeEventListener('focus', onFocus))
             <WorkflowRows :page="sec.page" :total="sec.total" :items="sec.items" :empty="sec.empty" :filtered="filtered" :scope="`import/${source}`"
               @update:page="(p) => (importView.pages[sec.key] = p)">
               <template #default="{ workflow: w }">
-                <ImportDialog :key="project" :project="project" kind="workflow" :workflow-name="w.name" :workflow-source="source" @imported="imported" />
+                <ImportConfirmation :key="project" :project="project" kind="workflow" :name="w.name" :source="source" @imported="imported" />
               </template>
             </WorkflowRows>
           </TabsContent>
@@ -312,7 +282,6 @@ onUnmounted(() => window.removeEventListener('focus', onFocus))
   gap: var(--space-3);
   flex-wrap: wrap;
 }
-.source,
 .search {
   display: flex;
   align-items: center;

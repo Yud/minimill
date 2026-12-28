@@ -65,39 +65,8 @@ func (r *Registry) Agents(project string) ([]contract.AgentInfo, error) {
 	sort.Strings(names)
 	out := make([]contract.AgentInfo, 0, len(names))
 	for _, name := range names {
-		in := where[name]
-		file := path.Join("agents", name+".md")
-		data, _ := fs.ReadFile(in[0].FS, file)
-		l := newLoader(in[:1], r.loadOptions())
-		info := contract.AgentInfo{Name: name, Hash: hashBytes(data), UsedBy: used[name]}
-		if a, ok := l.agent(name, contract.Position{}); ok && a != nil {
-			info.Description, info.Runtime, info.Model, info.MaxRunning = a.Description, a.Runtime, a.Model, a.MaxRunning
-			info.Permissions, info.DisableTools, info.Instructions, info.Source = a.Permissions, a.DisableTools, a.Instructions, a.Source
-			info.DisableExternalMCPs = a.DisableExternalMCPs
-		} else {
-			info.Source = contract.Source{Origin: in[0].Origin, Path: path.Join(in[0].Root, file)}
-			// It doesn't load: give every field that can still be read,
-			// so a fix keeps them.
-			front, body, _ := frontMatter(data)
-			info.Instructions = strings.TrimSpace(string(body))
-			var doc map[string]any
-			if yaml.Unmarshal(front, &doc) == nil {
-				info.Description, info.Runtime, info.Model = str(doc["description"]), str(doc["runtime"]), str(doc["model"])
-				if n, ok := intValue(doc["max_running"]); ok {
-					info.MaxRunning = n
-				}
-				if p, ok := doc["permissions"].(map[string]any); ok {
-					info.Permissions, _ = plainJSON(p).(map[string]any)
-				}
-				for _, t := range asSlice(doc["disable_tools"]) {
-					info.DisableTools = append(info.DisableTools, str(t))
-				}
-				info.DisableExternalMCPs, _ = doc["disable_external_mcps"].(bool)
-			}
-		}
-		if in[0].Origin != contract.OriginBuiltin {
-			info.Source.Path = filepath.Join(in[0].Root, "agents", name+".md")
-		}
+		info := r.readAgentInfo(where[name][:1], name)
+		info.UsedBy = used[name]
 		info.RunsOn = info.Runtime
 		if info.RunsOn == "" {
 			info.RunsOn = settings.Runtime
@@ -105,13 +74,52 @@ func (r *Registry) Agents(project string) ([]contract.AgentInfo, error) {
 		if o := settings.Agents[name].Runtime; o != "" {
 			info.RunsOn = o
 		}
-		info.Problems = l.problems
 		if info.UsedBy == nil {
 			info.UsedBy = []string{}
 		}
 		out = append(out, info)
 	}
 	return out, nil
+}
+
+func (r *Registry) readAgentInfo(tiers []Tier, name string) contract.AgentInfo {
+	file := path.Join("agents", name+".md")
+	l := newLoader(tiers, r.loadOptions())
+	tier, data, found := l.find(file)
+	if !found {
+		tier = tiers[0]
+	}
+	info := contract.AgentInfo{Name: name, Hash: hashBytes(data)}
+	if a, ok := l.agent(name, contract.Position{}); ok && a != nil {
+		info.Description, info.Runtime, info.Model, info.MaxRunning = a.Description, a.Runtime, a.Model, a.MaxRunning
+		info.Permissions, info.DisableTools, info.Instructions, info.Source = a.Permissions, a.DisableTools, a.Instructions, a.Source
+		info.DisableExternalMCPs = a.DisableExternalMCPs
+	} else {
+		info.Source = contract.Source{Origin: tier.Origin, Path: path.Join(tier.Root, file)}
+		// It doesn't load: give every field that can still be read,
+		// so a fix keeps them.
+		front, body, _ := frontMatter(data)
+		info.Instructions = strings.TrimSpace(string(body))
+		var doc map[string]any
+		if yaml.Unmarshal(front, &doc) == nil {
+			info.Description, info.Runtime, info.Model = str(doc["description"]), str(doc["runtime"]), str(doc["model"])
+			if n, ok := intValue(doc["max_running"]); ok {
+				info.MaxRunning = n
+			}
+			if p, ok := doc["permissions"].(map[string]any); ok {
+				info.Permissions, _ = plainJSON(p).(map[string]any)
+			}
+			for _, t := range asSlice(doc["disable_tools"]) {
+				info.DisableTools = append(info.DisableTools, str(t))
+			}
+			info.DisableExternalMCPs, _ = doc["disable_external_mcps"].(bool)
+		}
+	}
+	if tier.Origin != contract.OriginBuiltin {
+		info.Source.Path = filepath.Join(tier.Root, "agents", name+".md")
+	}
+	info.Problems = l.problems
+	return info
 }
 
 // agentUsers maps each agent to the workflows whose steps run it, as the
