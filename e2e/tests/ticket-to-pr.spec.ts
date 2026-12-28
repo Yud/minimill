@@ -123,6 +123,14 @@ async function agentAndRepo(app: string) {
   await next.click()
 }
 
+async function importStarterWorkflow() {
+  await page.getByRole('button', { name: 'Import ticket-to-pr', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Import workflow' })
+  await dialog.getByRole('button', { name: 'Import', exact: true }).click()
+  await expect(dialog).toBeHidden()
+  await expect(page.getByRole('button', { name: 'Import ticket-to-pr', exact: true })).toBeHidden()
+}
+
 test('4. setup: the first project, its agent, GitHub', async () => {
   test.setTimeout(timeouts.setup)
   const first = apps[0]!
@@ -139,6 +147,7 @@ test('4. setup: the first project, its agent, GitHub', async () => {
 
   // Step 4: connectors. GitHub only when there's a token to test it with.
   await expect(page.getByText('Connect your tools')).toBeVisible()
+  await importStarterWorkflow()
   if (!process.env.E2E_GITHUB_TOKEN) {
     await page.getByRole('button', { name: 'Finish without connectors' }).click()
   } else {
@@ -177,6 +186,7 @@ test('5. the second project, from the Projects page', async () => {
   await page.waitForURL((u) => u.pathname === '/setup')
   await expect(page.getByRole('heading', { name: `Set up ${basename(second)}` })).toBeVisible()
   await agentAndRepo(basename(second))
+  await importStarterWorkflow()
   await page.getByRole('button', { name: 'Finish without connectors' }).click()
   await page.waitForURL((u) => u.pathname === '/')
 

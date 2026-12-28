@@ -8,7 +8,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-it('submits reviewed source hashes and requires confirmation after a conflict', async () => {
+it.each([undefined, 'fix'])('submits reviewed hashes and requires confirmation after a conflict (suggestion: %s)', async (suggestedName) => {
   vi.useFakeTimers()
   const requests: ImportRequest[] = []
   let applies = 0
@@ -30,7 +30,7 @@ it('submits reviewed source hashes and requires confirmation after a conflict', 
     })
   }))
   const w = mount(ImportDialog, {
-    props: { project: 'app', kind: 'workflow', projects: [] },
+    props: { project: 'app', kind: 'workflow', projects: [], suggestedName },
     global: {
       stubs: {
         DialogPortal: { template: '<slot />' },
@@ -48,7 +48,7 @@ it('submits reviewed source hashes and requires confirmation after a conflict', 
   try {
     await w.get('button').trigger('click')
     await flushPromises()
-    await w.get('select[aria-label="workflow"]').setValue('fix')
+    if (!suggestedName) await w.get('select[aria-label="workflow"]').setValue('fix')
     await vi.advanceTimersByTimeAsync(0)
     expect(w.get('pre').text()).toBe('name: fix')
     const [main, dependency] = w.findAll('input')

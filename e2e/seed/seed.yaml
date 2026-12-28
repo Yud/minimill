@@ -40,6 +40,9 @@ settings: |
     bucket:
       credential: { kind: token, ref: "env://SEED_BUCKET_TOKEN" }
 
+builtinWorkflows:
+  - ticket-to-pr
+
 # Workflows saved in every project's folder: each is its folder's files.
 workflows:
   - name: seed-task

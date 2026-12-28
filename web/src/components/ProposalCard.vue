@@ -63,9 +63,17 @@ watch(tab, async (t) => {
     </header>
     <p class="summary">{{ proposal.summary }}</p>
 
-    <TabsRoot v-model="tab">
+    <ul v-if="proposal.import_items?.length">
+      <li v-for="item in proposal.import_items" :key="`${item.kind}:${item.name}`">
+        {{ item.target }} ({{ item.kind }})
+        <span v-if="item.reuse">· Already in this project</span>
+        <span v-else-if="item.target !== item.name">· Renamed from {{ item.name }}</span>
+      </li>
+    </ul>
+
+    <TabsRoot v-if="proposal.diff || ownDiagram" v-model="tab">
       <TabsList class="tabs" aria-label="Proposal">
-        <TabsTrigger value="diff" class="tab">Changes</TabsTrigger>
+        <TabsTrigger value="diff" class="tab">{{ proposal.kind === 'import' ? 'Source files' : 'Changes' }}</TabsTrigger>
         <TabsTrigger v-if="ownDiagram" value="diagram" class="tab">Diagram</TabsTrigger>
       </TabsList>
       <TabsContent value="diff" class="pane">
@@ -88,7 +96,7 @@ watch(tab, async (t) => {
           {{ previewing ? 'On the diagram' : 'Show on diagram' }}
         </button>
       </template>
-      <button v-else-if="proposal.kind !== 'trigger'" :disabled="busy" @click="emit('open')">{{ editorLabel }}</button>
+      <button v-else-if="proposal.kind !== 'trigger' && proposal.kind !== 'import'" :disabled="busy" @click="emit('open')">{{ editorLabel }}</button>
       <button class="discard negative" :disabled="busy" @click="emit('discard')">Discard</button>
     </footer>
     <footer v-else-if="undoable">

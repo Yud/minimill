@@ -11,6 +11,7 @@ export type Seed = {
   env?: Record<string, string>
   projects: { name: string; app: string; files?: string }[]
   settings?: string
+  builtinWorkflows?: string[]
   workflows?: { name: string; files: Record<string, string> }[]
   runs?: {
     name: string
@@ -76,6 +77,18 @@ export async function loadSeed(seed: Seed, d: { url: string; token: string }, wo
       // Adding a project may already write its settings: replace them.
       const { hash } = await api<{ hash: string }>('GET', `/api/projects/${added.id}/settings`)
       await api('POST', `/api/projects/${added.id}/settings/import`, { yaml: seed.settings, hash })
+    }
+    for (const name of seed.builtinWorkflows ?? []) {
+      const request = { source: 'builtin', kind: 'workflow', name }
+      const path = `/api/projects/${added.id}/imports`
+      const { items } = await api<{ items: { kind: string; name: string; target: string; source_hash: string }[] }>(
+        'POST', `${path}/preview`, request,
+      )
+      await api('POST', path, {
+        ...request,
+        targets: Object.fromEntries(items.map((item) => [`${item.kind}:${item.name}`, item.target])),
+        source_hashes: Object.fromEntries(items.map((item) => [`${item.kind}:${item.name}`, item.source_hash])),
+      })
     }
     for (const w of seed.workflows ?? []) {
       const files = Object.entries(w.files).map(([path, content]) => ({ path, content }))

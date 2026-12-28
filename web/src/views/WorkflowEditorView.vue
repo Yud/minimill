@@ -396,6 +396,10 @@ async function onApplied(c: Conversation, id: string) {
   // goes to it, by its name.
   const p = c.messages.find((m) => m.id === id)?.proposal
   if (p?.kind === 'trigger') return triggerApplied(p, false)
+  if (p?.kind === 'import') {
+    notice.value = 'Imported.'
+    return
+  }
   const made = c.topic?.startsWith('workflow:') && p?.kind === 'workflow' ? p.name : ''
   if (mode.value === 'new' && made) {
     forgetNewChat(project, from)
