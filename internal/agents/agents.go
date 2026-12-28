@@ -466,7 +466,24 @@ func (m *Manager) start(ctx context.Context, spec agent.SessionSpec) (*session, 
 		if real, err := filepath.EvalSymlinks(spec.Dir); err == nil {
 			projects[real] = projects[spec.Dir]
 		}
-		config, err := json.Marshal(map[string]any{"projects": projects})
+		// Send approval requests to Minimill and keep command caches in
+		// the session's writable temporary directory.
+		cache := filepath.Join(dir, "cache")
+		config, err := json.Marshal(map[string]any{
+			"projects":           projects,
+			"approvals_reviewer": "user",
+			"shell_environment_policy": map[string]any{
+				"set": map[string]string{
+					"XDG_CACHE_HOME":    cache,
+					"GOCACHE":           filepath.Join(cache, "go-build"),
+					"GOMODCACHE":        filepath.Join(cache, "go-mod"),
+					"npm_config_cache":  filepath.Join(cache, "npm"),
+					"YARN_CACHE_FOLDER": filepath.Join(cache, "yarn"),
+					"PIP_CACHE_DIR":     filepath.Join(cache, "pip"),
+					"UV_CACHE_DIR":      filepath.Join(cache, "uv"),
+				},
+			},
+		})
 		if err != nil {
 			_ = closeProxy()
 			return nil, fmt.Errorf("strict mode: writing Codex settings: %w", err)
