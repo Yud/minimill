@@ -106,11 +106,11 @@ func (c *Client) statusError(resp *http.Response, body []byte) error {
 		// Forbidden without rate-limit signs: the credential works but
 		// lacks access. Re-resolving it won't help, so it isn't
 		// "unauthorized".
-		return &connectorsdk.Error{Kind: connectorsdk.ErrNotFound, Message: msg + " (the credential may lack access)"}
+		return &connectorsdk.Error{Kind: connectorsdk.ErrInvalidInput, HTTPStatus: resp.StatusCode, Message: msg + " (the credential may lack access)"}
 	case resp.StatusCode >= 500:
 		return &connectorsdk.Error{Kind: connectorsdk.ErrUnavailable, Message: msg, RetryAfter: retryAfter}
 	default:
-		return &connectorsdk.Error{Kind: connectorsdk.ErrInvalidInput, Message: msg}
+		return &connectorsdk.Error{Kind: connectorsdk.ErrInvalidInput, HTTPStatus: resp.StatusCode, Message: msg}
 	}
 }
 

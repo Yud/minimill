@@ -27,6 +27,7 @@ type Error struct {
 	Kind       ErrorKind
 	Message    string
 	RetryAfter time.Duration
+	HTTPStatus int // Optional HTTP status for local handling. Omitted from RPC errors.
 }
 
 func (e *Error) Error() string { return fmt.Sprintf("%s: %s", e.Kind, e.Message) }
