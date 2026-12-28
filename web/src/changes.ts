@@ -2,7 +2,11 @@
 // sidebar badge shows the chosen project's; the switcher marks the others.
 // The Workflows page keeps its project's count current as you accept.
 import { ref } from 'vue'
-import { api, type Project } from './api'
+import { api, type Change, type Project } from './api'
+
+export function visibleChanges(changes: Change[]) {
+  return changes.filter((c) => c.origin === 'project' || (c.kind !== 'workflow' && c.kind !== 'agent'))
+}
 
 export const changeCounts = ref<Record<string, number>>({})
 
@@ -18,7 +22,7 @@ export async function refreshChangeCounts(projects: Project[]) {
       .filter((p) => !p.broken)
       .map(async (p) => {
         try {
-          next[p.id] = (await api.changes(p.id)).data.length
+          next[p.id] = visibleChanges((await api.changes(p.id)).data).length
         } catch {
           next[p.id] = changeCounts.value[p.id] ?? 0
         }

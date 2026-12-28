@@ -100,6 +100,7 @@ func (r *Registry) Workflows(project string) ([]contract.WorkflowInfo, error) {
 			}
 			seen[e.Name()] = true
 			info := r.info(tiers, e.Name(), settings)
+			info.Source = contract.Source{Origin: t.Origin, Path: folderPath(t, e.Name())}
 			info.Changes = r.changesFor(p, e.Name(), changes)
 			out = append(out, info)
 		}
@@ -128,7 +129,7 @@ func (r *Registry) info(tiers []Tier, name string, settings contract.Settings) c
 		return info
 	}
 	wf := set.Workflows[name]
-	info.Description, info.Source, info.Inputs = wf.Description, wf.Source, wf.Inputs
+	info.Description, info.Inputs = wf.Description, wf.Inputs
 	info.Startable = wf.Workspace != ""
 	info.ContinuesWorkItem = wf.Workspace == contract.WorkspaceWorkItem
 	vars, vp := resolveVars(wf, settings, nil)

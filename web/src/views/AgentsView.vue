@@ -1,8 +1,5 @@
 <script setup lang="ts">
-// Agents: what's available to a project's workflows, where
-// each comes from, which workflows use it, and whether its runtime can
-// start. Built-in agents can't be edited: "Customize" saves a copy that
-// overrides them.
+// Agents in this project, the workflows that use them, and whether their runtimes can start.
 import { currentProject, pickProject, setCurrentProject, projectName } from '../project'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -25,12 +22,10 @@ const error = ref<string>()
 const deleting = ref<AgentInfo>()
 const deleteOpen = computed({ get: () => !!deleting.value, set: (v) => !v && (deleting.value = undefined) })
 
-const origin = { builtin: 'built in', project: 'this project', shared: 'yours (~/.minimill)' } as const
-
 async function load() {
   if (!project.value) return
   try {
-    agents.value = (await api.agents(project.value)).data
+    agents.value = (await api.agents(project.value)).data.filter((a) => a.source.origin === 'project')
     error.value = undefined
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
@@ -76,8 +71,8 @@ onUnmounted(() => window.removeEventListener('focus', onFocus))
   <div class="page">
     <PageHeader title="Agents" :project="project ? projectName(project) : undefined">
       <template #actions>
-        <ImportDialog v-if="project" :key="project" :project="project" :projects="projects" kind="agent" @imported="load" />
-        <RouterLink class="button positive" :to="{ path: '/agents/new', query: { project } }">New agent</RouterLink>
+        <ImportDialog v-if="project && agents.length" :key="project" :project="project" :projects="projects" kind="agent" @imported="load" />
+        <RouterLink v-if="project && agents.length" class="button positive" :to="{ path: '/agents/new', query: { project } }">New agent</RouterLink>
       </template>
     </PageHeader>
 
@@ -85,14 +80,15 @@ onUnmounted(() => window.removeEventListener('focus', onFocus))
 
     <div class="card list">
       <EmptyState v-if="!agents.length" :icon="Bot" text="No agents for this project">
-        <RouterLink class="button positive" :to="{ path: '/agents/new', query: { project } }">New agent</RouterLink>
+        <div v-if="project" class="actions">
+          <ImportDialog :key="project" :project="project" :projects="projects" kind="agent" @imported="load" />
+          <RouterLink class="button positive" :to="{ path: '/agents/new', query: { project } }">New agent</RouterLink>
+        </div>
       </EmptyState>
       <div v-for="a in agents" :key="a.name" class="row agent row-link" @click="edit(a)">
         <div class="main">
           <div class="title">
             <span class="name">{{ a.name }}</span>
-            <span class="origin">Source: {{ origin[a.source.origin] }}</span>
-            <span v-if="a.overrides" class="faint">overrides the one {{ a.overrides.origin === 'builtin' ? 'built in' : `in ${origin[a.overrides.origin]}` }}</span>
           </div>
           <p v-if="a.description" class="desc">{{ a.description }}</p>
           <p class="meta">
@@ -126,13 +122,11 @@ onUnmounted(() => window.removeEventListener('focus', onFocus))
               label: 'Delete',
               icon: Trash2,
               danger: true,
-              disabled: a.source.origin === 'builtin',
-              reason: 'Built in',
               onSelect: () => (deleting = a),
             },
           ]"
         >
-          <button @click="edit(a)">{{ a.source.origin === 'builtin' ? 'Customize' : 'Edit' }}</button>
+          <button @click="edit(a)">Edit</button>
         </RowActions>
       </div>
     </div>
@@ -147,8 +141,7 @@ onUnmounted(() => window.removeEventListener('focus', onFocus))
     >
       <ul>
         <li>Its file is deleted: <code>{{ deleting?.source.path }}</code>.</li>
-        <li v-if="deleting?.overrides">The one it overrides ({{ deleting.overrides.origin === 'builtin' ? 'built in' : origin[deleting.overrides.origin] }}) takes over for new runs.</li>
-        <li v-else-if="deleting?.used_by.length">It's used by {{ deleting.used_by.join(', ') }}, so it can't be deleted until they stop using it.</li>
+        <li v-if="!deleting?.overrides && deleting?.used_by.length">It's used by {{ deleting.used_by.join(', ') }}, so it can't be deleted until they stop using it.</li>
         <li>Past runs keep the copy they ran with, so their history stays readable.</li>
       </ul>
     </ConfirmDialog>
@@ -156,6 +149,10 @@ onUnmounted(() => window.removeEventListener('focus', onFocus))
 </template>
 
 <style scoped>
+.actions {
+  display: flex;
+  gap: var(--space-2);
+}
 .agent {
   display: flex;
   gap: var(--space-4);
@@ -176,13 +173,6 @@ onUnmounted(() => window.removeEventListener('focus', onFocus))
 }
 .name {
   font-weight: 500;
-}
-.origin {
-  font-size: var(--text-sm);
-  padding: 0 var(--space-2);
-  border-radius: 999px;
-  background: var(--hover);
-  color: var(--text-2);
 }
 .used-by {
   margin-top: var(--space-1);

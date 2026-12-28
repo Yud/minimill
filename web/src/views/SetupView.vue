@@ -146,7 +146,7 @@ async function toConnectors() {
     form.commands = form.commands.filter((c) => c.name.trim() && c.command.trim())
     ps.value = await saveForm(project.value, ps.value!.settings, form, ps.value?.hash)
     Object.assign(form, formFromDoc(ps.value.settings))
-    offerImport.value = !(await api.workflows(project.value)).data.length
+    offerImport.value = !(await api.workflows(project.value)).data.some((w) => w.source.origin === 'project')
     step.value = 4
   } catch (e) {
     fail(e)

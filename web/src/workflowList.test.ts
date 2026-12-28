@@ -10,22 +10,18 @@ const all = [
   wf('deploy', 'shared', true),
   wf('address-review', 'builtin', false),
   wf('brand-new', 'project', false),
+  wf('ship', 'project', true),
 ]
 const isNew = (w: WorkflowInfo) => w.name === 'brand-new'
 const names = (ws: WorkflowInfo[]) => ws.map((w) => w.name)
 
 describe('tabItems', () => {
   it('puts startable and new workflows first, children second, each by name', () => {
-    expect(names(tabItems(all, 'main', isNew, defaultView()))).toEqual(['brand-new', 'deploy', 'ticket-to-pr'])
-    expect(names(tabItems(all, 'children', isNew, defaultView()))).toEqual(['address-review', 'fix-ci'])
+    expect(names(tabItems(all, 'main', isNew, defaultView()))).toEqual(['brand-new', 'ship'])
+    expect(names(tabItems(all, 'children', isNew, defaultView()))).toEqual(['fix-ci'])
   })
   it('searches names, ignoring case and spaces around', () => {
-    expect(names(tabItems(all, 'main', isNew, { ...defaultView(), search: ' TICK ' }))).toEqual(['ticket-to-pr'])
-  })
-  it('hides built-in or project workflows; yours always show', () => {
-    expect(names(tabItems(all, 'main', isNew, { ...defaultView(), builtin: false }))).toEqual(['brand-new', 'deploy'])
-    expect(names(tabItems(all, 'main', isNew, { ...defaultView(), builtin: false, project: false }))).toEqual(['deploy'])
-    expect(names(tabItems(all, 'children', isNew, { ...defaultView(), project: false }))).toEqual(['address-review'])
+    expect(names(tabItems(all, 'main', isNew, { ...defaultView(), search: ' SHIP ' }))).toEqual(['ship'])
   })
 })
 
@@ -34,11 +30,16 @@ describe('loadView and saveView', () => {
     const m = new Map<string, string>()
     return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) }
   }
-  it('remembers the tab, search and filters', () => {
+  it('remembers the tab, search and pages', () => {
     const s = store()
-    const v = { tab: 'children' as const, search: 'fix', builtin: false, project: true, pages: { main: 3, children: 2 } }
+    const v = { tab: 'children' as const, search: 'fix', pages: { main: 3, children: 2 } }
     saveView(v, s)
     expect(loadView(s)).toEqual(v)
+  })
+  it('ignores saved origin filters from older versions', () => {
+    const s = store()
+    s.setItem('minimill.workflows.view', '{"search":"fix","builtin":true,"project":false}')
+    expect(loadView(s)).toEqual({ ...defaultView(), search: 'fix' })
   })
   it('starts from the defaults when nothing or something broken is saved', () => {
     expect(loadView(store())).toEqual(defaultView())

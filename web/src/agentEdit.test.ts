@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { affectsNote, agentEdit, externalMCPsHelp, groupOn, groupSummary, lowestLimit, partOn, setOff, toolGroups, wholeNumber, type AgentForm } from './agentEdit'
+import { agentEdit, externalMCPsHelp, groupOn, groupSummary, lowestLimit, partOn, setOff, toolGroups, wholeNumber, type AgentForm } from './agentEdit'
 import type { AgentToolGroup } from './api'
 
 const form: AgentForm = {
-  origin: 'project',
   description: ' Reviews ',
   runtime: '',
   model: '',
@@ -18,6 +17,7 @@ describe('agentEdit', () => {
     const e = agentEdit({ ...form, disableTools: ['notion.write', 'minimill.ask_human'], instructions: 'Review it carefully.' }, 'h1')
     expect(e.disable_tools).toEqual(['notion.write', 'minimill.ask_human'])
     expect(e.instructions).toBe('Review it carefully.')
+    expect(e.origin).toBe('project')
     expect(e.hash).toBe('h1')
     expect(e.description).toBe('Reviews')
   })
@@ -97,17 +97,5 @@ describe('toolGroups', () => {
   it("leaves out Minimill's own tools for the chief of staff", () => {
     expect(toolGroups(groups, 'chief-of-staff').map((g) => g.id)).toEqual(['linear', 'notion'])
     expect(toolGroups(groups, 'reviewer')).toEqual(groups)
-  })
-})
-
-describe('affectsNote', () => {
-  it("says a project's agent changes only this project", () => {
-    const note = affectsNote('project', 'shop')
-    expect(note).toContain('only this project')
-    expect(note).toContain('shop')
-    expect(note).not.toContain('every project')
-  })
-  it('says a shared agent changes every project that uses it', () => {
-    expect(affectsNote('shared', 'shop')).toContain('every project that uses this agent')
   })
 })

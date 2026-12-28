@@ -1,13 +1,12 @@
 <script setup lang="ts">
 // Create, duplicate or edit an agent. Editing saves over the
 // version you opened: if the file changed on disk since (your editor), it
-// isn't overwritten. A built-in agent can't be edited; customizing it
-// saves a copy, in the project or yours, that overrides it.
+// isn't overwritten.
 import { ToggleGroupItem, ToggleGroupRoot } from 'reka-ui'
 import { computed, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { api, ApiError, type AgentEdit, type AgentInfo, type AgentToolGroup, type Problem, type RuntimeModels } from '../api'
-import { affectsNote, agentEdit, externalMCPsHelp, lowestLimit, toolGroups, toolsHelp, wholeNumber } from '../agentEdit'
+import { agentEdit, externalMCPsHelp, lowestLimit, toolGroups, toolsHelp, wholeNumber } from '../agentEdit'
 import { takeDraft } from '../chief'
 import AgentTools from '../components/AgentTools.vue'
 import CodeEditor from '../components/CodeEditor.vue'
@@ -31,7 +30,6 @@ const from = typeof route.query.from === 'string' ? route.query.from : ''
 const runtimes = ref<string[]>([])
 
 const name = ref('')
-const origin = ref<'project' | 'shared'>('project')
 const description = ref('')
 // Empty: the project's default runtime.
 const runtime = ref('')
@@ -65,8 +63,6 @@ const externalMCPs = computed({
   get: () => !disableExternalMCPs.value,
   set: (on: boolean) => (disableExternalMCPs.value = !on),
 })
-// Who a change affects, before saving.
-const affects = computed(() => affectsNote(origin.value, projectName(project)))
 const instructions = ref('')
 const hash = ref('')
 const source = ref<AgentInfo>()
@@ -79,12 +75,10 @@ const stale = ref(false)
 const fromChief = ref(false)
 
 // What this page does: edit a file in place, or create a new one.
-const mode = computed(() => (editing ? (source.value?.source.origin === 'builtin' ? 'customize' : 'edit') : 'new'))
-const title = computed(() =>
-  mode.value === 'edit' ? `Edit ${editing}` : mode.value === 'customize' ? `Customize ${editing}` : from ? `Duplicate ${from}` : 'New agent',
-)
+const mode = editing ? 'edit' : 'new'
+const title = editing ? `Edit ${editing}` : from ? `Duplicate ${from}` : 'New agent'
 // The save button says what saving does.
-const saveLabel = computed(() => (mode.value === 'edit' ? 'Save' : mode.value === 'customize' ? 'Save copy' : 'Create agent'))
+const saveLabel = editing ? 'Save' : 'Create agent'
 const runtimeOptions = computed(() =>
   runtimes.value.includes(runtime.value) || !runtime.value ? runtimes.value : [...runtimes.value, runtime.value],
 )
@@ -127,14 +121,18 @@ async function load() {
   error.value = undefined
   stale.value = false
   const all = (await api.agents(project)).data
-  const a = all.find((x) => x.name === (editing || from))
+  const a = all.find((x) => x.source.origin === 'project' && x.name === (editing || from))
   // A proposal from the chief of staff, opened here unsaved.
   const draft = from ? undefined : takeDraft('agent', project, editing || undefined)
   fromChief.value = !!draft
   if (!a) {
     if (draft) useDraft(draft.name, draft.agent)
     // Not in this project (the switcher brought us here): its agents instead.
-    else if (editing || from) await router.replace({ path: '/agents', query: { project } })
+    else if (editing || from) {
+      loaded = snapshot()
+      await router.replace({ path: '/agents', query: { project } })
+      return
+    }
     // Nothing to preview yet: write it.
     if (!instructions.value.trim()) tab.value = 'write'
     loaded = snapshot()
@@ -148,12 +146,9 @@ async function load() {
   disableTools.value = [...(a.disable_tools ?? [])]
   disableExternalMCPs.value = !!a.disable_external_mcps
   instructions.value = a.instructions
-  if (mode.value === 'edit') {
+  if (mode === 'edit') {
     name.value = a.name
-    origin.value = a.source.origin as 'project' | 'shared'
     hash.value = a.hash
-  } else if (mode.value === 'customize') {
-    name.value = a.name
   } else {
     name.value = `${a.name}-copy`
   }
@@ -163,7 +158,7 @@ async function load() {
 }
 
 // What the form held when it loaded, to tell whether leaving loses edits.
-const snapshot = () => JSON.stringify([name.value, origin.value, description.value, runtime.value, model.value, ownLimit.value, disableExternalMCPs.value, disableTools.value, instructions.value])
+const snapshot = () => JSON.stringify([name.value, description.value, runtime.value, model.value, ownLimit.value, disableExternalMCPs.value, disableTools.value, instructions.value])
 let loaded = ''
 let saved = false
 const unsaved = () => !saved && snapshot() !== loaded
@@ -177,7 +172,6 @@ function useDraft(agentName: string, d: AgentEdit) {
   disableTools.value = [...(d.disable_tools ?? [])]
   disableExternalMCPs.value = !!d.disable_external_mcps
   instructions.value = d.instructions
-  if (mode.value !== 'edit') origin.value = d.origin
 }
 
 async function save() {
@@ -190,7 +184,6 @@ async function save() {
   busy.value = true
   try {
     const form = {
-      origin: origin.value,
       description: description.value,
       runtime: runtime.value,
       model: model.value,
@@ -199,14 +192,14 @@ async function save() {
       disableTools: disableTools.value,
       instructions: instructions.value,
     }
-    await api.saveAgent(project, name.value.trim(), agentEdit(form, mode.value === 'edit' ? hash.value : undefined))
+    await api.saveAgent(project, name.value.trim(), agentEdit(form, mode === 'edit' ? hash.value : undefined))
     saved = true
     await router.push({ path: '/agents', query: { project } })
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
     if (e instanceof ApiError) {
       problems.value = e.problems
-      stale.value = e.status === 409 && mode.value === 'edit'
+      stale.value = e.status === 409 && mode === 'edit'
     }
   } finally {
     busy.value = false
@@ -262,7 +255,6 @@ onMounted(() =>
         <RouterLink class="button" :to="{ path: '/agents', query: { project } }">Cancel</RouterLink>
         <button class="positive" type="submit" form="agent-form" :disabled="busy">{{ saveLabel }}</button>
       </template>
-      <template #meta><span data-testid="affects">{{ affects }}</span></template>
     </PageHeader>
 
     <p v-if="fromChief" class="banner you">Opened from Ask Minimill. Nothing is saved until you save it.</p>
@@ -273,22 +265,9 @@ onMounted(() =>
           <h2 id="general-heading">General</h2>
         </header>
         <div class="card pad">
-          <div class="two">
-            <Field label="Name" help="Lowercase letters, digits, - and _">
-              <input v-model="name" class="mono" required :disabled="mode !== 'new'" pattern="[a-z][a-z0-9_\-]*" />
-            </Field>
-            <Field label="Saved in" tag="div">
-              <SelectBox
-                aria-label="Saved in"
-                v-model="origin"
-                :disabled="mode === 'edit'"
-                :options="[
-                  { value: 'project', label: `this project (${projectName(project)})` },
-                  { value: 'shared', label: 'yours, for every project (~/.minimill/agents)' },
-                ]"
-              />
-            </Field>
-          </div>
+          <Field label="Name" help="Lowercase letters, digits, - and _">
+            <input v-model="name" class="mono" required :disabled="mode !== 'new'" pattern="[a-z][a-z0-9_\-]*" />
+          </Field>
           <Field label="Description" help="e.g. Reviews a PR for security issues">
             <input v-model="description" />
           </Field>

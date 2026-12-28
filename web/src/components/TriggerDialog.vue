@@ -144,7 +144,10 @@ function pickWorkflow(name: string) {
   form.value.workflow_id = w?.id || undefined
   form.value.inputs = defaultInputs(w?.inputs ?? [], fields)
 }
-const workflowName = computed({ get: () => form.value.workflow, set: pickWorkflow })
+const workflowName = computed({
+  get: () => (chosen.value?.source.origin === 'project' ? form.value.workflow : ''),
+  set: pickWorkflow,
+})
 // An input comes from a field, or is fixed text.
 const fixed = '__fixed__'
 function sourceOf(name: string): string {
@@ -292,8 +295,9 @@ async function save() {
               aria-label="Workflow"
               :placeholder="form.project ? 'Choose a workflow' : 'Choose a project first'"
               :disabled="!form.project"
-              :options="workflows.map((w) => ({ value: w.name, label: w.name, disabled: !w.startable }))"
+              :options="workflows.filter((w) => w.source.origin === 'project').map((w) => ({ value: w.name, label: w.name, disabled: !w.startable }))"
             />
+            <p v-if="chosen && chosen.source.origin !== 'project'" class="faint small">Current workflow: {{ chosen.name }}</p>
             <p v-if="chosen?.description" class="faint small">{{ chosen.description }}</p>
             <p v-if="wfError" class="error small">{{ wfError }}</p>
             <p v-for="(p, i) in problemsFor('workflow')" :key="i" class="error small">{{ p.message }}</p>
