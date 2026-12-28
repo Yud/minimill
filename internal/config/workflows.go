@@ -229,7 +229,9 @@ func (l *wfLoader) workflow(name string, from *contract.Position, at contract.Po
 func (l *wfLoader) where() string {
 	var roots []string
 	for _, t := range l.tiers {
-		roots = append(roots, t.Root)
+		if !slices.Contains(roots, t.Root) { // a project's accepted and live files share a folder
+			roots = append(roots, t.Root)
+		}
 	}
 	return strings.Join(roots, ", ")
 }

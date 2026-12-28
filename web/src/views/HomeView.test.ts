@@ -65,3 +65,21 @@ it('removes the notice with Dismiss, and stays on Home', async () => {
   expect(w.text()).not.toContain('Report ready')
   expect(router.currentRoute.value.path).toBe('/')
 })
+
+it('folds the problems of a workflow an update broke', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) =>
+      Response.json(
+        url.startsWith('/api/workflow-notices')
+          ? [{ project: 'app', id: 'wf_a', name: 'ship', problem: 'ship/workflow.yaml:3: no workflow kid\nship/workflow.yaml:5: no agent dev', created_at: '2026-12-02T10:00:00Z' }]
+          : [],
+      ),
+    ),
+  )
+  const { w, button } = await home()
+  expect(w.text()).toContain('ship no longer loads')
+  expect(w.text()).not.toContain('no workflow kid')
+  await button('2 problems').trigger('click')
+  expect(w.text()).toContain('no workflow kid')
+})

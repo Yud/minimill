@@ -15,6 +15,7 @@ import RowActions from '../components/RowActions.vue'
 import Tip from '../components/Tip.vue'
 import When from '../components/When.vue'
 import PageHeader from '../components/PageHeader.vue'
+import ProblemList from '../components/ProblemList.vue'
 import StatusBadge from '../components/StatusBadge.vue'
 import SelectBox from '../components/SelectBox.vue'
 import { errorWords, fullDate, readable, runLabel, stamp, took } from '../format'
@@ -202,7 +203,7 @@ onUnmounted(() => {
           <StatusBadge status="failed" label="Workflow" />
           <div class="main">
             <div class="title">{{ n.name }} no longer loads</div>
-            <MarkdownText class="what" :text="n.problem" />
+            <ProblemList :problems="n.problem.split('\n')" />
             <div class="faint">{{ n.project }} · <When :at="n.created_at" :now="now" /></div>
           </div>
           <button class="you" @click="fixWorkflow(n)">Ask Minimill to fix it</button>

@@ -18,6 +18,7 @@ import ImportDialog from '../components/ImportDialog.vue'
 import PageHeader from '../components/PageHeader.vue'
 import Pager from '../components/Pager.vue'
 import RowActions from '../components/RowActions.vue'
+import ProblemList from '../components/ProblemList.vue'
 import WarningList from '../components/WarningList.vue'
 import { pageOf } from '../pages'
 import { loadView, saveView, tabItems } from '../workflowList'
@@ -190,9 +191,7 @@ onUnmounted(() => window.removeEventListener('focus', onFocus))
                   </span>
                 </div>
                 <p v-if="w.description" class="desc">{{ w.description }}</p>
-                <ul v-if="errorsOf(w).length" class="problems">
-                  <li v-for="(p, i) in errorsOf(w)" :key="i" class="error">{{ p.Field ? `${p.Field}: ` : '' }}{{ p.Message }}</li>
-                </ul>
+                <ProblemList :problems="errorsOf(w).map((p) => (p.Field ? `${p.Field}: ${p.Message}` : p.Message))" />
                 <WarningList :scope="`${project}/${w.name}`" :warnings="warningsOf(w)" />
                 <p class="faint mono path">{{ w.source.path }}</p>
               </div>
@@ -312,11 +311,6 @@ onUnmounted(() => window.removeEventListener('focus', onFocus))
 }
 .desc {
   margin: var(--space-1) 0 0;
-}
-.problems {
-  margin: var(--space-2) 0 0;
-  padding-left: var(--space-4);
-  font-size: var(--text-base);
 }
 .path {
   margin: var(--space-1) 0 0;
