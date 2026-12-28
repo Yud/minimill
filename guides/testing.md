@@ -15,6 +15,13 @@
   - Output goes to `e2e/out/` (git-ignored): the report, traces, screenshots of a failed stage, Minimill's log and a copy of its home.
   - `make ci` only typechecks `e2e/` and runs its unit tests.
 
+## Trying a release
+
+- `make try-release VERSION=0.1.0` starts that release, draft or published, in a fresh Linux container (needs Docker and a `gh` login) and prints the address to open. Run it before you approve a release. Don't run it in a Minimill run.
+- `MAC=1` starts the Mac binary on your Mac instead, with a new empty home folder and a free port. The Mac version isn't a sandbox: it runs as you and can read your files. It starts without your environment variables.
+- It stops if a checksum or an attestation is wrong. Ctrl-C stops it and removes the container or the temporary folder.
+- The GUI is only reachable from `127.0.0.1`. The container gets no tokens or folders; your `gh` login is used only outside it, to download. The link holds a login token, so it's only printed, never saved.
+
 ## Writing tests
 
 - New logic gets a test next to it (`_test.go`, or `.test.ts` for GUI logic).

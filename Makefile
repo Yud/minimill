@@ -1,6 +1,6 @@
 # `make build` builds the GUI and embeds it in the binary; plain
 # `go build ./cmd/minimill` works too, without the GUI.
-.PHONY: build web web-deps test web-test dev dev-web ci secrets secrets-in e2e-smoke e2e-deps preview preview-stop
+.PHONY: build web web-deps test web-test dev dev-web ci secrets secrets-in e2e-smoke e2e-deps preview preview-stop try-release
 
 build: web
 	go build -o bin/minimill ./cmd/minimill
@@ -73,6 +73,12 @@ preview:
 
 preview-stop:
 	@node e2e/preview.ts stop $(DIR)
+
+# Starts release VERSION (draft or published) in a fresh Linux container, or
+# with MAC=1 the Mac binary on your Mac, and prints the address. Checks the
+# checksums and attestations. Ctrl-C stops it. See guides/testing.md.
+try-release:
+	@e2e/try-release.sh $(VERSION)
 
 # The GUI and the daemon, both with live reload; opens the GUI on
 # http://localhost:5173 once the daemon answers. Vite serves the GUI with hot reload; air
