@@ -9,6 +9,8 @@ package core
 
 import (
 	"context"
+	"path/filepath"
+	"slices"
 	"time"
 
 	configc "github.com/Yud/minimill/internal/contracts/config"
@@ -44,11 +46,19 @@ func (c *Core) workflowsNow(p configc.Project) (map[string]workflowState, error)
 	return out, nil
 }
 
+// errorsText is the errors, one per line. A file is named by its folder and
+// name, such as ship/workflow.yaml: the notice says which project it's in.
 func errorsText(ps configc.Problems) string {
-	if errs := ps.Errors(); len(errs) > 0 {
-		return errs.Error()
+	errs := slices.Clone(ps.Errors())
+	if len(errs) == 0 {
+		return ""
 	}
-	return ""
+	for i := range errs {
+		if f := errs[i].File; f != "" {
+			errs[i].File = filepath.Join(filepath.Base(filepath.Dir(f)), filepath.Base(f))
+		}
+	}
+	return errs.Error()
 }
 
 // checkWorkflows is the check at startup. A failure to check one project

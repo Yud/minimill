@@ -72,6 +72,7 @@ Use the shared component when there is one; build new widgets on Reka UI (Dialog
 | Markdown from tickets | `MarkdownText` |
 | Payload and Response tables | `FieldTable` |
 | A notification's title and details | `ItemText` |
+| Why something doesn't load | `ProblemList`: never a block of text, more than one is folded |
 | A run's name, or other text of any length on one line | `CutText` |
 
 ### Buttons

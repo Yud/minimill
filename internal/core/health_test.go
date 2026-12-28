@@ -69,6 +69,10 @@ func TestWorkflowNotices(t *testing.T) {
 	if !strings.Contains(list[0].Problem, "kid") {
 		t.Errorf("problem: %q", list[0].Problem)
 	}
+	// Short: the file without its path, and the project's folder once.
+	if p := list[0].Problem; !strings.HasPrefix(p, "kid-user/workflow.yaml:") || strings.Count(p, filepath.Join("work", "app", ".minimill")) > 1 {
+		t.Errorf("problem isn't short: %q", p)
+	}
 
 	// Another start with it still broken keeps the one notice.
 	e.core.Shutdown(time.Second)

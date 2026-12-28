@@ -80,11 +80,15 @@ func TestShippedWorkflows(t *testing.T) {
 	}
 	seen := map[string]bool{}
 	ids := map[string]string{}
+	var startable []string
 	// Built-in ids are written by hand: they must look like generated ones,
 	// so triggers and state can name them.
 	generated := regexp.MustCompile(`^wf_[a-z2-7]{16}$`)
 	for _, in := range infos {
 		seen[in.Name] = true
+		if in.Startable {
+			startable = append(startable, in.Name)
+		}
 		if !generated.MatchString(in.ID) {
 			t.Errorf("%s: id %q isn't wf_ and 16 of a-z2-7", in.Name, in.ID)
 		}
@@ -95,6 +99,10 @@ func TestShippedWorkflows(t *testing.T) {
 		for _, p := range in.Problems {
 			t.Errorf("%s: %s", in.Name, p)
 		}
+	}
+	// The rest are child workflows: only a parent runs them.
+	if want := []string{"build-connector", "ticket-to-pr"}; !slices.Equal(startable, want) {
+		t.Errorf("startable workflows = %v, want %v", startable, want)
 	}
 	for _, name := range []string{"ticket-to-pr", "test-and-fix", "security-review-and-fix", "fix-ci", "resolve-conflicts", "address-review", "after-merge", "after-close", "check-pr", "build-connector"} {
 		if !seen[name] {
@@ -269,8 +277,9 @@ func TestShippedWorkflows(t *testing.T) {
 	}
 }
 
-// TestShippedTriggers: the triggers suggested for the
-// project copies of fix-ci and address-review, naming them by id, load unbroken,
+// TestShippedTriggers: fix-ci and address-review are child workflows, but a
+// project can give its copies a workspace to start them on their own.
+// Triggers on such copies, naming them by id, load unbroken,
 // pass the checks saving makes (the file's schema too), and, rendered
 // from the GitHub connector's own examples, give inputs the workflows
 // accept: the seams between the built-in workflows, the triggers file and
@@ -297,6 +306,17 @@ func TestShippedTriggers(t *testing.T) {
 		t.Fatal(err)
 	}
 	installShippedWorkflows(t, app, reg)
+	for _, name := range []string{"fix-ci", "address-review"} {
+		path := filepath.Join("work", "app", ".minimill", "workflows", name, "workflow.yaml")
+		b, err := os.ReadFile(filepath.Join(home, path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(path, string(b)+"\nworkspace: { source: work_item }\n")
+		if _, err := reg.AcceptWorkflow("app", name); err != nil {
+			t.Fatal(err)
+		}
+	}
 	infos, err := reg.Workflows("app")
 	if err != nil {
 		t.Fatal(err)
@@ -673,7 +693,7 @@ func TestShippedReviews(t *testing.T) {
 			}
 		}
 	}
-	child, err := reg.Snapshot("app", "address-review", map[string]any{"pr": "https://h/1", "repo": "acme/app", "number": 1}, nil)
+	child, err := reg.RouteChild("app", "", "address-review", map[string]any{"pr": "https://h/1", "repo": "acme/app", "number": 1})
 	if err != nil {
 		t.Fatal(err)
 	}

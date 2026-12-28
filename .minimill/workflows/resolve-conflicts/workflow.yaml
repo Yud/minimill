@@ -3,9 +3,9 @@ name: resolve-conflicts
 id: wf_r3solvecnflcts23
 description: Merge a PR's base branch into the PR branch, fix the conflicts, and push the merge to the PR. Ends at once, with not_needed, when the PR is no longer open or no longer conflicted.
 
-# Run by ticket-to-pr's route step when its PR gets conflicts, or by a
-# trigger on code_host.pr.conflicted for a PR a person opened. The event
-# says what was true when it happened, so it checks the PR first.
+# A child workflow: ticket-to-pr's route step runs it, on the PR's branch,
+# when the PR gets conflicts. The event says what was true when it happened,
+# so it checks the PR first.
 inputs:
   pr: { type: string, required: true, description: "The PR's page" }
   repo: { type: string, required: true, description: "The repo's path on its host, such as acme/billing" }
@@ -14,8 +14,6 @@ inputs:
 vars:
   test_rounds: 2
 
-# Continues the PR's branch.
-workspace: { source: work_item }
 outcomes:
   resolved: succeeded
   not_needed: succeeded

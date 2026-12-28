@@ -3,9 +3,8 @@ name: address-review
 id: wf_vfekrieve36lfktn
 description: Make the changes a reviewer asked for on a PR, and push them to the PR. Ends at once, with not_needed, when the PR is no longer open or the reviewer no longer asks for changes.
 
-# Run by ticket-to-pr's route step when a reviewer asks for changes on its
-# PR, or by a trigger on code_host.review.submitted for a PR a person
-# opened. It checks the PR first.
+# A child workflow: ticket-to-pr's route step runs it, on the PR's branch,
+# when a reviewer asks for changes. It checks the PR first.
 inputs:
   pr: { type: string, required: true, description: "The PR's page" }
   repo: { type: string, required: true, description: "The repo's path on its host, such as acme/billing" }
@@ -15,8 +14,6 @@ inputs:
 vars:
   test_rounds: 2
 
-# Continues the PR's branch.
-workspace: { source: work_item }
 outcomes:
   addressed: succeeded
   not_needed: succeeded
