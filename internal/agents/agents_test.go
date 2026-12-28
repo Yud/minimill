@@ -572,6 +572,19 @@ func TestTurnModel(t *testing.T) {
 	}
 }
 
+func TestInstallCommand(t *testing.T) {
+	m := newManager(t)
+	for runtime, want := range map[string]string{
+		"claude-code": "npm install -g @agentclientprotocol/claude-agent-acp",
+		"codex":       "npm install -g @agentclientprotocol/codex-acp",
+		"grok":        "",
+	} {
+		if got := m.InstallCommand(runtime); got != want {
+			t.Errorf("InstallCommand(%s) = %q, want %q", runtime, got, want)
+		}
+	}
+}
+
 func TestStartErrors(t *testing.T) {
 	m := newManager(t)
 	h := &host{}

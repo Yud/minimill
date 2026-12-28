@@ -421,6 +421,10 @@ func (fakeRuntimes) Models(_ context.Context, runtime string) (agent.Models, err
 	return agent.Models{Current: "default", Models: []agent.Model{{Value: "default", Name: "Default"}, {Value: "sonnet", Name: "Sonnet"}}}, nil
 }
 
+func (fakeRuntimes) InstallCommand(runtime string) string {
+	return "npm install -g " + runtime + "-acp"
+}
+
 func (fakeRuntimes) Check(_ context.Context, runtime string) error {
 	if runtime == "codex" {
 		return errors.New("codex-acp isn't installed")
@@ -1028,7 +1032,7 @@ func TestChangesAndAccept(t *testing.T) {
 func TestProjectsAndSetup(t *testing.T) {
 	e := newEnv(t, nil)
 	body := readBody(t, e.do("GET", "/api/setup", ""))
-	want := `{"runtimes":[{"name":"claude-code","logins":[{"kind":"api_key","label":"API key","help":"Make one."}]},{"name":"codex","error":"codex-acp isn't installed"}],"runtime":"claude-code","projects":1,"ready":true}`
+	want := `{"runtimes":[{"name":"claude-code","logins":[{"kind":"api_key","label":"API key","help":"Make one."}]},{"name":"codex","error":"codex-acp isn't installed","install_command":"npm install -g codex-acp"}],"runtime":"claude-code","projects":1,"ready":true}`
 	if strings.TrimSpace(body) != want {
 		t.Errorf("setup = %s", body)
 	}

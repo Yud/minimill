@@ -268,10 +268,7 @@ async function init() {
       </RadioGroupRoot>
       <RuntimeList :runtimes="setup?.runtimes ?? []" />
       <p v-if="chosen?.error" class="error">{{ chosen.error }}</p>
-      <p class="faint">
-        A runtime that isn't installed needs its ACP adapter (the program Minimill talks to) on your PATH, such as <code>claude-agent-acp</code> for
-        Claude. Install it and reload this page.
-      </p>
+      <p v-if="setup?.runtimes.some((r) => r.error)" class="faint">After you install a runtime, reload this page.</p>
       <div class="actions">
         <button @click="step = 1">Back</button>
         <span class="spacer" />

@@ -45,6 +45,9 @@ import (
 type runtime struct {
 	// command starts its ACP adapter.
 	command []string
+	// installCommand is the shell command that installs the adapter, or empty if
+	// there is no adapter to install: the runtime's own program is enough.
+	installCommand string
 	// mode is the permission mode to switch new sessions to, if any.
 	mode string
 	// toolTimeout is how long the runtime waits for an MCP tool call
@@ -110,12 +113,12 @@ var runtimes = map[string]runtime{
 	// settings, plugins or a project's .mcp.json, and no claude.ai
 	// connectors. ENABLE_CLAUDEAI_MCP_SERVERS=false turns the connectors
 	// off as well (claude-agent-acp v0.113.0, checked 2026-12-20).
-	"claude-code": {command: []string{"claude-agent-acp"}, mode: "default", toolTimeout: 300 * time.Second, login: claudeLogin, ownDirs: map[string]string{"CLAUDE_CONFIG_DIR": "config", "CLAUDE_CODE_TMPDIR": "."},
+	"claude-code": {command: []string{"claude-agent-acp"}, installCommand: "npm install -g @agentclientprotocol/claude-agent-acp", mode: "default", toolTimeout: 300 * time.Second, login: claudeLogin, ownDirs: map[string]string{"CLAUDE_CONFIG_DIR": "config", "CLAUDE_CODE_TMPDIR": "."},
 		blockEnv:  map[string]string{"ENABLE_CLAUDEAI_MCP_SERVERS": "false"},
 		blockMeta: map[string]any{"claudeCode": map[string]any{"options": map[string]any{"strictMcpConfig": true}}}},
 	// Codex: codex-acp adds session/new's MCP servers to the ones in
 	// ~/.codex/config.toml, and we haven't found a way to drop those.
-	"codex": {command: []string{"codex-acp"}, configDir: ".codex"},
+	"codex": {command: []string{"codex-acp"}, installCommand: "npm install -g @agentclientprotocol/codex-acp", configDir: ".codex"},
 	// Grok Build: it signs in with its own login (`grok`, then the xAI API
 	// key or a Cursor account) and takes no system prompt, so instructions
 	// go before the first prompt. Its session/new doesn't check the login.
@@ -219,6 +222,12 @@ func (m *Manager) command(name string) ([]string, runtime, error) {
 // Known lists the runtimes Minimill can start.
 func (m *Manager) Known() []string {
 	return slices.Sorted(maps.Keys(runtimes))
+}
+
+// InstallCommand is the shell command that installs a runtime's ACP adapter, or
+// empty if it needs none.
+func (m *Manager) InstallCommand(runtime string) string {
+	return runtimes[runtime].installCommand
 }
 
 // Logins lists the model logins a runtime takes in strict mode, or nil if

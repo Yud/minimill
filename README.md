@@ -26,12 +26,12 @@ How it keeps your work safe:
 
 - macOS or Linux.
 - `git`.
-- At least one coding agent, installed and signed in, with its ACP adapter (the program Minimill talks to) on your `PATH`:
-  - Claude Code: `claude-agent-acp`
-  - Codex: `codex-acp`
-  - Grok Build: `grok`
+- At least one coding agent, installed and signed in. Claude Code and Codex also need an [ACP](https://github.com/agentclientprotocol) adapter (the program Minimill talks to), which you install with npm. Minimill looks for the adapter, or `grok`, on your `PATH`.
+  - Claude Code: [claude-agent-acp](https://github.com/agentclientprotocol/claude-agent-acp), `npm install -g @agentclientprotocol/claude-agent-acp` (needs Node 22 or newer)
+  - Codex: [codex-acp](https://github.com/agentclientprotocol/codex-acp), `npm install -g @agentclientprotocol/codex-acp` (needs Node)
+  - Grok Build: no adapter. Minimill runs `grok` itself.
 - A git repo to work on.
-- To build from source: [mise](https://mise.jdx.dev), which installs the pinned Go and Node versions. Node is only needed for the GUI.
+- To build from source: [mise](https://mise.jdx.dev), which installs the pinned Go and Node versions. The build uses Node only for the GUI.
 - To read tickets and open PRs: an access token for your tracker and code host.
 
 ## Install
