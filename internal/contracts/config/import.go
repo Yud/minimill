@@ -15,6 +15,8 @@ type ImportRequest struct {
 }
 
 type ImportPreview struct {
+	Workflows      []WorkflowInfo      `json:"workflows,omitempty"`
+	Problems       Problems            `json:"problems,omitempty"`
 	Names          []string            `json:"names,omitempty"`
 	Files          []WorkflowFile      `json:"files,omitempty"`
 	Items          []ImportItem        `json:"items"`

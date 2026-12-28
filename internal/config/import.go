@@ -198,6 +198,11 @@ func (r *Registry) Import(project string, req contract.ImportRequest, preview bo
 	}
 	if preview && req.Name == "" {
 		plan.Names, err = importNames(plan.source, req.Kind)
+		if err == nil && req.Kind == "workflow" {
+			for _, name := range plan.Names {
+				plan.Workflows = append(plan.Workflows, r.importWorkflowInfo(plan.source, name, settings.Effective))
+			}
+		}
 		return plan.ImportPreview, err
 	}
 	if err := plan.visit(req.Kind, req.Name); err != nil {
@@ -225,9 +230,32 @@ func (r *Registry) Import(project string, req contract.ImportRequest, preview bo
 		plan.Items[i].Users = slices.Compact(all)
 	}
 	if preview {
+		if req.Kind == "workflow" {
+			plan.Problems = r.importWorkflowInfo(plan.source, req.Name, settings.Effective).Problems
+		}
 		return plan.ImportPreview, nil
 	}
 	return plan.ImportPreview, r.applyImport(p, &plan, source, root)
+}
+
+func (r *Registry) importWorkflowInfo(tiers []Tier, name string, settings *contract.Settings) contract.WorkflowInfo {
+	set, problems := loadWorkflow(tiers, name, r.loadOptions())
+	info := contract.WorkflowInfo{Name: name, Problems: problems}
+	if matching := tiersWith(tiers, name); len(matching) > 0 {
+		info.Source = contract.Source{Origin: matching[0].Origin, Path: folderPath(matching[0], name)}
+	}
+	if set != nil {
+		if wf := set.Workflows[name]; wf != nil {
+			info.Description = wf.Description
+			info.Startable = wf.Workspace != ""
+			info.Source = wf.Source
+			if settings != nil {
+				_, problems := resolveVars(wf, *settings, nil)
+				info.Problems = append(info.Problems, problems...)
+			}
+		}
+	}
+	return info
 }
 
 func invalidImport(msg string) error { return contract.Problems{{Field: "import", Message: msg}} }

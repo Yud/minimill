@@ -268,6 +268,8 @@ export interface ImportItem {
 }
 
 export interface ImportPreview {
+  workflows?: WorkflowInfo[]
+  problems?: Problem[]
   names?: string[]
   files?: WorkflowFile[]
   items: ImportItem[] | null

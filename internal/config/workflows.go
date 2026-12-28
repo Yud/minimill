@@ -67,6 +67,15 @@ var reservedIDs = map[string]bool{"prepare": true}
 // template, and checks the workflow rules. Problems include
 // warnings; the set is nil when there are errors.
 func LoadWorkflow(tiers []Tier, name string, opts LoadOptions) (*WorkflowSet, contract.Problems) {
+	set, problems := loadWorkflow(tiers, name, opts)
+	if problems.Errors() != nil {
+		return nil, problems
+	}
+	return set, problems
+}
+
+// loadWorkflow keeps the parsed metadata even if validation finds problems.
+func loadWorkflow(tiers []Tier, name string, opts LoadOptions) (*WorkflowSet, contract.Problems) {
 	l := &wfLoader{tiers: tiers, opts: opts, set: &WorkflowSet{Root: name, Workflows: map[string]*contract.Workflow{}, Versions: map[string]string{}}}
 	l.schemas()
 	if l.problems.Errors() != nil {
@@ -75,9 +84,6 @@ func LoadWorkflow(tiers []Tier, name string, opts LoadOptions) (*WorkflowSet, co
 	l.workflow(name, nil, contract.Position{})
 	l.markPreparation()
 	l.set.Agents = l.agents(l.set)
-	if l.problems.Errors() != nil {
-		return nil, l.problems
-	}
 	return l.set, l.problems
 }
 
