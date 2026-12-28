@@ -3,12 +3,12 @@
 // project's strict mode is on, and is saved in the project's settings by
 // workflow id. It applies to new runs; a run keeps the mode it started with.
 import { onMounted, ref, watch } from 'vue'
-import { api, type ProjectSettings } from '../api'
-import { runsStrict, strictDisabled, withStrict } from '../strictOff'
+import { api, type ProjectSettings, type WorkflowDef } from '../api'
+import { runsStrict, strictDisabled, withStrict, workflowNotices } from '../strictOff'
 import { toast } from '../toast'
 import ToggleSwitch from './ToggleSwitch.vue'
 
-const props = defineProps<{ project: string; id: string }>()
+const props = defineProps<{ project: string; id: string; root: string; workflows: Record<string, WorkflowDef> }>()
 
 const settings = ref<ProjectSettings>()
 const on = ref(true)
@@ -47,6 +47,7 @@ watch(on, change)
       <span class="field-label">Run in strict mode</span>
       <small v-if="settings.strict_unavailable" class="field-help">{{ settings.strict_unavailable }}</small>
       <small v-else class="field-help">Applies to new runs, and to the workflows this one calls. Runs already started keep their mode.</small>
+      <small v-for="notice in workflowNotices(settings.strict_notices, root, workflows)" :key="notice" class="field-help">{{ notice }}</small>
     </ToggleSwitch>
   </div>
 </template>

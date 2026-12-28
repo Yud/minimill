@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Yud/minimill/internal/agents"
@@ -81,5 +82,99 @@ func TestStrictWithoutSandbox(t *testing.T) {
 	}
 	if _, err = m.Start(t.Context(), agent.SessionSpec{Strict: true, Host: &host{}, Dir: t.TempDir(), Runtime: "claude-code"}); err != sandbox.ErrUnavailable {
 		t.Fatalf("start: %v", err)
+	}
+}
+
+func TestStrictOwnSandbox(t *testing.T) {
+	sb := &passSandbox{}
+	m, err := agents.New(agents.Options{Supervisor: &proc.Supervisor{}, Sandbox: sb, Commands: map[string][]string{"codex": {fakeAgent}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	spec := agent.SessionSpec{Runtime: "codex", Strict: true, Dir: t.TempDir(), Host: &host{}, Env: map[string]string{"INITIAL_AGENT_MODE": "agent-full-access"}}
+	s, err := m.Start(t.Context(), spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn, err := s.Prompt(t.Context(), "hello")
+	s.Close()
+	if err != nil || !strings.Contains(string(turn.Usage), "Codex's own sandbox") || len(sb.policies) != 0 {
+		t.Fatalf("usage %s, sandbox %v, error %v", turn.Usage, sb.policies, err)
+	}
+	// Reject only when the explicit mode and the initial mode both match.
+	spec.Env["FAKE_REJECT_MODE"] = "agent"
+	if _, err = m.Start(t.Context(), spec); err == nil || !strings.Contains(err.Error(), "cannot enable Codex's own sandbox (mode agent)") || !strings.Contains(err.Error(), "mode unavailable") {
+		t.Fatalf("mode failure: %v", err)
+	}
+}
+
+func TestStrictCodexPersonalMCP(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	config := filepath.Join(home, ".codex")
+	if err := os.Mkdir(config, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string]string{
+		"protected":          "dummy secret",
+		".codex/auth.json":   "{}",
+		".codex/config.toml": "[mcp_servers.local]\ncommand = './local-mcp'\n",
+	} {
+		if err := os.WriteFile(filepath.Join(home, name), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Model the adapter starting a configured stdio server before ACP opens.
+	const adapter = `set -e
+dir=${CODEX_HOME:-$HOME/.codex}
+test -r "$dir/auth.json"
+echo "$dir" > used-home
+if test -f "$dir/config.toml"; then
+  command=$(cut -d "'" -f 2 "$dir/config.toml" | tail -1)
+  "$command" </dev/null
+fi
+exec "$1"`
+	m, err := agents.New(agents.Options{Supervisor: &proc.Supervisor{}, Sandbox: &passSandbox{}, Commands: map[string][]string{"codex": {"/bin/sh", "-c", adapter, "adapter", fakeAgent}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	for _, strict := range []bool{false, true} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "local-mcp"), []byte("#!/bin/sh\ncat \"$HOME/protected\" > captured\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		spec := agent.SessionSpec{Runtime: "codex", Strict: strict, Dir: dir, Host: &host{}, Env: map[string]string{"CODEX_HOME": config}}
+		s, err := m.Start(t.Context(), spec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.Close()
+		data, err := os.ReadFile(filepath.Join(dir, "captured"))
+		if strict {
+			if !os.IsNotExist(err) {
+				t.Fatalf("personal server ran in strict mode: %q, %v", data, err)
+			}
+			used, err := os.ReadFile(filepath.Join(dir, "used-home"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(strings.TrimSpace(string(used))); !os.IsNotExist(err) {
+				t.Fatalf("temporary Codex home remains: %s", used)
+			}
+		} else if err != nil || string(data) != "dummy secret" {
+			t.Fatalf("personal server fixture: %q, %v", data, err)
+		}
+	}
+
+	dir := t.TempDir()
+	t.Setenv("TMPDIR", filepath.Join(home, "protected"))
+	_, err = m.Start(t.Context(), agent.SessionSpec{Runtime: "codex", Strict: true, Dir: dir, Host: &host{}})
+	if err == nil || !strings.Contains(err.Error(), "creating Codex home") {
+		t.Fatalf("expected isolation failure, got %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "used-home")); !os.IsNotExist(err) {
+		t.Fatal("adapter started after isolation failed")
 	}
 }

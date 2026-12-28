@@ -76,6 +76,7 @@ type Runtimes interface {
 	InstallCommand(runtime string) string
 	// Logins lists the model logins the runtime takes in strict mode.
 	Logins(runtime string) []agent.LoginKind
+	StrictNotice(runtime string) string
 	// Test starts the runtime and opens a session without a prompt.
 	Test(ctx context.Context, runtime string) error
 	// Models lists the models the runtime offers.

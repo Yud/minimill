@@ -12,9 +12,8 @@
 // Agents run as you'd run them yourself, with their own login, and only a
 // minimal environment. In strict mode, a runtime that can (Claude Code)
 // gets its model login through the credential proxy: the agent sees only
-// the proxy's URL and a placeholder. Strict agents also run in the
-// sandbox: they write only to their workspace and a temp folder of their
-// own, can't read your credential files and have no Keychain.
+// the proxy's URL and a placeholder. Strict agents use Minimill's
+// sandbox unless the runtime requires its own.
 package agents
 
 import (
@@ -39,6 +38,7 @@ import (
 	"github.com/Yud/minimill/internal/contracts/sandbox"
 	"github.com/Yud/minimill/internal/contracts/secrets"
 	"github.com/Yud/minimill/internal/lib/jsonrpc"
+	"github.com/Yud/minimill/internal/lib/usage"
 )
 
 // runtime is how Minimill starts and sets up one runtime.
@@ -50,6 +50,10 @@ type runtime struct {
 	installCommand string
 	// mode is the permission mode to switch new sessions to, if any.
 	mode string
+	// A runtime with its own sandbox must accept this mode before a prompt.
+	ownSandboxMode string
+	strictNotice   string
+	sandboxLabel   string
 	// toolTimeout is how long the runtime waits for an MCP tool call
 	// before giving up on it, or zero for the default.
 	toolTimeout time.Duration
@@ -117,8 +121,9 @@ var runtimes = map[string]runtime{
 		blockEnv:  map[string]string{"ENABLE_CLAUDEAI_MCP_SERVERS": "false"},
 		blockMeta: map[string]any{"claudeCode": map[string]any{"options": map[string]any{"strictMcpConfig": true}}}},
 	// Codex: codex-acp adds session/new's MCP servers to the ones in
-	// ~/.codex/config.toml, and we haven't found a way to drop those.
-	"codex": {command: []string{"codex-acp"}, installCommand: "npm install -g @agentclientprotocol/codex-acp", configDir: ".codex"},
+	// ~/.codex/config.toml. Strict sessions get a separate Codex home.
+	"codex": {command: []string{"codex-acp"}, installCommand: "npm install -g @agentclientprotocol/codex-acp", ownSandboxMode: "agent", sandboxLabel: "Codex's own sandbox",
+		strictNotice: "Codex agents don't use Minimill's sandbox. They run in Codex's own sandbox. Strict sessions skip your personal Codex configuration. Other steps still use strict mode."},
 	// Grok Build: it signs in with its own login (`grok`, then the xAI API
 	// key or a Cursor account) and takes no system prompt, so instructions
 	// go before the first prompt. Its session/new doesn't check the login.
@@ -228,6 +233,9 @@ func (m *Manager) Known() []string {
 func (m *Manager) InstallCommand(runtime string) string {
 	return runtimes[runtime].installCommand
 }
+
+// StrictNotice explains a runtime's exception to strict mode.
+func (m *Manager) StrictNotice(name string) string { return runtimes[name].strictNotice }
 
 // Logins lists the model logins a runtime takes in strict mode, or nil if
 // it takes none through the credential proxy yet.
@@ -419,7 +427,39 @@ func (m *Manager) start(ctx context.Context, spec agent.SessionSpec) (*session, 
 	}
 
 	ps := base.ProcSpec{Path: cmd[0], Args: cmd[1:], Dir: spec.Dir, Name: "agent:" + spec.Runtime}
-	if spec.Strict {
+	if spec.Strict && rt.ownSandboxMode != "" {
+		// Codex's sandbox covers commands, but local MCP servers start
+		// outside it. Share only the login, never the personal server list.
+		home, ok := m.o.Getenv("HOME")
+		if !ok || !filepath.IsAbs(home) {
+			_ = closeProxy()
+			return nil, errors.New("strict mode: Codex needs an absolute HOME")
+		}
+		if !filepath.IsAbs(os.TempDir()) {
+			_ = closeProxy()
+			return nil, errors.New("strict mode: Codex needs an absolute temporary directory")
+		}
+		dir, err := os.MkdirTemp("", "minimill-codex-")
+		if err != nil {
+			_ = closeProxy()
+			return nil, fmt.Errorf("strict mode: creating Codex home: %w", err)
+		}
+		release := closeProxy
+		closeProxy = func() error {
+			return errors.Join(os.RemoveAll(dir), release())
+		}
+		if err := os.Symlink(filepath.Join(home, ".codex", "auth.json"), filepath.Join(dir, "auth.json")); err != nil {
+			_ = closeProxy()
+			return nil, fmt.Errorf("strict mode: linking Codex login: %w", err)
+		}
+		env = maps.Clone(env)
+		if env == nil {
+			env = map[string]string{}
+		}
+		env["CODEX_HOME"] = dir
+		env["INITIAL_AGENT_MODE"] = rt.ownSandboxMode
+		ps.Env = m.env(env)
+	} else if spec.Strict {
 		closeProxy, err = m.sandbox(&ps, rt, spec.Project, env, closeProxy)
 		if err != nil {
 			return nil, err
@@ -551,15 +591,16 @@ func (m *Manager) env(extra map[string]string) []string {
 
 // session implements agent.Session.
 type session struct {
-	spec       agent.SessionSpec
-	proc       proc.Proc
-	conn       *jsonrpc.Conn
-	id         string
-	canClose   bool
-	models     agent.Models
-	unregister func()
-	closeProxy func() error
-	maxHold    time.Duration
+	spec         agent.SessionSpec
+	proc         proc.Proc
+	conn         *jsonrpc.Conn
+	id           string
+	canClose     bool
+	models       agent.Models
+	sandboxLabel string
+	unregister   func()
+	closeProxy   func() error
+	maxHold      time.Duration
 	// pendingInstructions go before the first prompt when the runtime
 	// can't take a system prompt.
 	pendingInstructions string
@@ -627,7 +668,12 @@ func (s *session) open(ctx context.Context, mcpURL string, rt runtime) error {
 	}
 	s.id = sess.SessionID
 	s.models = modelsOf(sess.ConfigOptions)
-	if rt.mode != "" {
+	if s.spec.Strict && rt.ownSandboxMode != "" {
+		if err := s.setOption(cx, "mode", rt.ownSandboxMode); err != nil {
+			return fmt.Errorf("strict mode: cannot enable %s (mode %s): %w", rt.sandboxLabel, rt.ownSandboxMode, err)
+		}
+		s.sandboxLabel = rt.sandboxLabel
+	} else if rt.mode != "" {
 		if err := s.setOption(cx, "mode", rt.mode); err != nil {
 			return fmt.Errorf("setting permission mode %s: %w", rt.mode, err)
 		}
@@ -707,7 +753,13 @@ func (s *session) turn() context.Context {
 }
 
 // Prompt implements agent.Session.
-func (s *session) Prompt(ctx context.Context, text string) (agent.Turn, error) {
+func (s *session) Prompt(ctx context.Context, text string) (turn agent.Turn, err error) {
+	if s.sandboxLabel != "" {
+		defer func() {
+			label, _ := json.Marshal(map[string]string{"sandbox": s.sandboxLabel})
+			turn.Usage = usage.Add(turn.Usage, label)
+		}()
+	}
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()

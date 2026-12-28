@@ -1,4 +1,22 @@
-import type { SettingsDoc } from './api'
+import type { SettingsDoc, WorkflowDef } from './api'
+import { childWorkflows } from './childWorkflows'
+import { workflowAgents } from './workflowAgents'
+
+/** The switch also applies to the workflows this one calls. */
+export function workflowNotices(notices: Record<string, string> | undefined, root: string, workflows: Record<string, WorkflowDef>): string[] {
+  if (!notices) return []
+  const found = new Set<string>()
+  const pending = new Set([root])
+  for (const name of pending) {
+    const def = workflows[name]
+    for (const { agent } of workflowAgents(def)) {
+      const notice = notices[agent]
+      if (notice) found.add(notice)
+    }
+    for (const child of childWorkflows(def)) pending.add(child.workflow)
+  }
+  return [...found]
+}
 
 /** An existing strict setting can still be turned off without a sandbox. */
 export function strictDisabled(on: boolean, unavailable?: string): boolean {

@@ -584,11 +584,12 @@ onMounted(async () => {
             <span class="field-label">Strict mode</span>
             <small v-if="ps?.strict_unavailable" class="field-help">{{ ps.strict_unavailable }}</small>
             <ul v-else class="strict-list">
-              <li>Agents and shell steps run in the macOS sandbox. They can't read your SSH keys or other credential files.</li>
-              <li>Agents never hold your tokens. Connectors and the model login go through Minimill's proxy.</li>
+              <li>Shell steps and agents in Minimill's macOS sandbox can't read your SSH keys or other credential files.</li>
+              <li>Connectors and supported model logins go through Minimill's proxy.</li>
               <li>Some tools may fail in the sandbox. Turn it off if a step breaks for that reason.</li>
             </ul>
             <small v-if="!ps?.strict_unavailable" class="field-help">Off by default. A run keeps the mode it started with.</small>
+            <small v-for="notice in new Set(Object.values(ps?.strict_notices ?? {}))" :key="notice" class="field-help">{{ notice }}</small>
           </ToggleSwitch>
           <template v-if="form.strict">
             <template v-for="(kinds, name) in loginKinds" :key="name">

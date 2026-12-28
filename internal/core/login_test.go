@@ -49,7 +49,7 @@ steps:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.reg.SaveProjectSettings("app", map[string]any{"strict": true}, ps.Hash); err != nil {
+	if _, err := e.reg.SaveProjectSettings("app", map[string]any{"strict": true, "runtime": "codex"}, ps.Hash); err != nil {
 		t.Fatal(err)
 	}
 	run := e.startRun("ship", nil)
@@ -64,7 +64,7 @@ steps:
 	if !strings.HasPrefix(s.Project, "prj_") {
 		t.Errorf("project %q, want its id", s.Project)
 	}
-	if !s.Strict || s.Login == nil || *s.Login != want {
+	if s.Runtime != "claude-code" || !s.Strict || s.Login == nil || *s.Login != want {
 		t.Errorf("strict %v, login %+v", s.Strict, s.Login)
 	}
 }
@@ -86,7 +86,7 @@ steps:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.reg.SaveProjectSettings("app", map[string]any{"strict": true}, ps.Hash); err != nil {
+	if _, err := e.reg.SaveProjectSettings("app", map[string]any{"strict": true, "runtime": "codex"}, ps.Hash); err != nil {
 		t.Fatal(err)
 	}
 	run := e.startRun("ship", nil)

@@ -384,7 +384,19 @@ func main() {
 					map[string]any{"group": "older", "name": "Older", "options": []any{map[string]any{"value": "slow-0", "name": "Slow 0"}}},
 				}},
 			}})
-		case "session/set_config_option", "session/close":
+		case "session/set_config_option", "session/set_mode":
+			var p struct{ ConfigID, Value, ModeID string }
+			_ = json.Unmarshal(m.Params, &p)
+			mode := p.ModeID
+			if p.ConfigID == "mode" {
+				mode = p.Value
+			}
+			if mode != "" && mode == os.Getenv("FAKE_REJECT_MODE") && mode == os.Getenv("INITIAL_AGENT_MODE") {
+				send(msg{ID: m.ID, Error: json.RawMessage(`{"code":-32602,"message":"mode unavailable"}`)})
+				continue
+			}
+			reply(m.ID, map[string]any{})
+		case "session/close":
 			reply(m.ID, map[string]any{})
 		case "session/prompt":
 			var p struct {
