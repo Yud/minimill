@@ -43,7 +43,7 @@ One hue, one meaning:
 | Danger | `--bad`, `--negative` | Failed, errors, destructive buttons |
 | Needs you | `--you` (amber) | Needs-you badge, questions, `ask_human` |
 | Running | `--live` (teal) | Running badge, live dot, the current step |
-| Project | `--project` (gold) | The project name in Home's Running rows |
+| Highlight in muted text | `--project` (gold) | The project name in Home's Running rows, an event's trigger count on a connector's page |
 | Neutral status | `--muted` | Not reached, cancelled, skipped |
 
 - **Step kinds** use `--kind-*`, never a status hue.

@@ -297,6 +297,7 @@ test('7. two tickets at once', async () => {
   // Testing the trigger fetches the new task: Test on its row.
   const t = tickets[0]!
   await page.goto(`${daemon!.url}/connectors/asana?project=${t.app}`)
+  await page.getByText('asana.task.assigned', { exact: true }).click()
   const row = page.locator('.trigger', { hasText: `on ${t.app}` })
   await row.getByRole('button', { name: /actions/i }).click()
   await page.getByRole('menuitem', { name: 'Test' }).click()
