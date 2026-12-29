@@ -69,7 +69,7 @@ const warningsOf = (w: WorkflowInfo) => (w.problems ?? []).filter((p) => p.Warni
 <style scoped>
 .wf {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: var(--space-4);
   padding: var(--space-4) var(--space-5);
 }
