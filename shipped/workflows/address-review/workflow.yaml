@@ -12,7 +12,7 @@ inputs:
   reviewer: { type: string, default: "", description: "Who asked for changes, such as the event's author. Given, the run ends with not_needed when they no longer ask, such as when they approved since" }
 
 vars:
-  test_rounds: 2
+  test_rounds: { default: 2, description: "How many times to fix and retest before asking you" }
 
 outcomes:
   addressed: succeeded

@@ -13,7 +13,7 @@ inputs:
   sha: { type: string, required: true, description: "The commit CI failed on" }
 
 vars:
-  test_rounds: 2
+  test_rounds: { default: 2, description: "How many times to fix and retest before asking you" }
 
 outcomes:
   fixed: succeeded

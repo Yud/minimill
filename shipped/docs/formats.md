@@ -28,3 +28,21 @@ changes:
 - `what`: what changed.
 - `fix`: how to fix an old file.
 - `new_meaning`: optional. `true` if the field still loads but means something else.
+
+## Workflow inputs and vars
+
+Enum inputs can mix strings and maps in `values`. Each map needs a string `value` and can include a `label` and `description`. The form uses the value as the label when none is given. If any choice has a description, the form shows radio buttons. An input with a default has no empty choice.
+
+Workflow vars can be plain values or maps with `default` and an optional `description`. The description appears on the start form. Only maps with a `default` key and no keys besides `default` and `description` use this form. Other maps are plain values. Overrides in settings still use plain values.
+
+```yaml
+inputs:
+  interface:
+    type: enum
+    default: none
+    values:
+      - { value: none, label: None, description: "Only its own events and actions" }
+      - { value: tracker, label: Tracker, description: "Provides tickets to workflows" }
+vars:
+  test_rounds: { default: 3, description: "How many times to fix and retest before asking you" }
+```

@@ -13,7 +13,12 @@
     "inputs": { "$ref": "#/$defs/inputs" },
     "vars": {
       "type": "object",
-      "propertyNames": { "$ref": "#/$defs/id" }
+      "propertyNames": { "$ref": "#/$defs/id" },
+      "additionalProperties": {
+        "description": "A plain value, or a map with default and an optional description for the start form.",
+        "if": { "type": "object", "required": ["default"], "propertyNames": { "enum": ["default", "description"] } },
+        "then": { "properties": { "description": { "type": "string" } } }
+      }
     },
     "workspace": {
       "type": "object",
@@ -53,7 +58,25 @@
           "type": { "enum": ["string", "number", "boolean", "enum", "object"] },
           "required": { "type": "boolean" },
           "description": { "type": "string" },
-          "values": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+          "values": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "anyOf": [
+                { "type": "string" },
+                {
+                  "type": "object",
+                  "required": ["value"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "value": { "type": "string" },
+                    "label": { "type": "string" },
+                    "description": { "type": "string" }
+                  }
+                }
+              ]
+            }
+          },
           "default": {}
         }
       }
