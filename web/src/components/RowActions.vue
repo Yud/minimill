@@ -1,7 +1,5 @@
 <script setup lang="ts">
-// A list row's actions (guides/gui.md): at most one visible
-// secondary button (the default slot), the rest in a "More" menu on Reka
-// UI's DropdownMenu. Destructive actions live in the menu.
+// A list row's actions, shown as icons or in a More menu.
 import { MoreHorizontal } from 'lucide-vue-next'
 import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuSeparator, DropdownMenuTrigger } from 'reka-ui'
 import type { Component } from 'vue'
@@ -17,7 +15,7 @@ export interface RowAction {
   onSelect: () => void
 }
 
-const props = defineProps<{ items: RowAction[]; label: string }>()
+const props = defineProps<{ items: RowAction[]; label: string; inline?: boolean }>()
 const safe = () => props.items.filter((a) => !a.danger)
 const risky = () => props.items.filter((a) => a.danger)
 </script>
@@ -25,7 +23,14 @@ const risky = () => props.items.filter((a) => a.danger)
 <template>
   <div class="row-actions" @click.stop>
     <slot />
-    <DropdownMenuRoot v-if="items.length">
+    <template v-if="inline">
+      <Tip v-for="a in items" :key="a.label" :text="a.reason || a.label">
+        <button type="button" class="icon" :aria-label="`${a.label} ${label}`" :disabled="a.disabled" @click="a.onSelect">
+          <component :is="a.icon" :size="16" aria-hidden="true" />
+        </button>
+      </Tip>
+    </template>
+    <DropdownMenuRoot v-else-if="items.length">
       <Tip text="More actions">
         <DropdownMenuTrigger class="icon" :aria-label="`More actions for ${label}`">
           <MoreHorizontal :size="16" aria-hidden="true" />

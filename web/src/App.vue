@@ -3,9 +3,9 @@ import { Check, Menu, Monitor, Moon, Sun, X } from 'lucide-vue-next'
 import { DropdownMenuContent, DropdownMenuItemIndicator, DropdownMenuPortal, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuRoot, DropdownMenuTrigger } from 'reka-ui'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { api, unauthorized, type Project } from './api'
+import { api, unauthorized } from './api'
 import { changeCounts, refreshChangeCounts } from './changes'
-import { currentProject, isProjectPage, pickProject } from './project'
+import { currentProject, isProjectPage, knownProjects, pickProject } from './project'
 import ChiefDrawer from './components/ChiefDrawer.vue'
 import ProjectSwitcher from './components/ProjectSwitcher.vue'
 import Toaster from './components/Toaster.vue'
@@ -31,7 +31,6 @@ async function checkSetup() {
 // The Needs you count in the sidebar, kept live; and how many files wait
 // to be accepted in the chosen project, looked at again when you come back.
 const needsYou = ref(0)
-const projects = ref<Project[]>([])
 useLive(async () => {
   const r = await api.inbox({ status: 'open' })
   needsYou.value = r.data.length
@@ -40,13 +39,12 @@ useLive(async () => {
 // The project the switcher shows.
 const shown = computed(() => {
   const fromPage = isProjectPage(route.path) ? String(route.query.project ?? '') : ''
-  return pickProject(fromPage, currentProject.value, projects.value, true)
+  return pickProject(fromPage, currentProject.value, knownProjects.value, true)
 })
 const changes = computed(() => changeCounts.value[shown.value] ?? 0)
 async function countChanges() {
   try {
-    projects.value = (await api.projects()).data
-    await refreshChangeCounts(projects.value)
+    await refreshChangeCounts((await api.projects()).data)
   } catch {
     // the sidebar count is a hint; the page shows errors
   }

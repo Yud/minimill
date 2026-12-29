@@ -113,3 +113,41 @@ it('browses one source at a time and reconfirms an import after a conflict', asy
     w.unmount()
   }
 })
+
+it('shows run totals and expands the workflows that use a child', async () => {
+  const source = { origin: 'project', path: 'workflows' }
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url === '/api/projects') return Response.json([{ id: 'app', name: 'App' }])
+    if (url.endsWith('/workflows')) return Response.json([
+      { name: 'fix', source, startable: true, runs: 8 },
+      { name: 'check', source, startable: false, used_by: ['fix', 'review'] },
+    ])
+    return Response.json([])
+  }))
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/workflows', component: WorkflowsView },
+      { path: '/workflows/edit', component: { template: '<div />' } },
+      { path: '/start', component: { template: '<div />' } },
+    ],
+  })
+  await router.push('/workflows?project=app&tab=main')
+  const w = mount(WorkflowsView, { global: { plugins: [router] } })
+
+  try {
+    await flushPromises()
+    expect(w.get('.runs-header').text()).toContain('Runs')
+    expect(w.get('.wf [aria-label="8 runs"]').text()).toBe('8')
+    await router.push('/workflows?project=app&tab=children')
+    await flushPromises()
+    expect(w.text()).toContain('Child workflows run only as a step of another workflow.')
+    const users = w.get('.used-by button')
+    expect(users.text()).toContain('Used by 2 workflows')
+    await users.trigger('click')
+    expect(w.findAll('.used-by a').map((a) => a.text())).toEqual(['fix', 'review'])
+    expect(router.currentRoute.value.path).toBe('/workflows')
+  } finally {
+    w.unmount()
+  }
+})

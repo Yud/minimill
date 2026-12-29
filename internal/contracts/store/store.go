@@ -273,10 +273,11 @@ type ResourceFilter struct {
 
 // NewRun is a run being created.
 type NewRun struct {
-	ID       RunID
-	Project  string
-	Workflow string
-	Inputs   json.RawMessage
+	ID         RunID
+	Project    string
+	Workflow   string
+	WorkflowID string
+	Inputs     json.RawMessage
 	// Definition is the frozen run definition, opaque to the Store.
 	Definition json.RawMessage
 	// Versions maps each workflow, shared step and agent file used to the
@@ -335,6 +336,7 @@ type RunEnd struct {
 type ReadModel interface {
 	Run(ctx context.Context, id RunID) (Run, error)
 	Runs(ctx context.Context, f RunFilter) ([]Run, error)
+	WorkflowRunCounts(ctx context.Context, project string) (map[string]int, error)
 	Definition(ctx context.Context, id RunID) (Definition, error)
 	Steps(ctx context.Context, id RunID) ([]Step, error)
 	Attempts(ctx context.Context, step StepID) ([]Attempt, error)

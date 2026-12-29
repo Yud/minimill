@@ -416,6 +416,8 @@ export interface AgentEdit {
 
 export interface WorkflowInfo {
   name: string
+  runs?: number
+  used_by?: string[]
   id?: string
   description?: string
   source: { origin: Origin; path: string }

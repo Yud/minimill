@@ -51,6 +51,13 @@ func (s *Store) CreateRun(ctx context.Context, q contract.Querier, r contract.Ne
 		string(r.ID), string(orEmptyObject(r.Definition)), string(versions)); err != nil {
 		return err
 	}
+	if r.WorkflowID != "" {
+		if _, err := q.Exec(ctx, `INSERT INTO workflow_run_counts (project, workflow, runs)
+			VALUES (?, ?, 1) ON CONFLICT (project, workflow) DO UPDATE SET runs = runs + 1`,
+			r.Project, r.WorkflowID); err != nil {
+			return err
+		}
+	}
 	if err := openSpan(ctx, q, r.ID, 0, 0, contract.SpanQueued, r.At); err != nil {
 		return err
 	}

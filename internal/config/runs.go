@@ -82,6 +82,7 @@ func (r *Registry) Workflows(project string) ([]contract.WorkflowInfo, error) {
 	if err != nil {
 		return nil, err
 	}
+	users := r.workflowUsers(tiers)
 	seen := map[string]bool{}
 	var out []contract.WorkflowInfo
 	for _, t := range tiers {
@@ -100,6 +101,7 @@ func (r *Registry) Workflows(project string) ([]contract.WorkflowInfo, error) {
 			info := r.info(tiers, e.Name(), settings)
 			info.Source = contract.Source{Origin: t.Origin, Path: folderPath(t, e.Name())}
 			info.Changes = r.changesFor(p, e.Name(), changes)
+			info.UsedBy = users[info.Name]
 			out = append(out, info)
 		}
 	}
@@ -113,7 +115,7 @@ func (r *Registry) Workflows(project string) ([]contract.WorkflowInfo, error) {
 			if b, err := os.ReadFile(filepath.Join(c.Path, "workflow.yaml")); err == nil {
 				id = fileID(string(b))
 			}
-			out = append(out, contract.WorkflowInfo{Name: c.Name, ID: id, Source: contract.Source{Origin: c.Origin, Path: c.Path}, Problems: c.Problems, Changes: []contract.Change{c}})
+			out = append(out, contract.WorkflowInfo{Name: c.Name, ID: id, Source: contract.Source{Origin: c.Origin, Path: c.Path}, Problems: c.Problems, Changes: []contract.Change{c}, UsedBy: users[c.Name]})
 		}
 	}
 	// The New connector form uses the binary's workflow.
