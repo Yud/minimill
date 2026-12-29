@@ -74,6 +74,13 @@ onMounted(() => {
   window.addEventListener('focus', countChanges)
 })
 onUnmounted(() => window.removeEventListener('focus', countChanges))
+
+// A new address makes a new page, except where the page follows its own
+// address: Home's tab and pages, and the Workflows tabs of one project.
+const pageKey = computed(() => {
+  if (route.path === '/') return '/'
+  return route.path === '/workflows' ? `/workflows/${route.query.project ?? ''}` : route.fullPath
+})
 </script>
 
 <template>
@@ -141,7 +148,7 @@ onUnmounted(() => window.removeEventListener('focus', countChanges))
       <div v-if="unauthorized" class="banner bad locked">
         This page isn't logged in to Minimill. Open it with <code>minimill ui</code>, which passes the daemon's token.
       </div>
-      <RouterView v-else :key="route.path === '/workflows' ? `/workflows/${route.query.project ?? ''}` : route.fullPath" />
+      <RouterView v-else :key="pageKey" />
     </main>
     <ChiefDrawer v-if="chiefOpen && !unauthorized && route.path !== '/setup'" class="chief" @close="toggleChief(false)" />
   </div>

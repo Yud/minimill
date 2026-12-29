@@ -88,3 +88,16 @@ it('folds the problems of a workflow an update broke', async () => {
   await flushPromises()
   expect(router.currentRoute.value.query).toEqual({ project: 'prj_a', name: 'ship' })
 })
+
+it('shows the runs done in the last 24 hours 25 at a time', async () => {
+  const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString()
+  const runs = Array.from({ length: 30 }, (_, i) => ({ id: `r${i + 1}`, title: `Run ${i + 1}`, workflow: 'ship', project: 'prj_a', status: 'succeeded', created_at: ago(i + 2), ended_at: ago(i + 1) }))
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => Response.json(url.startsWith('/api/runs') ? runs : [])))
+  const { w, router } = await home()
+  expect(w.findAll('table.done tbody tr')).toHaveLength(25)
+  expect(w.text()).toContain('1–25 of 30')
+  await w.findAll('button').find((b) => b.attributes('aria-label') === 'Next page')!.trigger('click')
+  await flushPromises()
+  expect(w.findAll('table.done tbody tr')).toHaveLength(5)
+  expect(router.currentRoute.value.query).toEqual({ page: '2' })
+})
