@@ -565,6 +565,7 @@ onMounted(async () => {
             label="Keep run data"
             info="Counted from when the run ended. A workspace with work that was never pushed isn't deleted unasked: Minimill asks in your inbox. Branches and pull requests on the remote are never touched."
             custom-label="Use custom (days)"
+            wide
             forever-label="Keep forever"
             default-value="4 weeks"
             :error="invalid.keepDays"

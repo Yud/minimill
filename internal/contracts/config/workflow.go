@@ -393,6 +393,7 @@ type WorkflowInfo struct {
 	// Changes are files this workflow uses that changed since you accepted
 	// them, including the workflow itself. Runs use the accepted versions.
 	Changes []Change `json:"changes,omitempty"`
+	UsedBy  []string `json:"used_by,omitempty"`
 }
 
 // RunSnapshot is everything a run is frozen with when it starts.

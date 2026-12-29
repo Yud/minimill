@@ -445,10 +445,20 @@ func (s *Server) workflows(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	if infos == nil {
-		infos = []configc.WorkflowInfo{}
+	counts, err := s.o.Read.WorkflowRunCounts(r.Context(), s.projectID(r.PathValue("project")))
+	if err != nil {
+		s.fail(w, err)
+		return
 	}
-	writeJSON(w, http.StatusOK, infos)
+	type workflowRow struct {
+		configc.WorkflowInfo
+		Runs int `json:"runs"`
+	}
+	rows := make([]workflowRow, 0, len(infos))
+	for _, info := range infos {
+		rows = append(rows, workflowRow{WorkflowInfo: info, Runs: counts[info.ID]})
+	}
+	writeJSON(w, http.StatusOK, rows)
 }
 
 // workflow opens a workflow's folder for the editor.

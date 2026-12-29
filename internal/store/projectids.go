@@ -27,6 +27,14 @@ func (s *Store) ProjectsByID(ctx context.Context, ids map[string]string) (int64,
 				}
 				changed += n
 			}
+			if _, err := q.Exec(ctx, `INSERT INTO workflow_run_counts (project, workflow, runs)
+				SELECT ?, workflow, runs FROM workflow_run_counts WHERE project = ?
+				ON CONFLICT (project, workflow) DO UPDATE SET runs = workflow_run_counts.runs + excluded.runs`, id, name); err != nil {
+				return err
+			}
+			if _, err := q.Exec(ctx, `DELETE FROM workflow_run_counts WHERE project = ?`, name); err != nil {
+				return err
+			}
 		}
 		return nil
 	})

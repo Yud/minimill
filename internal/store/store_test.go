@@ -560,3 +560,40 @@ func TestQueueStep(t *testing.T) {
 		t.Errorf("events: %s %s", events[n-2].Type, events[n-1].Type)
 	}
 }
+
+func TestWorkflowRunCounts(t *testing.T) {
+	ctx := context.Background()
+	s, c := openTest(t), newClock()
+	// Simulate retained history from before the counts table was added.
+	tx(t, s, func(q contract.Querier) error {
+		return s.CreateRun(ctx, q, contract.NewRun{
+			ID: "old", Project: "prj_app", Workflow: "before-rename", At: c.next(),
+			Definition: json.RawMessage(`{"workflows":{"before-rename":{"id":"wf_fix"}}}`),
+		})
+	})
+	tx(t, s, func(q contract.Querier) error {
+		if _, err := q.Exec(ctx, "DROP TABLE workflow_run_counts"); err != nil {
+			return err
+		}
+		_, err := q.Exec(ctx, "DELETE FROM minimill_migrations WHERE version = 19")
+		return err
+	})
+	if err := migrate(ctx, s.read.db); err != nil {
+		t.Fatal(err)
+	}
+	tx(t, s, func(q contract.Querier) error {
+		return s.CreateRun(ctx, q, contract.NewRun{
+			ID: "new", Project: "prj_app", Workflow: "after-rename", WorkflowID: "wf_fix", At: c.next(),
+		})
+	})
+	tx(t, s, func(q contract.Querier) error {
+		if err := s.EndRun(ctx, q, "old", contract.RunEnd{Status: contract.RunSucceeded}, c.next()); err != nil {
+			return err
+		}
+		return s.DeleteRun(ctx, q, "old")
+	})
+	counts, err := s.ReadModel().WorkflowRunCounts(ctx, "prj_app")
+	if err != nil || counts["wf_fix"] != 2 {
+		t.Fatalf("run counts after deletion: %v, %v", counts, err)
+	}
+}

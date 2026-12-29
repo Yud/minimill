@@ -18,12 +18,11 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, type Project } from '../api'
 import { changeCounts, hasChanges, refreshChangeCounts } from '../changes'
-import { currentProject, isProjectPage, pickProject, setCurrentProject } from '../project'
+import { currentProject, isProjectPage, knownProjects as projects, pickProject, setCurrentProject } from '../project'
 import AddProjectDialog from './AddProjectDialog.vue'
 
 const route = useRoute()
 const router = useRouter()
-const projects = ref<Project[]>([])
 const adding = ref(false)
 
 // What the switcher shows: the page's project where the page is about one,
@@ -36,8 +35,7 @@ const shownProject = computed(() => projects.value.find((p) => p.id === shown.va
 
 async function load() {
   try {
-    projects.value = (await api.projects()).data
-    await refreshChangeCounts(projects.value)
+    await refreshChangeCounts((await api.projects()).data)
   } catch {
     // the pages show errors
   }

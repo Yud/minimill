@@ -105,7 +105,7 @@ Underlined tabs for page sections. A segmented control (Reka ToggleGroup) only f
 
 - The whole row links to the item's page, with a hover background and a pointer cursor. Except Home's Running rows: only their Open button does.
 - Line 1: title (sans, `--text-base`, 500) and chips. Line 2: description. Line 3: path or meta (mono, `--text-sm`).
-- On the right: at most one visible secondary button; the rest in `RowActions` (a "⋯" menu). Destructive actions live in the menu, never as the visible button.
+- On Projects, Workflows and Agents, show row actions as icons on the right with `RowActions` in inline mode. Give each icon a tooltip and an accessible label. Ask for confirmation before removing or deleting an item. Other lists can use the More actions menu.
 
 ### Tables
 

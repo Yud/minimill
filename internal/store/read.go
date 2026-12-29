@@ -37,6 +37,24 @@ func (m *readModel) Run(ctx context.Context, id contract.RunID) (contract.Run, e
 	return run, err
 }
 
+func (m *readModel) WorkflowRunCounts(ctx context.Context, project string) (map[string]int, error) {
+	rows, err := m.db.QueryContext(ctx, `SELECT workflow, runs FROM workflow_run_counts WHERE project = ?`, project)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	counts := map[string]int{}
+	for rows.Next() {
+		var workflow string
+		var count int
+		if err := rows.Scan(&workflow, &count); err != nil {
+			return nil, err
+		}
+		counts[workflow] = count
+	}
+	return counts, rows.Err()
+}
+
 func (m *readModel) Runs(ctx context.Context, f contract.RunFilter) ([]contract.Run, error) {
 	var where []string
 	var args []any

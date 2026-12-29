@@ -5,7 +5,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { applied } from '../chief'
 import { api, ApiError, type AgentInfo, type Project } from '../api'
-import { Bot, Copy, Trash2 } from 'lucide-vue-next'
+import { Bot, Copy, Pencil, Trash2 } from 'lucide-vue-next'
 import { CollapsibleContent, CollapsibleRoot, CollapsibleTrigger, TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import EmptyState from '../components/EmptyState.vue'
@@ -134,9 +134,10 @@ onUnmounted(() => window.removeEventListener('focus', onFocus))
                 <li v-for="(p, i) in a.problems" :key="i" :class="p.Warning ? 'faint' : 'error'">{{ p.Field ? `${p.Field}: ` : '' }}{{ p.Message }}</li>
               </ul>
             </div>
-            <RowActions
+            <RowActions inline
               :label="a.name"
               :items="[
+                { label: 'Edit', icon: Pencil, onSelect: () => edit(a) },
                 { label: 'Duplicate', icon: Copy, onSelect: () => duplicate(a) },
                 {
                   label: 'Delete',
@@ -145,9 +146,7 @@ onUnmounted(() => window.removeEventListener('focus', onFocus))
                   onSelect: () => (deleting = a),
                 },
               ]"
-            >
-              <button @click="edit(a)">Edit</button>
-            </RowActions>
+            />
           </div>
         </div>
       </TabsContent>

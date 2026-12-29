@@ -2,7 +2,7 @@
 // Projects: the repos Minimill works on. Add one, see where each lives and
 // what starts runs on it, open its pages, rename it, or remove it. The
 // sidebar's switcher chooses the one you're working on.
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, type Project, type Trigger } from '../api'
 import AddProjectDialog from '../components/AddProjectDialog.vue'
@@ -11,10 +11,10 @@ import EmptyState from '../components/EmptyState.vue'
 import PageHeader from '../components/PageHeader.vue'
 import RowActions from '../components/RowActions.vue'
 import { FolderGit2, Pencil, Trash2 } from 'lucide-vue-next'
-import { currentProject, setCurrentProject } from '../project'
+import { currentProject, knownProjects as projects, pickProject, rememberProjects, setCurrentProject } from '../project'
 
 const router = useRouter()
-const projects = ref<Project[]>([])
+const activeProject = computed(() => pickProject('', currentProject.value, projects.value, true))
 const triggers = ref<Trigger[]>([])
 const loaded = ref(false)
 const error = ref<string>()
@@ -27,7 +27,7 @@ const renaming = ref<{ id: string; name: string; error?: string; busy?: boolean 
 async function load() {
   error.value = undefined
   try {
-    projects.value = (await api.projects()).data
+    await api.projects()
     triggers.value = (await api.triggers().catch(() => ({ data: { triggers: [] as Trigger[] } }))).data.triggers
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
@@ -58,9 +58,9 @@ async function saveRename() {
   r.busy = true
   r.error = undefined
   try {
-    await api.renameProject(r.id, r.name.trim())
+    const { data: renamed } = await api.renameProject(r.id, r.name.trim())
+    rememberProjects(projects.value.map((p) => p.id === renamed.id ? renamed : p))
     renaming.value = undefined
-    await load()
   } catch (e) {
     r.error = e instanceof Error ? e.message : String(e)
   } finally {
@@ -94,7 +94,7 @@ onMounted(load)
           </form>
           <div v-else class="title">
             <span class="name">{{ p.name }}</span>
-            <span v-if="p.id === currentProject" class="badge">Current</span>
+            <span v-if="p.id === activeProject" class="badge">Current</span>
           </div>
           <p v-if="renaming?.id === p.id && renaming.error" class="error small">{{ renaming.error }}</p>
           <p class="mono faint">{{ p.path }}</p>
@@ -108,15 +108,13 @@ onMounted(load)
             <RouterLink :to="{ path: '/connectors', query: q(p) }" @click="setCurrentProject(p.id)">{{ triggerCount(p) }} {{ triggerCount(p) === 1 ? 'trigger' : 'triggers' }}</RouterLink>
           </nav>
         </div>
-        <RowActions
+        <RowActions inline
           :label="p.name"
           :items="[
             { label: 'Rename', icon: Pencil, disabled: renaming?.id === p.id, onSelect: () => (renaming = { id: p.id, name: p.name }) },
             { label: 'Remove', icon: Trash2, danger: true, onSelect: () => (removing = p) },
           ]"
-        >
-          <button v-if="!p.broken && p.id !== currentProject" @click="setCurrentProject(p.id)">Work on this</button>
-        </RowActions>
+        />
       </div>
     </div>
 

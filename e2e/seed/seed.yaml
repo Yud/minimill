@@ -78,6 +78,8 @@ workflows:
           - id: check
             shell: sh -c "$CHECK"
             env: { CHECK: "{{ inputs.check }}" }
+          - id: verify
+            uses: seed-child
       schemas/work.json: |
         {
           "type": "object",
@@ -94,6 +96,15 @@ workflows:
             }
           }
         }
+
+  - name: seed-child
+    files:
+      workflow.yaml: |
+        name: seed-child
+        description: "Preview seed: a child workflow used by seed-task."
+        steps:
+          - id: verify
+            shell: echo verified
 
   # Ends with a notice (notify:), so Home and the run page show one.
   - name: seed-notice

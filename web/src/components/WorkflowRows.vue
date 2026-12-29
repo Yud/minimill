@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Search, Workflow } from 'lucide-vue-next'
+import { CollapsibleContent, CollapsibleRoot, CollapsibleTrigger } from 'reka-ui'
 import type { WorkflowInfo } from '../api'
 import EmptyState from './EmptyState.vue'
 import Pager from './Pager.vue'
@@ -14,6 +15,8 @@ defineProps<{
   empty: string
   filtered: boolean
   editable?: boolean
+  showRuns?: boolean
+  showUsers?: boolean
   scope: string
 }>()
 const emit = defineEmits<{ 'update:page': [page: number]; edit: [workflow: WorkflowInfo] }>()
@@ -24,7 +27,11 @@ const warningsOf = (w: WorkflowInfo) => (w.problems ?? []).filter((p) => p.Warni
   <Pager :page="page" :total="total" @update:page="(p) => emit('update:page', p)">
     <div class="card list">
       <EmptyState v-if="!total" :icon="filtered ? Search : Workflow" :text="filtered ? 'Nothing matches the search' : empty" />
-      <div v-for="w in items" :key="w.name" class="row wf" :class="{ 'row-link': editable }" @click="emit('edit', w)">
+      <div v-if="showRuns && total" class="row wf runs-header">
+        <span>Workflow</span>
+        <span class="runs">Runs</span>
+      </div>
+      <div v-for="w in items" :key="w.name" class="row wf" :class="{ 'row-link': editable, 'with-runs': showRuns }" @click="emit('edit', w)">
         <div class="main">
           <div class="title">
             <span class="name">{{ w.name }}</span>
@@ -37,7 +44,22 @@ const warningsOf = (w: WorkflowInfo) => (w.problems ?? []).filter((p) => p.Warni
           <ProblemList :problems="errorsOf(w).map((p) => (p.Field ? `${p.Field}: ${p.Message}` : p.Message))" />
           <WarningList :scope="`${scope}/${w.name}`" :warnings="warningsOf(w)" />
           <p class="faint mono path">{{ w.source.path }}</p>
+          <CollapsibleRoot v-if="showUsers" class="used-by faint" @click.stop>
+            <CollapsibleTrigger v-if="w.used_by?.length" class="quiet used-by-trigger">
+              <span class="chev" aria-hidden="true">▸</span>
+              Used by {{ w.used_by.length }} workflow{{ w.used_by.length !== 1 ? 's' : '' }}
+            </CollapsibleTrigger>
+            <p v-else>Used by 0 workflows</p>
+            <CollapsibleContent>
+              <ul>
+                <li v-for="name in w.used_by" :key="name">
+                  <RouterLink :to="{ path: '/workflows/edit', query: { project: scope, name } }">{{ name }}</RouterLink>
+                </li>
+              </ul>
+            </CollapsibleContent>
+          </CollapsibleRoot>
         </div>
+        <span v-if="showRuns" class="runs" :aria-label="`${w.runs ?? 0} runs`">{{ w.runs ?? 0 }}</span>
         <slot :workflow="w" />
       </div>
     </div>
@@ -50,6 +72,43 @@ const warningsOf = (w: WorkflowInfo) => (w.problems ?? []).filter((p) => p.Warni
   align-items: flex-start;
   gap: var(--space-4);
   padding: var(--space-4) var(--space-5);
+}
+.with-runs,
+.runs-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) calc(2 * var(--control)) calc(3 * var(--control) + 2 * var(--space-2));
+}
+.runs-header {
+  padding-block: var(--space-2);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.runs {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.with-runs :deep(.row-actions) {
+  justify-self: end;
+}
+.used-by p,
+.used-by ul {
+  margin: var(--space-1) 0 0;
+}
+.used-by ul {
+  padding-left: var(--space-4);
+}
+.used-by-trigger {
+  height: auto;
+  padding: 0;
+  color: inherit;
+  font-weight: 400;
+}
+.chev {
+  font-size: var(--text-xs);
+}
+.used-by-trigger[data-state='open'] .chev {
+  transform: rotate(90deg);
 }
 .main {
   flex: 1;

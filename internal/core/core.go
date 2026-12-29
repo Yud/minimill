@@ -127,10 +127,12 @@ func (c *Core) wait(item int64) <-chan corec.Answer {
 	return ch
 }
 
-func (c *Core) stopWaiting(item int64) {
+func (c *Core) stopWaiting(item int64, answers <-chan corec.Answer) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	delete(c.waiters, item)
+	if c.waiters[item] == answers {
+		delete(c.waiters, item)
+	}
 }
 
 var _ corec.Core = (*Core)(nil)
@@ -256,7 +258,8 @@ func (c *Core) StartRun(ctx context.Context, req corec.StartRun) (string, error)
 	// One that continues a work item's PR needs the work item and its
 	// branch: a trigger on the PR gives it, or
 	// you pick it in the start form.
-	if root := snap.Workflows[snap.Workflow]; root != nil && root.Workspace == workspaceWorkItem {
+	root := snap.Workflows[snap.Workflow]
+	if root != nil && root.Workspace == workspaceWorkItem {
 		if req.WorkItem == "" {
 			return "", fmt.Errorf("%w: %s continues a PR's branch, so it needs the work item whose PR it continues", corec.ErrInvalid, snap.Workflow)
 		}
@@ -282,6 +285,10 @@ func (c *Core) StartRun(ctx context.Context, req corec.StartRun) (string, error)
 	if err != nil {
 		return "", err
 	}
+	var workflowID string
+	if root != nil {
+		workflowID = root.ID
+	}
 	// The run and its DBOS workflow are created in one transaction, so
 	// neither exists without the other.
 	tx, err := c.o.DB.BeginTx(ctx, nil)
@@ -291,14 +298,14 @@ func (c *Core) StartRun(ctx context.Context, req corec.StartRun) (string, error)
 	defer tx.Rollback()
 	if err := c.o.Store.CreateRun(ctx, sqlQuerier{tx}, store.NewRun{
 		ID: store.RunID(id), Project: snap.Project.ID, Workflow: snap.Workflow,
-		Inputs: inputs, Definition: def, Versions: snap.Versions,
+		WorkflowID: workflowID, Inputs: inputs, Definition: def, Versions: snap.Versions,
 		WorkItem: req.WorkItem, Trigger: req.Trigger, At: time.Now(),
 	}); err != nil {
 		return "", err
 	}
 	// The first run on a work item owns it, and its end closes it, unless it only continues a
 	// PR someone else's work item has.
-	if root := snap.Workflows[snap.Workflow]; req.WorkItem != "" && root != nil && root.Workspace != workspaceWorkItem {
+	if req.WorkItem != "" && root != nil && root.Workspace != workspaceWorkItem {
 		if err := c.o.Store.SetWorkItemOwner(ctx, sqlQuerier{tx}, req.WorkItem, store.RunID(id)); err != nil {
 			return "", err
 		}

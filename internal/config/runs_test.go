@@ -221,6 +221,9 @@ func TestWorkflowsList(t *testing.T) {
 	if byName["test-loop"].Startable {
 		t.Error("a workflow without a workspace isn't startable")
 	}
+	if got := strings.Join(byName["test-loop"].UsedBy, ","); got != "fix" {
+		t.Errorf("test-loop used by %q, want fix", got)
+	}
 	// A new workflow is listed for review, with its problems and its id,
 	// and can't be started.
 	if b := byName["broken"]; b.Startable || b.ID != "wf_broken" || len(b.Problems.Errors()) == 0 || len(b.Changes) != 1 || b.Changes[0].State != contract.ChangeNew {

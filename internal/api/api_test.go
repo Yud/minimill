@@ -126,6 +126,13 @@ func (f *fakeRead) Runs(_ context.Context, _ store.RunFilter) ([]store.Run, erro
 	r, _ := f.Run(context.Background(), "run1")
 	return []store.Run{r}, nil
 }
+func (f *fakeRead) WorkflowRunCounts(_ context.Context, project string) (map[string]int, error) {
+	if project == "prj_aaaaaaaaaaaaaaaa" {
+		return map[string]int{"wf_ticket": 8}, nil
+	}
+	return nil, nil
+}
+
 func (f *fakeRead) Definition(context.Context, store.RunID) (store.Definition, error) {
 	return store.Definition{Definition: json.RawMessage(`{"workflow":"ticket-to-pr"}`)}, nil
 }
@@ -469,7 +476,10 @@ func (fakeConfig) ProjectEnvFile(p configc.Project) string {
 	return "/home/.minimill/projects/" + p.ID + "/.env"
 }
 func (fakeConfig) Workflows(string) ([]configc.WorkflowInfo, error) {
-	return []configc.WorkflowInfo{{Name: "ticket-to-pr", Startable: true}}, nil
+	return []configc.WorkflowInfo{
+		{Name: "ticket-to-pr", ID: "wf_ticket", Startable: true},
+		{Name: "test-and-fix", UsedBy: []string{"ticket-to-pr"}},
+	}, nil
 }
 
 type dirArtifacts struct{ root string }
@@ -1220,6 +1230,9 @@ func TestImportEndpoints(t *testing.T) {
 
 func TestWorkflowEndpoints(t *testing.T) {
 	e := newEnv(t, nil)
+	if b := readBody(t, e.do("GET", "/api/projects/app/workflows", "")); !strings.Contains(b, `"runs":8`) || !strings.Contains(b, `"used_by":["ticket-to-pr"]`) {
+		t.Errorf("list: %s", b)
+	}
 	if b := readBody(t, e.do("GET", "/api/projects/app/workflows/ticket-to-pr", "")); !strings.Contains(b, `"hash":"sha256:w"`) || !strings.Contains(b, `"path":"workflow.yaml"`) {
 		t.Errorf("open: %s", b)
 	}

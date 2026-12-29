@@ -517,16 +517,24 @@ func (h *agentHost) AskHuman(ctx context.Context, q agent.Question) (agent.Answe
 	r := h.r
 	body, _ := json.Marshal(map[string]any{"agent": true, "question": q.Question, "choices": q.Choices, "handoff": q.Handoff})
 	var item store.InboxID
-	if err := r.c.o.Store.Tx(ctx, func(tq store.Querier) error {
-		var err error
-		item, err = r.c.o.Store.WaitStep(ctx, tq, r.run, h.step, h.attempt, store.InboxRequest{Kind: store.InboxQuestion, Title: questionTitle(q), Body: body}, time.Now())
-		return err
-	}); err != nil {
+	var answers <-chan corec.Answer
+	err := r.c.o.Store.Tx(ctx, func(tq store.Querier) error {
+		id, err := r.c.o.Store.WaitStep(ctx, tq, r.run, h.step, h.attempt, store.InboxRequest{Kind: store.InboxQuestion, Title: questionTitle(q), Body: body}, time.Now())
+		if err != nil {
+			return err
+		}
+		item = id
+		// Register before the transaction makes the question visible.
+		answers = r.c.wait(int64(item))
+		return nil
+	})
+	id := int64(item)
+	if answers != nil {
+		defer r.c.stopWaiting(id, answers)
+	}
+	if err != nil {
 		return agent.Answer{}, err
 	}
-	id := int64(item)
-	answers := r.c.wait(id)
-	defer r.c.stopWaiting(id)
 	hold := r.c.o.Hold
 	if hold == 0 {
 		hold = defaultHold

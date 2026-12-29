@@ -14,7 +14,7 @@ func TestProjectsByID(t *testing.T) {
 	at := time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC)
 	if err := s.Tx(ctx, func(q contract.Querier) error {
 		for id, project := range map[string]string{"r1": "billing", "r2": "gone", "r3": "prj_bbbbbbbbbbbbbbbb"} {
-			if err := s.CreateRun(ctx, q, contract.NewRun{ID: contract.RunID(id), Project: project, Workflow: "w", At: at}); err != nil {
+			if err := s.CreateRun(ctx, q, contract.NewRun{ID: contract.RunID(id), Project: project, Workflow: "w", WorkflowID: "wf_w", At: at}); err != nil {
 				return err
 			}
 		}
@@ -41,5 +41,9 @@ func TestProjectsByID(t *testing.T) {
 	}
 	if w, err := s.ReadModel().WorkItem(ctx, "k1"); err != nil || w.Project != "prj_aaaaaaaaaaaaaaaa" {
 		t.Errorf("work item: %+v, %v", w, err)
+	}
+	counts, err := s.ReadModel().WorkflowRunCounts(ctx, "prj_aaaaaaaaaaaaaaaa")
+	if err != nil || counts["wf_w"] != 1 {
+		t.Errorf("run counts: %v, %v", counts, err)
 	}
 }
