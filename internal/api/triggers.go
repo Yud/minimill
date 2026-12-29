@@ -95,7 +95,8 @@ func (s *Server) connector(w http.ResponseWriter, r *http.Request) {
 	// Its triggers: on its own events, or on the interface events they
 	// implement.
 	events := map[string]bool{}
-	for _, e := range d.Events {
+	for i, e := range d.Events {
+		d.Events[i].NoKey = noKey(e.PayloadSchema)
 		events[e.Type] = true
 		if e.Interface != "" {
 			events[e.Interface] = true
@@ -146,6 +147,49 @@ func (s *Server) connectorEvents(w http.ResponseWriter, r *http.Request) {
 		}
 		f.Limit = n
 	}
+	page := 0
+	if raw := q.Get("page"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 {
+			writeError(w, http.StatusBadRequest, "page must be a positive whole number")
+			return
+		}
+		page = n
+	}
+	if ref := q.Get("project"); ref != "" {
+		if f.Connector == "" {
+			writeError(w, http.StatusBadRequest, "connector is required with project")
+			return
+		}
+		p, ok := s.project(ref)
+		if !ok {
+			writeError(w, http.StatusNotFound, "no project "+ref)
+			return
+		}
+		settings, err := s.o.Config.Settings(p.Path)
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		c, ok := settings.Connectors[f.Connector]
+		if !ok || p.Broken != "" {
+			writeJSON(w, http.StatusOK, map[string]any{"events": []connectorEvent{}, "total": 0, "page": 1})
+			return
+		}
+		f.Scope = f.Connector + "@" + string(c.Scope)
+		f.Connector = ""
+	}
+	response := map[string]any{}
+	if page > 0 {
+		total, err := s.o.Read.CountConnectorEvents(r.Context(), f)
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		page = min(page, 1+max(0, total-1)/f.Limit)
+		f.Offset = (page - 1) * f.Limit
+		response["total"], response["page"] = total, page
+	}
 	evs, err := s.o.Read.ConnectorEvents(r.Context(), f)
 	if err != nil {
 		s.fail(w, err)
@@ -165,7 +209,8 @@ func (s *Server) connectorEvents(w http.ResponseWriter, r *http.Request) {
 		}
 		out = append(out, ce)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"events": out})
+	response["events"] = out
+	writeJSON(w, http.StatusOK, response)
 }
 
 func (s *Server) triggers(w http.ResponseWriter, r *http.Request) {

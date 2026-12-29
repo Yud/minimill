@@ -125,8 +125,8 @@ describe('triggers', () => {
   }
 
   it('in words', () => {
-    expect(triggerWords(t, 'task')).toBe("on sandbox · if 'agent-ready' in labels · once per task")
-    expect(triggerWords({ ...t, repeat: 'always', on: { event: 'jira.issue.assigned' } })).toBe('on sandbox · every time')
+    expect(triggerWords(t, 'task')).toBe("on sandbox · if 'agent-ready' in labels · If this workflow already ran for this task: Skip")
+    expect(triggerWords({ ...t, repeat: 'always', on: { event: 'jira.issue.assigned' } })).toBe('on sandbox · If this workflow already ran for this ticket: Run again')
   })
 
   it('for saving', () => {
@@ -205,7 +205,7 @@ describe('triggers on a PR', () => {
     const t = newTrigger('github.checks.completed', 'pr')
     expect(byLink(t)).toBe(true)
     expect(t.repeat).toBe('always')
-    const saved = forSave({ ...t, workflow: 'fix-ci', project: 'app', work_item: { match: 'links', key: '{{ x }}', create: true } })
+    const saved = forSave({ ...t, workflow: 'fix-ci', project: 'app' })
     expect(saved.work_item).toEqual({ match: 'links' })
     expect(byLink(newTrigger('jira.issue.assigned'))).toBe(false)
   })
@@ -214,6 +214,10 @@ describe('triggers on a PR', () => {
     expect(fitWorkItem(ticket, false)).toEqual({ create: true })
     expect(fitWorkItem({ ...ticket, work_item: { key: '{{ event.payload.id }}' } }, false)).toEqual({ key: '{{ event.payload.id }}' })
     expect(fitWorkItem(ticket, true)).toEqual({ match: 'links' })
+    const key = '{{ event.payload.id }}'
+    const linked = { ...ticket, work_item: { match: 'links', key } }
+    expect(fitWorkItem(linked, false)).toEqual({ create: true, key })
+    expect(forSave({ ...linked, work_item: fitWorkItem(linked, true) }).work_item).toEqual({ match: 'links', key })
   })
   it('can be added without a query', () => {
     expect(canTrigger({ resource: 'pr' })).toBe(true)

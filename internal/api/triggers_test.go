@@ -268,6 +268,38 @@ func TestConnectorEventsAPI(t *testing.T) {
 	}
 }
 
+func TestConnectorEventsProjectPages(t *testing.T) {
+	e := newEnv(t, nil)
+	for i := 0; i < 53; i++ {
+		e.read.connectorEvents = append(e.read.connectorEvents, store.ConnectorEvent{Scope: "jira@/other", ID: fmt.Sprint(i)})
+	}
+	for i := 26; i > 0; i-- {
+		e.read.connectorEvents = append(e.read.connectorEvents, store.ConnectorEvent{Scope: "jira@/work/app", ID: fmt.Sprint(i)})
+	}
+	for _, tc := range []struct {
+		page, size int
+		firstID    string
+	}{{1, 25, "26"}, {2, 1, "1"}} {
+		var got struct {
+			Events []struct{ ID, Scope string }
+			Total  int
+			Page   int
+		}
+		body := readBody(t, e.do("GET", fmt.Sprintf("/api/connector-events?connector=jira&project=app&limit=25&page=%d", tc.page), ""))
+		if err := json.Unmarshal([]byte(body), &got); err != nil {
+			t.Fatal(err)
+		}
+		if got.Total != 26 || got.Page != tc.page || len(got.Events) != tc.size || got.Events[0].ID != tc.firstID {
+			t.Fatalf("page %d: %s", tc.page, body)
+		}
+		for _, ev := range got.Events {
+			if ev.Scope != "jira@/work/app" {
+				t.Fatalf("event from another scope: %+v", ev)
+			}
+		}
+	}
+}
+
 func TestTriggerDecisionsAPI(t *testing.T) {
 	e := newEnv(t, nil)
 	e.read.connectorEvents = []store.ConnectorEvent{{Scope: "jira@/work", ID: "ev1", Type: "jira.issue.assigned", ReceivedAt: time.Now(), Payload: json.RawMessage(`{"key":"ACME-1"}`)}}

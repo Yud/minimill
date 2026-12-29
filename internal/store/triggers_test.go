@@ -221,3 +221,26 @@ func TestConnectorEventFilters(t *testing.T) {
 		t.Fatalf("since = %+v", got)
 	}
 }
+
+func TestConnectorEventPage(t *testing.T) {
+	ctx := context.Background()
+	s, c := openTest(t), newClock()
+	for _, ev := range []contract.ConnectorEvent{
+		{Scope: "jira@/app", ID: "first", Type: "jira.issue.assigned", ReceivedAt: c.next()},
+		{Scope: "jira@/app", ID: "second", Type: "jira.issue.assigned", ReceivedAt: c.next()},
+		{Scope: "jira@/other", ID: "other", Type: "jira.issue.assigned", ReceivedAt: c.next()},
+	} {
+		tx(t, s, func(q contract.Querier) error {
+			_, err := s.SaveEvent(ctx, q, ev)
+			return err
+		})
+	}
+	rm := s.ReadModel()
+	filter := contract.ConnectorEventFilter{Scope: "jira@/app", Limit: 1, Offset: 1}
+	if total, err := rm.CountConnectorEvents(ctx, filter); err != nil || total != 2 {
+		t.Fatalf("total = %d, %v", total, err)
+	}
+	if got, err := rm.ConnectorEvents(ctx, filter); err != nil || len(got) != 1 || got[0].ID != "first" {
+		t.Fatalf("page = %+v, %v", got, err)
+	}
+}

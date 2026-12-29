@@ -211,8 +211,7 @@ func (m *readModel) ConnectorEvent(ctx context.Context, scope, id string) (contr
 	return e, err
 }
 
-// ConnectorEvents implements contract.ReadModel.
-func (m *readModel) ConnectorEvents(ctx context.Context, f contract.ConnectorEventFilter) ([]contract.ConnectorEvent, error) {
+func connectorEventWhere(f contract.ConnectorEventFilter) (string, []any) {
 	var where []string
 	var args []any
 	for _, c := range []struct{ col, val string }{{"scope", f.Scope}, {"type", f.Type}} {
@@ -229,16 +228,29 @@ func (m *readModel) ConnectorEvents(ctx context.Context, f contract.ConnectorEve
 		where = append(where, "received_at >= ?")
 		args = append(args, ts(f.Since))
 	}
-	query := `SELECT ` + connectorEventColumns + ` FROM connector_events`
-	if len(where) > 0 {
-		query += ` WHERE ` + strings.Join(where, " AND ")
+	if len(where) == 0 {
+		return "", args
 	}
-	query += ` ORDER BY received_at DESC, id`
+	return " WHERE " + strings.Join(where, " AND "), args
+}
+
+// ConnectorEvents implements contract.ReadModel.
+func (m *readModel) ConnectorEvents(ctx context.Context, f contract.ConnectorEventFilter) ([]contract.ConnectorEvent, error) {
+	where, args := connectorEventWhere(f)
+	query := `SELECT ` + connectorEventColumns + ` FROM connector_events` + where + ` ORDER BY received_at DESC, id, scope`
 	if f.Limit > 0 {
-		query += ` LIMIT ?`
-		args = append(args, f.Limit)
+		query += ` LIMIT ? OFFSET ?`
+		args = append(args, f.Limit, f.Offset)
 	}
 	return queryAll(ctx, m.db, query, args, scanConnectorEvent)
+}
+
+// CountConnectorEvents counts matching events before paging.
+func (m *readModel) CountConnectorEvents(ctx context.Context, f contract.ConnectorEventFilter) (int, error) {
+	where, args := connectorEventWhere(f)
+	var total int
+	err := m.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM connector_events`+where, args...).Scan(&total)
+	return total, err
 }
 
 const decisionColumns = `trigger_id, scope, event_id, outcome, reason, coalesce(run_id, ''), coalesce(work_item, ''), decided_at, checks`

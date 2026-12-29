@@ -153,17 +153,19 @@ export function defaultInputs(inputs: Input[], fields: Field[]): Record<string, 
 
 export type Repeat = 'never' | 'after_failure' | 'always'
 
-/** How often, in words. Noun is what the work item is: ticket, task, issue. */
-export function repeatWords(r: string | undefined, noun = 'ticket'): string {
+/** What to do when the workflow has already run for this item. */
+export function repeatWords(r: string | undefined): string {
   switch (r) {
     case 'after_failure':
-      return `again after a failure`
+      return 'Only if earlier runs failed'
     case 'always':
-      return 'every time'
+      return 'Run again'
     default:
-      return `once per ${noun}`
+      return 'Skip'
   }
 }
+
+export const repeatQuestion = (noun: string) => `If this workflow already ran for this ${noun}`
 
 /** A filter in shorter words: event.payload. dropped. */
 export function filterWords(expr: string): string {
@@ -174,7 +176,7 @@ export function filterWords(expr: string): string {
 export function triggerWords(t: Trigger, noun = 'ticket'): string {
   const parts = [`on ${t.project}`]
   if (t.on.if) parts.push(`if ${filterWords(t.on.if)}`)
-  parts.push(repeatWords(t.repeat, noun))
+  parts.push(noun === 'event' && !byLink(t) && !t.work_item.key ? 'Every event starts a run' : `${repeatQuestion(byLink(t) ? 'ticket' : noun)}: ${repeatWords(t.repeat)}`)
   return parts.join(' · ')
 }
 
@@ -188,9 +190,9 @@ export const canTrigger = (e: { query?: string; resource?: string }) => !!(e.que
  * A blank trigger on an event. One on a resource, such as a PR, continues
  * the work item whose run opened it, every time it happens.
  */
-export function newTrigger(event: string, resource?: string): Trigger {
+export function newTrigger(event: string, resource?: string, noKey?: boolean): Trigger {
   if (resource) return { id: '', enabled: true, workflow: '', project: '', on: { event }, work_item: { match: 'links' }, inputs: {}, repeat: 'always' }
-  return { id: '', enabled: true, workflow: '', project: '', on: { event }, work_item: { create: true }, inputs: {}, repeat: 'never' }
+  return { id: '', enabled: true, workflow: '', project: '', on: { event }, work_item: { create: true }, inputs: {}, repeat: noKey ? 'always' : 'never' }
 }
 
 /**
@@ -199,8 +201,9 @@ export function newTrigger(event: string, resource?: string): Trigger {
  * saved on one (by an older chief) becomes a key, made if new.
  */
 export function fitWorkItem(t: Trigger, linked: boolean): Trigger['work_item'] {
-  if (linked) return { match: 'links' }
-  if (t.work_item?.match === 'links') return { create: true }
+  const key = t.work_item?.key ? { key: t.work_item.key } : {}
+  if (linked) return { match: 'links', ...key }
+  if (t.work_item?.match === 'links') return { create: true, ...key }
   return t.work_item ?? {}
 }
 
@@ -224,7 +227,6 @@ export function forSave(t: Trigger): Trigger {
   out.inputs = Object.fromEntries(Object.entries(t.inputs ?? {}).filter(([, v]) => v !== ''))
   if (!t.when?.trim()) delete out.when
   if (!t.work_item.key?.trim()) delete out.work_item.key
-  if (byLink(t)) out.work_item = { match: 'links' }
   return out
 }
 

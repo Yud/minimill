@@ -200,6 +200,8 @@ type EventInfo struct {
 	// Resource is the kind of resource whose watch reports it, such as
 	// "pr"; a trigger on it finds its work item by links (match: links).
 	Resource string `json:"resource,omitempty"`
+	// NoKey says the payload schema lists fields but has no item key.
+	NoKey bool `json:"no_key,omitempty"`
 	// Interface is the interface event it implements, such as
 	// code_host.checks.completed; a trigger can name either.
 	Interface string `json:"interface,omitempty"`
