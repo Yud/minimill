@@ -221,7 +221,7 @@ func runDaemon(ctx context.Context, addr string, logger *slog.Logger, out io.Wri
 	defer cos.Close()
 	handler, err = api.New(api.Options{
 		Core: c, Read: st.ReadModel(), Artifacts: st.Artifacts(), Config: reg, Runtimes: ag, Secrets: res, Connectors: conns, PickFolder: folderPicker(), GitIdentity: ws.CheckoutIdentity,
-		Chief: cos.Handler(), Triggers: c, BaseRules: c, Token: token, Web: webFiles(), Logger: logger, Terminal: terminalOpener(),
+		Chief: cos.Handler(), Triggers: c, BaseRules: c, Token: token, Web: webFiles(), Logger: logger,
 		ConnectorKinds: connectorKinds(conns.Manifest),
 		Docs:           docs.Read,
 		ConnectorList:  connectorList{reg: reg, builds: newBuilder(reg)},

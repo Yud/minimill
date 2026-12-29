@@ -128,15 +128,17 @@ runs:
     workflow: seed-task
     expect: succeeded
     inputs:
+      ticket: RUN-RESOURCES
       script: |
         say Writing up the design and publishing a preview.
-        call set_output {"summary": "Published the design note and a preview.", "created": [{"title": "Design note", "url": "https://example.com/notes/main-button"}, {"title": "Preview #42", "url": "https://example.com/previews/42"}]}
+        call set_output {"summary": "Published the design note and a preview.", "findings": [{"file": "style.css", "line": 18, "severity": "low", "message": "The button contrast is worth checking on dark backgrounds."}], "created": [{"title": "Design note", "url": "https://example.com/notes/main-button"}, {"title": "Preview #42", "url": "https://example.com/previews/42"}]}
 
   - name: files created
     project: sandbox-1
     workflow: seed-task
     expect: succeeded
     inputs:
+      ticket: RUN-FILES
       script: |
         say Checking the button and keeping a screenshot and the results.
         call set_output {"summary": "Checked the button: 3 of 4 checks pass.", "created": [{"title": "Screenshot", "file": "seed/screen.png"}, {"title": "Check results", "file": "seed/results.csv"}, {"title": "Report", "file": "seed/report.md"}]}

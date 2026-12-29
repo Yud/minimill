@@ -13,18 +13,12 @@ const session = ref<Session>()
 const error = ref<string>()
 const busy = ref(false)
 const copied = ref(false)
-const opened = ref(false)
 
-async function prepare(start: boolean) {
+async function prepare() {
   busy.value = true
   error.value = undefined
   try {
-    const s = (await api.session(props.run, start)).data
-    session.value = s
-    if (start) {
-      if (s.opened) opened.value = true
-      else error.value = s.open_error ?? "Couldn't open a terminal"
-    }
+    session.value = (await api.session(props.run)).data
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
   } finally {
@@ -35,8 +29,8 @@ async function prepare(start: boolean) {
 watch(open, (o) => {
   if (!o) return
   session.value = undefined
-  copied.value = opened.value = false
-  void prepare(false)
+  copied.value = false
+  void prepare()
 })
 
 async function copy() {
@@ -75,13 +69,11 @@ async function copy() {
           </template>
         </DialogDescription>
         <p v-if="error" class="error">{{ error }}</p>
-        <p v-if="opened" class="ok">Opened in a new terminal window.</p>
         <div class="actions">
           <DialogClose as-child>
             <button>Close</button>
           </DialogClose>
-          <button :disabled="!session" @click="copy">{{ copied ? 'Copied' : 'Copy command' }}</button>
-          <button class="positive" :disabled="!session || busy" @click="prepare(true)">Open in terminal</button>
+          <button class="positive" :disabled="!session" @click="copy">{{ copied ? 'Copied' : 'Copy command' }}</button>
         </div>
       </DialogContent>
     </DialogPortal>
@@ -105,8 +97,5 @@ async function copy() {
 .session-dialog .small {
   font-size: var(--text-sm);
   word-break: break-all;
-}
-.session-dialog .ok {
-  color: var(--ok, inherit);
 }
 </style>

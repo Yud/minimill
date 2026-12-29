@@ -129,7 +129,7 @@ Sticky header in `--muted`, `--text-xs`, not uppercase. 40 px rows. Numbers and 
 - **Focus:** one global `:focus-visible` ring in `--accent`. Don't add per-component focus styles.
 - **Tooltips** (`Tip`) on every icon-only button, every truncated value, every shortened id.
 - **Toasts** (`Toaster`) for "Copied", "Saved", "Run started".
-- **Motion:** only to show live work: the running pulse, and a new step sliding in on Home. Both respect `prefers-reduced-motion`.
+- **Motion:** The running pulse and a new step sliding in on Home show live work. Opening a notification from History briefly highlights it in the run. With `prefers-reduced-motion`, the highlight appears and clears without a transition.
 
 ## Writing
 

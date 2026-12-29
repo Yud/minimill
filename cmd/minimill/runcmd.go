@@ -8,6 +8,9 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
 )
 
 func runCmd(args []string, stdout io.Writer) error {
@@ -99,21 +102,23 @@ func runSession(dir string, args []string, stdout io.Writer) error {
 	if id == "" {
 		return usage
 	}
+	if !filepath.IsLocal(id) || filepath.Base(id) != id || id == "." || strings.ContainsRune(id, 0) {
+		return fmt.Errorf("invalid run ID %q", id)
+	}
 	c, err := newClient(dir)
 	if err != nil {
 		return err
 	}
-	body, err := c.post("/api/runs/"+url.PathEscape(id)+"/session", map[string]bool{"open": open})
+	body, err := c.post("/api/runs/"+url.PathEscape(id)+"/session", struct{}{})
 	if err != nil {
 		return err
 	}
 	var s struct {
 		Command   string `json:"command"`
 		Brief     string `json:"brief"`
-		OpenError string `json:"open_error"`
+		Script    string `json:"script"`
 		Recreated bool   `json:"recreated"`
 		Active    bool   `json:"active"`
-		Opened    bool   `json:"opened"`
 	}
 	if err := json.Unmarshal(body, &s); err != nil {
 		return err
@@ -125,13 +130,47 @@ func runSession(dir string, args []string, stdout io.Writer) error {
 		fmt.Fprintln(stdout, "The run is still going: commit or undo your changes before its next step, which needs the workspace clean.")
 	}
 	fmt.Fprintf(stdout, "Brief: %s\n", s.Brief)
-	if s.Opened {
-		fmt.Fprintln(stdout, "Opened in a new terminal.")
-		return nil
-	}
-	if s.OpenError != "" {
-		fmt.Fprintf(stdout, "Couldn't open a terminal: %s\n", s.OpenError)
+	if open {
+		if launch := terminalOpener(); launch != nil {
+			script, err := localSessionScript(dir, id, s.Script)
+			if err != nil {
+				return err
+			}
+			if err := launch(script); err == nil {
+				fmt.Fprintln(stdout, "Opened in a new terminal.")
+				return nil
+			} else {
+				fmt.Fprintf(stdout, "Couldn't open a terminal: %s\n", err)
+			}
+		} else {
+			fmt.Fprintln(stdout, "Minimill can't open a terminal here.")
+		}
 	}
 	fmt.Fprintf(stdout, "Start it with:\n\n%s\n", s.Command)
 	return nil
+}
+
+// localSessionScript checks each component inside the Minimill home before
+// handing the path to the terminal, which opens it separately.
+func localSessionScript(dir, id, reported string) (string, error) {
+	sessions := filepath.Join(dir, "sessions")
+	run := filepath.Join(sessions, id)
+	script := filepath.Join(run, "session.command")
+	if reported != script {
+		return "", fmt.Errorf("daemon returned an unexpected session script for run %q", id)
+	}
+	for _, path := range []string{dir, sessions, run, script} {
+		info, err := os.Lstat(path)
+		if err != nil {
+			return "", fmt.Errorf("checking session path: %w", err)
+		}
+		stat, ok := info.Sys().(*syscall.Stat_t)
+		if !ok || stat.Uid != uint32(os.Geteuid()) || info.Mode().Perm()&0o022 != 0 {
+			return "", fmt.Errorf("unsafe ownership or permissions on session path %q", path)
+		}
+		if (path == script && !info.Mode().IsRegular()) || (path != script && !info.IsDir()) {
+			return "", fmt.Errorf("unexpected file type on session path %q", path)
+		}
+	}
+	return script, nil
 }

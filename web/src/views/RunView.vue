@@ -3,7 +3,7 @@
 import CheckBox from '../components/CheckBox.vue'
 import When from '../components/When.vue'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { api, runFileUrl, type RunDetail, type RunFile, type Step } from '../api'
 import ChatStep from '../components/ChatStep.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
@@ -11,6 +11,8 @@ import EmptyState from '../components/EmptyState.vue'
 import CutText from '../components/CutText.vue'
 import ErrorText from '../components/ErrorText.vue'
 import FileViewer from '../components/FileViewer.vue'
+import ItemText from '../components/ItemText.vue'
+import ResourcesCreated from '../components/ResourcesCreated.vue'
 import MarkdownText from '../components/MarkdownText.vue'
 import PageHeader from '../components/PageHeader.vue'
 import SessionDialog from '../components/SessionDialog.vue'
@@ -22,7 +24,7 @@ import StatusBadge from '../components/StatusBadge.vue'
 import StepDetails from '../components/StepDetails.vue'
 import StepRail from '../components/StepRail.vue'
 import { ended, fullDate, readable, runLabel, shortURL, shownStatus, took, usageRows, usageSummary } from '../format'
-import { itemWords } from '../home'
+import { closedWords, itemWords } from '../home'
 import { ticketSummary, useKinds } from '../kinds'
 import { useLive } from '../live'
 import { usePageContext } from '../chief'
@@ -36,12 +38,19 @@ const props = defineProps<{ id: string }>()
 // Ask Minimill knows which run is on screen.
 usePageContext(() => ({ run: props.id }))
 const router = useRouter()
+const route = useRoute()
 
 const detail = ref<RunDetail>()
 const showSuperseded = ref(false)
 // The left column's tab: the steps, or the resources or files the run
 // created.
 const railTab = ref('steps')
+const fileList = ref<HTMLElement>()
+async function showFiles() {
+  railTab.value = 'files'
+  await nextTick()
+  fileList.value?.scrollIntoView({ block: 'start' })
+}
 // The file open in the viewer.
 const viewing = ref<RunFile>()
 const viewerOpen = computed({ get: () => !!viewing.value, set: (v) => !v && (viewing.value = undefined) })
@@ -78,6 +87,18 @@ const steps = computed(() => detail.value?.steps ?? [])
 const isEnded = computed(() => !!run.value && ended(run.value.status))
 const canRetry = computed(() => isEnded.value && run.value?.status !== 'succeeded')
 const items = computed(() => detail.value?.inbox ?? [])
+const linkedItem = computed(() => items.value.find((item) => route.hash === `#inbox-${item.id}`))
+const linkedSteps = computed(() => {
+  const path = new Set<number>()
+  let step = steps.value.find((s) => s.id === linkedItem.value?.step)
+  while (step && !path.has(step.id)) {
+    path.add(step.id)
+    const parent = step.parent
+    step = steps.value.find((s) => s.id === parent)
+  }
+  return path
+})
+let highlightTimer: ReturnType<typeof setTimeout> | undefined
 // The run's agent usage: its total in the header, every value on hover.
 const usage = computed(() => usageRows(detail.value?.usage))
 const usageTotal = computed(() => usage.value[0])
@@ -186,15 +207,27 @@ onMounted(() => {
   })
 })
 watch(content, (el) => el && resize?.observe(el))
-onUnmounted(() => resize?.disconnect())
+onUnmounted(() => {
+  resize?.disconnect()
+  clearTimeout(highlightTimer)
+})
 
-// On first load: an ended run opens at its failure, a live one at the bottom.
+// On first load, a notification link takes priority over the failure or live output.
 const opened = ref(false)
 watch(detail, async () => {
   if (opened.value || !detail.value) return
   opened.value = true
+  if (linkedItem.value) {
+    showSuperseded.value = steps.value.some((s) => linkedSteps.value.has(s.id) && s.status === 'superseded')
+    atBottom.value = false
+  }
   await nextTick()
-  if (failedStep.value) scrollTo(`#step-${failedStep.value.id}`)
+  const notification = linkedItem.value && chat.value?.querySelector(`#inbox-${linkedItem.value.id}`)
+  if (notification) {
+    notification.classList.add('inbox-highlight')
+    notification.scrollIntoView({ block: 'center' })
+    highlightTimer = setTimeout(() => notification.classList.remove('inbox-highlight'), 1800)
+  } else if (failedStep.value) scrollTo(`#step-${failedStep.value.id}`)
   else if (!isEnded.value) toBottom()
 })
 
@@ -292,12 +325,14 @@ async function doCancel() {
           /></a>
         </p>
 
+        <ResourcesCreated :resources="run.resources" :files="run.files" :steps="steps" link-files @files="showFiles" />
+
         <div v-if="question" class="banner you banner-row">
           <span>
             <strong>{{ steps.find((s) => s.id === question!.step)?.step_id }} {{ question.kind === 'question' ? 'asks' : 'waits for you' }}:</strong>
             {{ itemWords(question).title }}
           </span>
-          <button class="you" @click="scrollTo(`#question-${question.id}`)">Go to question</button>
+          <button class="you" @click="scrollTo(`#inbox-${question.id}`)">Go to question</button>
         </div>
         <div v-else-if="routeWait && !isEnded" class="banner you banner-row route-wait">
           <div>
@@ -358,7 +393,7 @@ async function doCancel() {
             <EmptyState v-else text="No resources created yet." />
           </TabsContent>
           <TabsContent value="files">
-            <ul v-if="run.files?.length" class="resources">
+            <ul v-if="run.files?.length" ref="fileList" class="resources file-list">
               <li v-for="f in run.files" :key="f.id" class="file-row">
                 <div class="file-info">
                   <Tip :text="f.title"><button class="quiet file-link" @click="viewing = f">{{ f.title }}</button></Tip>
@@ -381,7 +416,11 @@ async function doCancel() {
               ({{ run.waiting_for.status }}) to finish. Runs on the same work item go one at a time.
             </p>
             <p v-else-if="!tree.length" class="faint">Queued: no steps have started yet.</p>
-            <ChatStep v-for="n in tree" :key="n.step.id" :node="n" :run="run.id" :project="run.project" :items="items" @answered="reload" />
+            <ChatStep v-for="n in tree" :key="n.step.id" :node="n" :run="run.id" :project="run.project" :items="items" :linked-item="linkedItem?.id" :linked-steps="linkedSteps" @answered="reload" />
+            <div v-if="linkedItem && !linkedSteps.size" :id="`inbox-${linkedItem.id}`" class="card linked-notice">
+              <ItemText :item="linkedItem" />
+              <span class="faint">{{ closedWords(linkedItem) }}</span>
+            </div>
             <p v-if="isEnded" class="end faint">
               Run {{ readable(run.status).toLowerCase() }}<template v-if="run.ended_at">{{ ' ' }}<When :at="run.ended_at" /></template>
             </p>
@@ -550,6 +589,25 @@ async function doCancel() {
   flex-direction: row;
   align-items: center;
   gap: var(--space-2);
+}
+.file-list {
+  scroll-margin-top: var(--control-lg);
+}
+.linked-notice {
+  padding: var(--space-3) var(--space-4);
+}
+.chat :deep([id^='inbox-']) {
+  scroll-margin-top: var(--space-3);
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+}
+.chat :deep(.inbox-highlight) {
+  outline-color: var(--accent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .chat :deep([id^='inbox-']) {
+    transition: outline-color 0.25s;
+  }
 }
 .file-info {
   display: flex;

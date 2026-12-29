@@ -457,8 +457,6 @@ export interface Session {
   mcp_config: string
   command: string
   script: string
-  opened?: boolean
-  open_error?: string
 }
 
 /** What first-run setup needs (GET /api/setup). */
@@ -1103,8 +1101,8 @@ export const api = {
   skipStep: (run: string, step: number) => call<void>('POST', `/api/runs/${encodeURIComponent(run)}/steps/${step}/skip`, {}),
   retry: (run: string, step: number) => call<void>('POST', `/api/runs/${encodeURIComponent(run)}/retry`, { step }),
   answer: (item: number, a: Answer) => call<void>('POST', `/api/inbox/${item}/answer`, a),
-  /** Prepares an agent session on the run; with open, starts it in a terminal. */
-  session: (run: string, open = false) => call<Session>('POST', `/api/runs/${encodeURIComponent(run)}/session`, { open }),
+  /** Prepares an agent session on the run. */
+  session: (run: string) => call<Session>('POST', `/api/runs/${encodeURIComponent(run)}/session`),
   dismiss: (item: number) => call<void>('POST', `/api/inbox/${item}/dismiss`, {}),
   /** Runs a route step's failed child again, from its notice; the notice closes. */
   retryChild: (item: number) => call<void>('POST', `/api/inbox/${item}/retry`, {}),
