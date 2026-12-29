@@ -37,6 +37,7 @@
   --bad-border: #e8b4ae;
   --live: #0f7a6e;
   --live-bg: #e3f3f0;
+  --live-border: #b7d9d3;
   --project: #8a6500;
   --info: #1d3f80;
   --info-bg: #eef3fc;
@@ -162,6 +163,7 @@
   --bad-border: #6e3029;
   --live: #5cc8b8;
   --live-bg: #14302c;
+  --live-border: #29554e;
   --project: #f0cf65;
   --info: #b9cdf5;
   --info-bg: #19223a;
@@ -205,6 +207,13 @@ a {
 }
 a:hover {
   color: var(--link-hover);
+}
+.run-title-link,
+.run-title-link:hover {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+  font-weight: 500;
 }
 code,
 .mono {
@@ -428,6 +437,9 @@ textarea::placeholder {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
+}
+.card.live {
+  border-color: var(--live-border);
 }
 .card.you {
   border-color: var(--you-border);

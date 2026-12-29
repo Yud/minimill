@@ -19,7 +19,7 @@ export type Seed = {
     workflow: string
     inputs?: Record<string, unknown>
     answer?: string
-    expect: 'succeeded' | 'failed' | 'waiting'
+    expect: 'succeeded' | 'failed' | 'waiting' | 'running'
   }[]
 }
 
@@ -113,6 +113,12 @@ export async function loadSeed(seed: Seed, d: { url: string; token: string }, wo
     }
     if (r.expect === 'waiting') {
       await openItem()
+    } else if (r.expect === 'running') {
+      await until(`run "${r.name}" to start`, 60_000, async () => {
+        const { run } = await api<{ run: Run }>('GET', `/api/runs/${id}`)
+        if (ended.includes(run.status)) throw new Error(`run "${r.name}" already ended ${run.status}`)
+        return run.status === 'running' ? run : undefined
+      })
     } else {
       const run = await until(`run "${r.name}" to end`, 120_000, async () => {
         const { run } = await api<{ run: Run }>('GET', `/api/runs/${id}`)

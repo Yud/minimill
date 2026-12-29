@@ -78,6 +78,7 @@ onUnmounted(() => window.removeEventListener('focus', countChanges))
 // A new address makes a new page, except where the page follows its own
 // address: Home's tab and pages, and the Workflows tabs of one project.
 const pageKey = computed(() => {
+  if (route.path === '/runs') return JSON.stringify(['/runs', route.query.project, route.query.workflow, route.query.status])
   if (route.path === '/') return '/'
   return route.path === '/workflows' ? `/workflows/${route.query.project ?? ''}` : route.fullPath
 })

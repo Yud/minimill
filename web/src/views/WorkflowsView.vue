@@ -5,7 +5,7 @@
 // page looks again when you come back to it.
 import { currentProject, pickProject, setCurrentProject, projectName } from '../project'
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
-import { Pencil, Play, Search, Trash2, Workflow } from 'lucide-vue-next'
+import { History, Pencil, Play, Search, Trash2, Workflow } from 'lucide-vue-next'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { applied } from '../chief'
@@ -217,6 +217,11 @@ onUnmounted(() => window.removeEventListener('focus', onFocus))
                 },
               ]"
             >
+              <Tip v-if="sec.key !== 'main'" text="View runs">
+                <RouterLink class="button icon" :to="{ path: '/runs', query: { project, workflow: w.name } }" :aria-label="`View runs for ${w.name}`">
+                  <History :size="16" aria-hidden="true" />
+                </RouterLink>
+              </Tip>
               <Tip v-if="w.startable && !isNew(w) && !errorsOf(w).length" text="Start">
                 <RouterLink class="button icon" :to="{ path: '/start', query: { project, workflow: w.name } }" :aria-label="`Start ${w.name}`">
                   <Play :size="16" aria-hidden="true" />

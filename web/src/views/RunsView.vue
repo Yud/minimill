@@ -24,6 +24,8 @@ const q = (k: string) => (typeof route.query[k] === 'string' ? (route.query[k] a
 const project = ref(q('project'))
 const workflow = ref(q('workflow'))
 const status = ref(q('status'))
+const search = ref(q('q'))
+const loaded = ref(false)
 const runs = ref<Run[]>([])
 const projects = ref<Project[]>([])
 const workflowNames = ref<string[]>([])
@@ -35,6 +37,7 @@ const { error, reload } = useLive(async () => {
     api.runs({ project: project.value, workflow: workflow.value, status: status.value }),
     projects.value.length ? Promise.resolve(undefined) : api.projects(),
   ])
+  loaded.value = true
   runs.value = r.data
   if (p) {
     projects.value = p.data
@@ -48,19 +51,25 @@ const { error, reload } = useLive(async () => {
 
 // The page is in the address, so Back from a run returns to it. A new
 // filter starts from the first page.
-const shown = computed(() => pageOf(runs.value, pageFrom(route.query.page)))
+const matches = computed(() => {
+  const term = search.value.trim().toLowerCase()
+  return term ? runs.value.filter(run => runLabel(run).toLowerCase().includes(term)) : runs.value
+})
+const shown = computed(() => pageOf(matches.value, pageFrom(route.query.page)))
 const goToPage = (p: number) => router.replace({ query: { ...route.query, page: p > 1 ? String(p) : undefined } })
 
-watch([project, workflow, status], () => {
+watch(() => q('q'), value => { search.value = value })
+watch([project, workflow, status, search], () => {
   const query: Record<string, string> = {}
   if (project.value) query.project = project.value
   if (workflow.value) query.workflow = workflow.value
   if (status.value) query.status = status.value
-  void router.replace({ query })
-  void reload()
+  if (search.value) query.q = search.value
+  const changed = ['project', 'workflow', 'status', 'q'].some(key => q(key) !== (query[key] ?? ''))
+  if (changed) void router.replace({ query })
 })
 
-const filtered = computed(() => !!(project.value || workflow.value || status.value))
+const filtered = computed(() => !!(project.value || workflow.value || status.value || search.value))
 const goTo = (id: string) => router.push(`/runs/${encodeURIComponent(id)}`)
 </script>
 
@@ -71,38 +80,41 @@ const goTo = (id: string) => router.push(`/runs/${encodeURIComponent(id)}`)
         <SelectBox v-model="project" aria-label="Project" :options="[{ value: '', label: 'All projects' }, ...projects.map((p) => ({ value: p.id, label: p.name }))]" />
         <SelectBox v-model="workflow" aria-label="Workflow" :options="[{ value: '', label: 'All workflows' }, ...workflowNames.map((w) => ({ value: w, label: w }))]" />
         <SelectBox v-model="status" aria-label="Status" :options="[{ value: '', label: 'Any status' }, ...statuses.map((s) => ({ value: s, label: readable(s) }))]" />
-        <button v-if="filtered" class="quiet" @click="(project = ''), (workflow = ''), (status = '')">Clear</button>
+        <button v-if="filtered" class="quiet" @click="(project = ''), (workflow = ''), (status = ''), (search = '')">Clear</button>
       </template>
     </PageHeader>
 
-    <p v-if="error" class="banner bad">Couldn't load runs: {{ error }}</p>
+    <input v-model="search" class="run-search" type="search" aria-label="Find a run" placeholder="Find a run" />
+    <p v-if="error" class="banner bad">Couldn't load runs: {{ error }} <button @click="reload()">Retry</button></p>
 
-    <Pager :page="shown.page" :total="runs.length" @update:page="goToPage">
+    <Pager v-if="loaded || !error" :page="shown.page" :total="matches.length" @update:page="goToPage">
       <div class="card table-scroll">
-        <p v-if="!runs.length" class="empty">{{ filtered ? 'No runs match.' : 'No runs yet.' }}</p>
-        <table v-else class="runs">
+        <p v-if="!loaded" class="empty">Loading runs…</p>
+        <p v-else-if="!matches.length && !error" class="empty">{{ filtered ? 'No runs match.' : 'No runs yet.' }}</p>
+        <table v-else-if="matches.length" class="runs">
           <thead>
             <tr>
-              <th>Started</th>
-              <th>Status</th>
               <th>Work</th>
-              <th>Workflow · project</th>
-              <th class="num">Took</th>
+              <th>Status</th>
               <th>Result</th>
+              <th>Started</th>
+              <th class="num">Duration</th>
             </tr>
           </thead>
           <tbody>
-            <tr v-for="r in shown.items" :key="r.id" tabindex="0" @click="goTo(r.id)" @keydown.enter="goTo(r.id)">
-              <td class="faint when"><When :at="r.started_at ?? r.created_at" /></td>
+            <tr v-for="r in shown.items" :key="r.id" @click="goTo(r.id)">
+              <td class="work">
+                <RouterLink class="run-title-link" :to="`/runs/${encodeURIComponent(r.id)}`" @click.stop><CutText :text="runLabel(r)" /></RouterLink>
+                <div class="where">{{ r.workflow }} · {{ r.project_name || r.project }}</div>
+              </td>
               <td><StatusBadge :status="shownStatus(r)" /></td>
-              <td class="work"><CutText mono :text="runLabel(r)" /></td>
-              <td class="where">{{ r.workflow }} · {{ r.project_name || r.project }}</td>
-              <td class="num tnum">{{ took(r.started_at ?? r.created_at, r.ended_at) }}</td>
               <td class="result">
                 <Tip :text="r.error && !r.outcome ? r.error : undefined">
                   <span class="clip">{{ r.outcome ? readable(r.outcome) : r.error ? errorWords(r.error) : '' }}</span>
                 </Tip>
               </td>
+              <td class="faint when"><When :at="r.started_at ?? r.created_at" /></td>
+              <td class="num tnum">{{ took(r.started_at ?? r.created_at, r.ended_at) }}</td>
             </tr>
           </tbody>
         </table>
@@ -128,24 +140,32 @@ const goTo = (id: string) => router.push(`/runs/${encodeURIComponent(id)}`)
   border-top: 1px solid var(--border);
   vertical-align: top;
 }
-.runs tr {
+.runs tbody tr {
   cursor: pointer;
 }
 .runs tbody tr:hover td,
-.runs tbody tr:focus-visible td {
-  background: var(--sidebar);
+.runs tbody tr:focus-within td {
+  background: var(--hover);
 }
-.num {
+.runs .num {
   text-align: right;
 }
 .result {
   max-width: 360px;
 }
 .work {
-  max-width: 280px;
+  width: 40%;
+  max-width: 24rem;
+}
+.run-search {
+  width: min(100%, 24rem);
+  margin-bottom: var(--space-4);
 }
 .where {
-  white-space: nowrap;
+  margin-top: var(--space-1);
+  font-size: var(--text-sm);
+  color: var(--muted);
+  overflow-wrap: anywhere;
 }
 .clip {
   display: block;

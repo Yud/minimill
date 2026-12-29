@@ -19,7 +19,7 @@ import Pager from '../components/Pager.vue'
 import ProblemList from '../components/ProblemList.vue'
 import StatusBadge from '../components/StatusBadge.vue'
 import SelectBox from '../components/SelectBox.vue'
-import { errorWords, fullDate, readable, runLabel, stamp, took } from '../format'
+import { errorWords, fullDate, readable, runLabel, runReference, stamp, took } from '../format'
 import MarkdownText from '../components/MarkdownText.vue'
 import { continueTip, homeWaitText } from '../waitWords'
 import { groupHome, kindLabel } from '../home'
@@ -39,12 +39,16 @@ const router = useRouter()
 // The tab is in the address, so Back from a run returns to it.
 const tab = computed({
   get: () => (route.query.tab === 'history' ? 'history' : 'now'),
-  set: (t: string) => void router.replace({ query: t === 'history' ? { tab: t } : {} }),
+  set: (t: string) => void router.replace({ query: { ...route.query, tab: t === 'history' ? t : undefined, page: undefined } }),
 })
 const runs = ref<Run[]>([])
 const open = ref<InboxItem[]>([])
 const projects = ref<Project[]>([])
-const project = ref('')
+const project = computed({
+  get: () => typeof route.query.project === 'string' ? route.query.project : '',
+  set: (id: string) => void router.replace({ query: { ...route.query, project: id || undefined, page: undefined } }),
+})
+const projectQuery = computed(() => ({ project: project.value || undefined }))
 const now = ref(new Date())
 
 // Workflows that loaded before an update and don't now: one notice each,
@@ -72,7 +76,6 @@ const groups = computed(() => groupHome(runs.value, open.value, now.value, proje
 // to it. Another project starts from the first page.
 const done = computed(() => pageOf(groups.value.done, pageFrom(route.query.page)))
 const goToPage = (p: number) => router.replace({ query: { ...route.query, page: p > 1 ? String(p) : undefined } })
-watch(project, () => void goToPage(1))
 // Nothing in any section: one empty state for the page, not a box each.
 const allEmpty = computed(() => {
   const g = groups.value
@@ -111,7 +114,7 @@ const action: Record<InboxItem['kind'], string> = {
 
 // A notice needs no answer: it stays until you dismiss it, even after its
 // run ends. Only its buttons act, not its row.
-async function dismissNotice(id: number) {
+async function dismissItem(id: number) {
   try {
     await api.dismiss(id)
     open.value = open.value.filter((i) => i.id !== id)
@@ -149,9 +152,12 @@ async function continueAnyway(run: string, wait: RouteWait) {
 }
 
 const goTo = (run: string) => router.push(`/runs/${encodeURIComponent(run)}`)
+function openItem(item: InboxItem) {
+  return router.push({ path: `/runs/${encodeURIComponent(item.run)}`, hash: `#inbox-${item.id}` })
+}
 function next() {
   const first = groups.value.needsYou[0]
-  if (first) goTo(first.item.run)
+  if (first) openItem(first.item)
 }
 
 // ⌥N (Alt+N) jumps to the next thing that needs you, from anywhere on Home.
@@ -182,7 +188,7 @@ onUnmounted(() => {
         <button v-if="groups.needsYou.length" class="you" aria-keyshortcuts="Alt+N" @click="next">
           Next that needs you <span class="count-chip">{{ groups.needsYou.length }}</span> <Kbd>⌥N</Kbd>
         </button>
-        <RouterLink v-if="!(loaded && allEmpty && tab === 'now')" class="button positive" to="/start">Start a run</RouterLink>
+        <RouterLink v-if="!(loaded && allEmpty && tab === 'now')" class="button positive" :to="{ path: '/start', query: projectQuery }">Start a run</RouterLink>
       </template>
     </PageHeader>
 
@@ -199,8 +205,8 @@ onUnmounted(() => {
     <TabsContent value="now" class="tab-body">
     <div v-if="loaded && allEmpty" class="card">
       <EmptyState :icon="Inbox" :text="runs.length ? 'Nothing needs you, and nothing ran today' : 'No runs yet'" big>
-        <RouterLink class="button positive" to="/start">Start a run</RouterLink>
-        <RouterLink v-if="runs.length" class="button quiet" to="/runs">All runs</RouterLink>
+        <RouterLink class="button positive" :to="{ path: '/start', query: projectQuery }">Start a run</RouterLink>
+        <RouterLink v-if="runs.length" class="button quiet" :to="{ path: '/runs', query: projectQuery }">All runs</RouterLink>
       </EmptyState>
     </div>
 
@@ -221,20 +227,20 @@ onUnmounted(() => {
     </template>
     <h2 class="you-title">Needs you <span v-if="groups.needsYou.length" class="count">{{ groups.needsYou.length }}</span><span v-else class="none">Nothing</span></h2>
     <div v-if="groups.needsYou.length" class="card you">
-      <div v-for="{ item, run } in groups.needsYou" :key="item.id" class="row item" :class="{ 'row-link': item.kind !== 'notice' }" @click="item.kind !== 'notice' && goTo(item.run)">
-        <StatusBadge :status="item.kind === 'failed' ? 'failed' : 'waiting'" :label="kindLabel[item.kind]" />
+      <div v-for="{ item, run } in groups.needsYou" :key="item.id" class="row item activity-row">
+        <Tip :text="`Run ID: ${item.run}`">
+          <StatusBadge tabindex="0" :status="item.kind === 'failed' ? 'failed' : 'waiting'" :label="kindLabel[item.kind]" />
+        </Tip>
         <div class="main">
-          <div class="title">
-            <CutText mono :text="run ? runLabel(run) : item.run" />
-          </div>
-          <ItemText class="what" :item="item" />
+          <ItemText class="notification-text" :item="item" />
+          <CutText v-if="run && runReference(run)" class="faint" :text="runReference(run)" />
           <div class="faint">
-            {{ run?.workflow }} · {{ run?.project_name || run?.project }} · <When :at="item.created_at" :now="now" />
+            <template v-if="run">{{ run.workflow }} · {{ run.project_name || run.project }} · </template><When :at="item.created_at" :now="now" />
           </div>
           <Created :resources="run?.resources" :files="run?.files" />
         </div>
         <button v-if="item.kind === 'notice' && item.body?.retry" @click.stop="retryNotice(item.id)">Retry</button>
-        <button v-if="item.kind === 'notice'" class="negative" @click.stop="dismissNotice(item.id)">Dismiss</button>
+        <button v-if="item.kind === 'notice' || item.kind === 'failed'" class="negative" @click.stop="dismissItem(item.id)">Dismiss</button>
         <template v-if="item.kind === 'cleanup'">
           <button @click.stop="answerCleanup(item.id, 'keep')">Keep</button>
           <button class="negative" @click.stop="answerCleanup(item.id, 'delete')">Delete</button>
@@ -248,7 +254,7 @@ onUnmounted(() => {
           @click.stop
           >Open ↗</a
         >
-        <button v-else-if="item.kind !== 'cleanup'" class="you" @click.stop="goTo(item.run)">{{ action[item.kind] }}</button>
+        <button v-else-if="item.kind !== 'cleanup'" class="you" @click.stop="openItem(item)">{{ action[item.kind] }}</button>
       </div>
     </div>
 
@@ -258,7 +264,7 @@ onUnmounted(() => {
         <div v-for="r in groups.waiting" :key="r.id" class="row item row-link" @click="goTo(r.id)">
           <Clock :size="14" class="clock" aria-hidden="true" />
           <div class="main">
-            <div class="title"><CutText mono :text="runLabel(r)" /></div>
+            <div class="title"><CutText :text="runLabel(r)" /></div>
             <div class="what" @click="keepLinkClick">
               <MarkdownText v-if="homeWaitText(r.route_wait).markdown" :text="homeWaitText(r.route_wait).text" inline />
               <template v-else>{{ homeWaitText(r.route_wait).text }}</template>
@@ -278,27 +284,23 @@ onUnmounted(() => {
     </template>
 
     <h2 class="live-title">Running <span v-if="groups.running.length" class="count">{{ groups.running.length }}</span><span v-else class="none">Nothing</span></h2>
-    <div v-if="groups.running.length" class="card">
-      <div v-for="r in groups.running" :key="r.id" class="row item">
-        <span class="live-dot" aria-hidden="true" />
+    <div v-if="groups.running.length" class="card live">
+      <div v-for="r in groups.running" :key="r.id" class="row item activity-row">
+        <StatusBadge status="running" />
         <div class="main">
-          <div class="title"><CutText mono :text="runLabel(r)" /></div>
-          <div class="faint where">
-            <span class="project-name">{{ r.project_name || r.project }}</span>
-            <span aria-hidden="true">·</span>
-            <span>{{ r.workflow }}</span>
-            <span v-if="r.current_step" aria-hidden="true">·</span>
-            <!-- Always there, so a step also slides in after a moment between steps. -->
-            <Transition name="step" mode="out-in">
-              <span v-if="r.current_step" :key="r.current_step" class="step">step {{ r.current_step }}</span>
-            </Transition>
+          <div class="title"><CutText :text="runLabel(r)" /></div>
+          <Transition name="step" mode="out-in">
+            <div v-if="r.current_step" :key="r.current_step" class="step">{{ readable(r.current_step) }}</div>
+          </Transition>
+          <div class="faint">
+            {{ r.workflow }} · {{ r.project_name || r.project }}
+            <template v-if="r.started_at">
+              · <Tip :text="fullDate(r.started_at)"><span class="tnum">{{ took(r.started_at, undefined, now) }} elapsed</span></Tip>
+            </template>
           </div>
           <Created :resources="r.resources" :files="r.files" />
         </div>
-        <Tip :text="fullDate(r.started_at)">
-          <span class="faint tnum">Started {{ stamp(r.started_at, now) }}</span>
-        </Tip>
-        <button @click="goTo(r.id)">Open</button>
+        <RouterLink class="button live-action" :to="`/runs/${encodeURIComponent(r.id)}`">Open run</RouterLink>
       </div>
     </div>
 
@@ -308,7 +310,7 @@ onUnmounted(() => {
         <div v-for="r in groups.queued" :key="r.id" class="row item row-link" @click="goTo(r.id)">
           <Clock :size="14" class="clock" aria-hidden="true" />
           <div class="main">
-            <div class="title"><CutText mono :text="runLabel(r)" /></div>
+            <div class="title"><CutText :text="runLabel(r)" /></div>
             <div class="faint">
               {{ r.workflow }} · {{ r.project_name || r.project }} · queued <When :at="r.created_at" :now="now" /><template v-if="r.waiting_for">
                 · waits for {{ r.waiting_for.workflow }} ({{ readable(r.waiting_for.status).toLowerCase() }}) on the same work item</template
@@ -345,23 +347,26 @@ onUnmounted(() => {
 
     <h2 class="done-title">
       <span>Done in the last 24 hours <span v-if="groups.done.length" class="count">{{ groups.done.length }}</span><span v-else class="none">Nothing</span></span>
-      <RouterLink to="/runs" class="all-runs">All runs</RouterLink>
+      <RouterLink :to="{ path: '/runs', query: projectQuery }" class="all-runs">All runs</RouterLink>
     </h2>
     <Pager v-if="groups.done.length" :page="done.page" :total="groups.done.length" @update:page="goToPage">
       <div class="card table-scroll">
         <table class="done">
           <thead>
-            <tr><th>Status</th><th>Work</th><th>Workflow · project</th><th>Result</th><th class="num">Took</th></tr>
+            <tr><th>Work</th><th>Status</th><th>Result</th><th>Started</th><th class="num">Duration</th></tr>
           </thead>
           <tbody>
             <tr v-for="r in done.items" :key="r.id" @click="goTo(r.id)">
+              <td class="work">
+                <RouterLink class="run-title-link" :to="`/runs/${encodeURIComponent(r.id)}`" @click.stop><CutText :text="runLabel(r)" /></RouterLink>
+                <div class="faint">{{ r.workflow }} · {{ r.project_name || r.project }}</div>
+              </td>
               <td><StatusBadge :status="r.status" /></td>
-              <td class="work"><CutText mono :text="runLabel(r)" /></td>
-              <td>{{ r.workflow }} · {{ r.project_name || r.project }}</td>
               <td>
                 {{ r.outcome ? readable(r.outcome) : r.error ? errorWords(r.error) : '' }}
                 <Created :resources="r.resources" :files="r.files" />
               </td>
+              <td><When :at="r.started_at ?? r.created_at" :now="now" /></td>
               <td class="num tnum">{{ took(r.started_at ?? r.created_at, r.ended_at) }}</td>
             </tr>
           </tbody>
@@ -428,18 +433,28 @@ onUnmounted(() => {
 .title {
   font-weight: 600;
 }
-.what {
-  margin: 2px 0;
+.live-action {
+  color: var(--live);
+  background: var(--live-bg);
+  border-color: color-mix(in srgb, var(--live) 45%, var(--live-bg));
 }
-.where {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1);
-  margin: 2px 0;
+.live-action:hover {
+  color: var(--live);
+  background: color-mix(in srgb, var(--live) 15%, var(--live-bg));
 }
-.project-name {
-  color: var(--project);
+.activity-row:hover,
+.activity-row:focus-within {
+  background: var(--hover);
+}
+.activity-row .title,
+.notification-text {
+  margin-bottom: var(--space-2);
+}
+.notification-text :deep(.chev) {
+  order: 1;
+}
+.notification-text :deep(.item-trigger) {
+  font-weight: 600;
 }
 /* A new step slides in, in the running colour, and settles to plain text. */
 .step {
@@ -503,7 +518,8 @@ onUnmounted(() => {
 .done .work {
   max-width: 360px;
 }
-.done tr:hover td {
+.done tbody tr:hover td,
+.done tbody tr:focus-within td {
   background: var(--hover);
   cursor: pointer;
 }

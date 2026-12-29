@@ -1,14 +1,12 @@
 <script setup lang="ts">
-// The step rail: where the run is, at a glance. Clicking a step shows it in
-// the chat and its details; the step you're reading in the chat is
-// highlighted.
+// Selecting a step opens its details.
 import { computed } from 'vue'
 import type { Run, Step } from '../api'
 import { readable, took } from '../format'
 import type { RailRow } from '../rail'
 import { stepLabel } from '../steps'
 
-const props = defineProps<{ rows: RailRow[]; run: Run; selected?: number; reading?: number }>()
+const props = defineProps<{ rows: RailRow[]; run: Run; selected?: number }>()
 const emit = defineEmits<{ select: [step: number]; toggle: [key: string, collapsed: boolean] }>()
 
 const icon: Record<string, string> = {
@@ -54,7 +52,7 @@ const all = computed(() => props.rows.filter((r) => r.depth === 0 && r.type !== 
         <button
           v-if="r.type === 'step'"
           class="row"
-          :class="[forEvents(r.step) ? 'for-events' : r.step.status, { selected: r.step.id === selected, reading: r.step.id === reading }]"
+          :class="[forEvents(r.step) ? 'for-events' : r.step.status, { selected: r.step.id === selected }]"
           @click="emit('select', r.step.id)"
         >
           <span class="icon" :aria-label="forEvents(r.step) ? 'Waiting for events' : readable(r.step.status)">
@@ -120,13 +118,15 @@ ul {
   border-radius: var(--radius);
   cursor: pointer;
 }
-.row:hover {
-  background: var(--hover);
+button.row:not(.selected):hover {
+  background: transparent;
 }
-.row.reading {
-  background: var(--hover);
+button.row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
-.row.selected {
+.row.selected,
+button.row.selected:hover {
   background: var(--selected);
   box-shadow: inset 2px 0 0 var(--accent);
 }

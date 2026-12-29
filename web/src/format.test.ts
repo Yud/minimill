@@ -16,6 +16,9 @@ describe('format', () => {
   it('labels a run by its inputs', () => {
     const base = { id: '01JDEADBEEFCAFE', project: 'app', workflow: 'w', status: 'running' as const }
     expect(runLabel({ ...base, inputs: { ticket: 'ACME-123' } })).toBe('ACME-123')
+    expect(runLabel({ ...base, inputs: { script: 'build', ticket: 'APP-42' } })).toBe('APP-42')
+    expect(runLabel({ ...base, inputs: { script: 'build' } })).toBe('BEEFCAFE')
+    expect(runLabel({ ...base, work_item: 'APP-42', inputs: { mode: 'fast' } })).toBe('APP-42')
     expect(runLabel(base)).toBe('BEEFCAFE')
     expect(runLabel({ ...base, inputs: { ticket: 'https://app.asana.com/1/14/project/15/task/1221088910972318?focus=true' } })).toBe(
       'asana 1221088910972318',

@@ -84,14 +84,26 @@ export function shortURL(value: string): string {
 
 /**
  * What the run is about: its inputs' values (a ticket key, usually), URLs
- * shortened, or its id when it has none.
+ * shortened. Empty when only the run id is available.
  */
-export function runLabel(run: Run): string {
-  const values = Object.values(run.inputs ?? {}).filter(
+export function runReference(run: Run): string {
+  const inputs = run.inputs ?? {}
+  for (const candidate of [inputs.title, inputs.ticket, run.work_item]) {
+    if (typeof candidate === 'string' && candidate.trim() && !candidate.trim().includes('\n')) {
+      return shortURL(candidate.trim())
+    }
+  }
+  // Scripted runs can carry whole commands and configuration in their inputs.
+  if ('script' in inputs) return ''
+  const values = Object.values(inputs).filter(
     (v): v is string | number | boolean => ['string', 'number', 'boolean'].includes(typeof v),
   )
   if (values.length > 0) return values.map((v) => (typeof v === 'string' ? shortURL(v) : String(v))).join(' · ')
-  return run.id.slice(-8)
+  return ''
+}
+
+export function runLabel(run: Run): string {
+  return runReference(run) || run.id.slice(-8)
 }
 
 /** A run's status to show: a run that waits for events isn't waiting for you. */

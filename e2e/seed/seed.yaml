@@ -45,6 +45,22 @@ builtinWorkflows:
 
 # Workflows saved in every project's folder: each is its folder's files.
 workflows:
+  - name: preview-checks
+    files:
+      workflow.yaml: |
+        name: preview-checks
+        description: "Timed preview of a workflow moving through three steps."
+        workspace: { source: new_branch }
+        inputs:
+          title: { type: string, required: true }
+        steps:
+          - id: preparing_checks
+            shell: sleep 30
+          - id: running_tests
+            shell: sleep 120
+          - id: checking_results
+            shell: sleep 300
+
   - name: seed-child
     files:
       workflow.yaml: |
@@ -173,6 +189,13 @@ runs:
     workflow: seed-notice
     expect: succeeded
     inputs: {}
+
+  - name: live checks
+    project: sandbox-1
+    workflow: preview-checks
+    expect: running
+    inputs:
+      title: Check the counter reset
 
   - name: waiting on a question
     project: sandbox-2

@@ -50,11 +50,26 @@ it("does nothing when you click a notice's row", async () => {
   expect(w.text()).toContain('Report ready')
 })
 
+it('opens a question only from its Answer button', async () => {
+  vi.stubGlobal('fetch', async (url: string) => Response.json(url.startsWith('/api/inbox')
+    ? [{ id: 8, run: 'r2', kind: 'question', title: 'Reset the counter?', status: 'open' }]
+    : []))
+  const { w, router, button } = await home()
+  const row = w.get('.item')
+  expect(row.classes()).not.toContain('row-link')
+  await row.trigger('click')
+  await flushPromises()
+  expect(router.currentRoute.value.fullPath).toBe('/')
+  await button('Answer').trigger('click')
+  await flushPromises()
+  expect(router.currentRoute.value.fullPath).toBe('/runs/r2#inbox-8')
+})
+
 it('opens the run with Open', async () => {
   const { router, button } = await home()
   await button('Open').trigger('click')
   await flushPromises()
-  expect(router.currentRoute.value.path).toBe('/runs/r1')
+  expect(router.currentRoute.value.fullPath).toBe('/runs/r1#inbox-5')
 })
 
 it('removes the notice with Dismiss, and stays on Home', async () => {

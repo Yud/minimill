@@ -55,7 +55,7 @@ const words = (item: InboxItem) => item.body?.question ?? item.title
             </td>
             <td>{{ run ? `${run.workflow} · ${run.project_name || run.project}` : '' }}</td>
             <td class="result"><Tip :text="closedWords(item)"><span class="clamp">{{ closedWords(item) }}</span></Tip></td>
-            <td><button @click="router.push(`/runs/${encodeURIComponent(item.run)}#inbox-${item.id}`)">Open</button></td>
+            <td><button class="you" @click="router.push(`/runs/${encodeURIComponent(item.run)}#inbox-${item.id}`)">Open</button></td>
           </tr>
         </tbody>
       </table>
@@ -79,6 +79,10 @@ const words = (item: InboxItem) => item.body?.question ?? item.title
   padding: var(--space-3) var(--space-4);
   border-top: 1px solid var(--border);
   vertical-align: top;
+}
+.history tbody tr:hover,
+.history tbody tr:focus-within {
+  background: var(--hover);
 }
 .when {
   white-space: nowrap;

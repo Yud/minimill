@@ -59,7 +59,7 @@ const warningsOf = (w: WorkflowInfo) => (w.problems ?? []).filter((p) => p.Warni
             </CollapsibleContent>
           </CollapsibleRoot>
         </div>
-        <span v-if="showRuns" class="runs" :aria-label="`${w.runs ?? 0} runs`">{{ w.runs ?? 0 }}</span>
+        <RouterLink v-if="showRuns" class="runs" :to="{ path: '/runs', query: { project: scope, workflow: w.name } }" :aria-label="`View ${w.runs ?? 0} runs for ${w.name}`" @click.stop>{{ w.runs ?? 0 }}</RouterLink>
         <slot :workflow="w" />
       </div>
     </div>
