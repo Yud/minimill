@@ -6,20 +6,21 @@ description: Build a custom connector for this project from an API's schema or d
 # "New connector" on the Connectors page starts it. The connector is written in the run's clone,
 # and copied to your checkout only after you approve it.
 inputs:
-  name: { type: string, required: true, description: "The connector's name: lowercase letters, digits and -, such as bitbucket" }
-  api: { type: string, required: true, description: "The API's schema or docs: a URL, or a file's path" }
+  name: { type: string, required: true, label: Connector name, description: "Lowercase letters, digits and dashes, such as bitbucket" }
+  api: { type: string, required: true, label: API docs or schema, description: "A URL or a file path" }
   interface:
     type: enum
     default: none
-    description: "Which interface should the connector implement?"
+    label: What kind of service is this?
+    description: "Minimill's built-in workflows can use it if it's one of the first two."
     values:
-      - { value: none, label: None, description: "Only its own events and actions" }
-      - { value: tracker, label: Tracker, description: "Provides tickets for workflows such as ticket-to-pr" }
-      - { value: code_host, label: Code host, description: "Provides pull requests and checks for workflows such as ticket-to-pr" }
+      - { value: tracker, label: "Ticket tracker, like Jira or Linear", description: "Workflows can read its tickets and update them." }
+      - { value: code_host, label: "Code host, like GitHub or GitLab", description: "Workflows can open pull requests on it and follow their reviews and checks." }
+      - { value: none, label: Something else, description: "You can use it in workflows you write yourself." }
 
 vars:
-  go_checks: { default: 5, description: "How many times to look for Go before giving up" }
-  test_rounds: { default: 3, description: "How many times to fix and retest the connector before asking you" }
+  go_checks: { default: 5, label: Times to check for Go, description: "Connectors are written in Go. If it isn't installed, the run asks you to install it and checks again, up to this many times." }
+  test_rounds: { default: 3, label: Test and fix rounds, description: "How many times the agent can fix failing tests before asking you" }
 
 workspace: { source: new_branch }
 outcomes:

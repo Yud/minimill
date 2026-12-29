@@ -74,6 +74,7 @@ type Input struct {
 	Name        string                 `json:"name"`
 	Type        string                 `json:"type"` // string, number, boolean, enum, object
 	Required    bool                   `json:"required,omitempty"`
+	Label       string                 `json:"label,omitempty"` // on the start form; without it, the name in words
 	Description string                 `json:"description,omitempty"`
 	Values      []string               `json:"values,omitempty"`  // for enum
 	Options     map[string]InputOption `json:"options,omitempty"` // metadata keyed by enum value
@@ -88,10 +89,11 @@ type InputOption struct {
 	Description string `json:"description,omitempty"`
 }
 
-// Var is a var with its default and optional description.
+// Var is a var with its default and optional label and description.
 type Var struct {
 	Name        string `json:"name"`
 	Default     any    `json:"default"`
+	Label       string `json:"label,omitempty"`
 	Description string `json:"description,omitempty"`
 }
 

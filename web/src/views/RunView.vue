@@ -451,7 +451,7 @@ async function doCancel() {
         <ul>
           <li>A new run, with the same inputs, from the start.</li>
           <li>It uses the workflow and your settings as they are now, so it picks up fixes made since this run started; a retry from a step keeps what this run started with.</li>
-          <li>Vars you set on the start form for this run aren't carried over.</li>
+          <li>Advanced settings you changed on the start form for this run aren't carried over.</li>
         </ul>
       </ConfirmDialog>
       <ConfirmDialog v-model:open="skipOpen" :title="`Skip ${skipping ? stepLabel(skipping) : 'this step'}?`" confirm-label="Skip step" cancel-label="Keep running" :action="doSkip">

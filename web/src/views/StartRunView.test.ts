@@ -14,10 +14,10 @@ beforeEach(() => {
         startable: true,
         source: { origin: 'builtin' },
         inputs: [{
-          name: 'interface', type: 'enum', has_default: true, default: 'none', values: ['none', 'tracker'],
+          name: 'interface', label: 'What kind of service is this?', description: 'Pick the closest.', type: 'enum', has_default: true, default: 'none', values: ['none', 'tracker'],
           options: { none: { label: 'None', description: 'Only its own events and actions' } },
         }],
-        vars: [{ name: 'test_rounds', default: 4, description: 'How many times to retest' }],
+        vars: [{ name: 'test_rounds', default: 4, description: 'How many times to retest' }, { name: 'go_checks', label: 'Times to check for Go', default: 5 }],
       },
       { name: 'shared-flow', startable: true, source: { origin: 'shared' } },
       {
@@ -76,9 +76,20 @@ it('shows described choices as radios and keeps the configured var value', async
   view.unmount()
 })
 
+it('labels fields with their label, else their name in words', async () => {
+  const view = await open('&workflow=build-connector')
+  const labels = view.findAll('.field-label').map((l) => l.text())
+  expect(labels).toEqual(['Workflow', 'What kind of service is this?', 'Test rounds', 'Times to check for Go'])
+  expect(view.get('summary').text()).toBe('Advanced settings')
+  // The question's description comes before its choices.
+  const text = view.text()
+  expect(text.indexOf('Pick the closest.')).toBeLessThan(text.indexOf('Only its own events and actions'))
+  view.unmount()
+})
+
 it('offers a blank dropdown choice only for an optional enum without a default', async () => {
   const view = await open('&workflow=project-flow')
-  expect(view.get('[aria-label="level"]').text()).toBe('low, high')
-  expect(view.get('[aria-label="mode"]').text()).toBe('—, fast, slow')
+  expect(view.get('[aria-label="Level"]').text()).toBe('low, high')
+  expect(view.get('[aria-label="Mode"]').text()).toBe('—, fast, slow')
   view.unmount()
 })

@@ -31,18 +31,21 @@ changes:
 
 ## Workflow inputs and vars
 
+The start form shows an input's or var's name in words: `test_rounds` is "Test rounds". Add a `label` to show other words. Vars are under "Advanced settings".
+
 Enum inputs can mix strings and maps in `values`. Each map needs a string `value` and can include a `label` and `description`. The form uses the value as the label when none is given. If any choice has a description, the form shows radio buttons. An input with a default has no empty choice.
 
-Workflow vars can be plain values or maps with `default` and an optional `description`. The description appears on the start form. Only maps with a `default` key and no keys besides `default` and `description` use this form. Other maps are plain values. Overrides in settings still use plain values.
+Workflow vars can be plain values or maps with `default` and an optional `label` and `description`. They appear on the start form. Only maps with a `default` key and no keys besides `default`, `label` and `description` use this form. Other maps are plain values. Overrides in settings still use plain values.
 
 ```yaml
 inputs:
   interface:
     type: enum
+    label: What kind of service is this?
     default: none
     values:
-      - { value: none, label: None, description: "Only its own events and actions" }
-      - { value: tracker, label: Tracker, description: "Provides tickets to workflows" }
+      - { value: tracker, label: "Ticket tracker, like Jira or Linear", description: "Workflows can read its tickets and update them." }
+      - { value: none, label: Something else, description: "You can use it in workflows you write yourself." }
 vars:
-  test_rounds: { default: 3, description: "How many times to fix and retest before asking you" }
+  test_rounds: { default: 3, label: Test and fix rounds, description: "How many times to fix and retest before asking you" }
 ```

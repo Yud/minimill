@@ -1,11 +1,12 @@
 <script setup lang="ts">
 // Start a run: pick a project and a workflow, fill its inputs, and
 // optionally override its vars.
-import { RadioGroupIndicator, RadioGroupItem, RadioGroupRoot } from 'reka-ui'
 import When from '../components/When.vue'
 import { currentProject, pickProject, setCurrentProject, projectName } from '../project'
 import { computed, onMounted, ref, watch } from 'vue'
 import CheckBox from '../components/CheckBox.vue'
+import ChoiceGroup from '../components/ChoiceGroup.vue'
+import ChoiceItem from '../components/ChoiceItem.vue'
 import Field from '../components/Field.vue'
 import PageHeader from '../components/PageHeader.vue'
 import SelectBox from '../components/SelectBox.vue'
@@ -13,7 +14,7 @@ import Tip from '../components/Tip.vue'
 import { toast } from '../toast'
 import { useRoute, useRouter } from 'vue-router'
 import { api, ApiError, type Input, type Problem, type Project, type Run, type WorkflowInfo, type WorkItem } from '../api'
-import { shortURL } from '../format'
+import { readable, shortURL } from '../format'
 import { sameInputRuns } from '../triggers'
 import { varText, varValue } from '../vars'
 
@@ -177,6 +178,12 @@ function inputOptions(i: Input) {
   return options
 }
 
+/** Choices with descriptions are radio buttons, below the input's own description. */
+const asRadios = (i: Input) => i.type === 'enum' && inputOptions(i).some((o) => o.description)
+
+/** An input's or var's label, else its name in words. */
+const fieldLabel = (f: { name: string; label?: string }) => f.label || readable(f.name)
+
 const inputType = (i: Input) => (i.type === 'number' ? 'number' : 'text')
 </script>
 
@@ -222,44 +229,39 @@ const inputType = (i: Input) => (i.type === 'number' ? 'number' : 'text')
         <Field
           v-for="i in chosen.inputs ?? []"
           :key="i.name"
-          :label="i.name"
-          :help="i.description"
+          :label="fieldLabel(i)"
+          :help="asRadios(i) ? undefined : i.description"
           :required="i.required"
           :tag="i.type === 'enum' || i.type === 'boolean' ? 'div' : 'label'"
         >
-          <RadioGroupRoot
-            v-if="i.type === 'enum' && inputOptions(i).some((o) => o.description)"
-            :model-value="i.required && inputs[i.name] === '' ? undefined : String(inputs[i.name] ?? '')"
-            :aria-label="i.name"
-            :name="i.name"
-            :required="i.required"
-            class="choices"
-            @update:model-value="(v) => (inputs[i.name] = v)"
-          >
-            <RadioGroupItem v-for="o in inputOptions(i)" :key="o.value" :value="o.value" class="choice">
-              <span class="radio"><RadioGroupIndicator class="dot" /></span>
-              <span>
-                {{ o.label }}
-                <small v-if="o.description" class="field-help">{{ o.description }}</small>
-              </span>
-            </RadioGroupItem>
-          </RadioGroupRoot>
+          <template v-if="asRadios(i)">
+            <small v-if="i.description" class="field-help">{{ i.description }}</small>
+            <ChoiceGroup
+              :model-value="i.required && inputs[i.name] === '' ? undefined : String(inputs[i.name] ?? '')"
+              :aria-label="fieldLabel(i)"
+              :name="i.name"
+              :required="i.required"
+              @update:model-value="(v) => (inputs[i.name] = v)"
+            >
+              <ChoiceItem v-for="o in inputOptions(i)" :key="o.value" :value="o.value" :description="o.description">{{ o.label }}</ChoiceItem>
+            </ChoiceGroup>
+          </template>
           <SelectBox
             v-else-if="i.type === 'enum'"
             :model-value="String(inputs[i.name] ?? '')"
-            :aria-label="i.name"
+            :aria-label="fieldLabel(i)"
             :required="i.required"
             :options="inputOptions(i)"
             @update:model-value="(v) => (inputs[i.name] = v)"
           />
-          <CheckBox v-else-if="i.type === 'boolean'" :model-value="!!inputs[i.name]" :aria-label="i.name" @update:model-value="(v: boolean) => (inputs[i.name] = v)">{{ i.name }}</CheckBox>
+          <CheckBox v-else-if="i.type === 'boolean'" :model-value="!!inputs[i.name]" :aria-label="fieldLabel(i)" @update:model-value="(v: boolean) => (inputs[i.name] = v)">{{ fieldLabel(i) }}</CheckBox>
           <textarea v-else-if="i.type === 'object'" v-model="inputs[i.name] as string" rows="3" placeholder="JSON" :required="i.required" />
           <input v-else v-model="inputs[i.name]" :type="inputType(i)" :required="i.required" />
         </Field>
 
         <details v-if="chosen.vars?.length">
-          <summary>Vars</summary>
-          <Field v-for="v in chosen.vars" :key="v.name" :label="v.name" :help="v.description">
+          <summary>Advanced settings</summary>
+          <Field v-for="v in chosen.vars" :key="v.name" :label="fieldLabel(v)" :help="v.description">
             <input v-model="vars[v.name]" class="mono" />
           </Field>
         </details>
@@ -303,40 +305,6 @@ const inputType = (i: Input) => (i.type === 'number' ? 'number' : 'text')
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-}
-.choices {
-  display: grid;
-  gap: var(--space-1);
-}
-.choice {
-  align-items: flex-start;
-  gap: var(--space-2);
-  text-align: left;
-  white-space: normal;
-  font-weight: 400;
-  padding: var(--space-2) var(--space-3);
-}
-.choice small {
-  display: block;
-}
-.radio {
-  width: 1em;
-  height: 1em;
-  margin-top: var(--space-1);
-  border-radius: 50%;
-  border: 1px solid var(--border-strong);
-  display: grid;
-  place-items: center;
-  flex: none;
-}
-.choice[data-state='checked'] .radio {
-  border-color: var(--accent);
-}
-.dot {
-  width: var(--space-2);
-  height: var(--space-2);
-  border-radius: 50%;
-  background: var(--accent);
 }
 details .field {
   margin-top: var(--space-3);
