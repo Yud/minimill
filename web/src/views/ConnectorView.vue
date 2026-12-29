@@ -526,8 +526,8 @@ onUnmounted(() => {
             <button class="small" :disabled="!canTrigger(e) || !projects.length" @click="add(e)">Add trigger</button>
           </div>
           <CollapsibleContent class="event-body">
-            <h3>Triggers</h3>
-            <section class="sub">
+            <h3 v-if="triggersOn(e).length || !canTrigger(e)">Triggers</h3>
+            <section v-if="triggersOn(e).length || !canTrigger(e)" class="sub">
               <p v-if="!canTrigger(e)" class="you">Triggers can't use this event yet: no query reports it.</p>
               <div v-for="t in triggersOn(e)" :key="t.id" class="trigger">
                 <SwitchRoot
@@ -775,6 +775,22 @@ h3 {
   background: none;
   padding: var(--space-3) var(--space-4);
 }
+/* The whole row lights up, the Add trigger button's side too. */
+.event-row:hover {
+  background: var(--hover);
+}
+.event-row .event-head:hover {
+  background: none;
+}
+/* The highlight follows the card's round corners. */
+.event:first-child > .event-row,
+.event:first-child > .event-head {
+  border-radius: calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0 0;
+}
+.event:last-child[data-state='closed'] > .event-row,
+.event:last-child[data-state='closed'] > .event-head {
+  border-radius: 0 0 calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px);
+}
 .event-head[data-state='open'] .chev {
   transform: rotate(90deg);
 }
@@ -833,13 +849,12 @@ button.link {
 .trigger {
   display: flex;
   gap: var(--space-3);
-  align-items: flex-start;
+  align-items: center;
   padding: var(--space-2) 0;
   border-top: 1px solid var(--border);
 }
-.trigger:last-of-type {
-  margin-bottom: var(--space-2);
-  border-bottom: 1px solid var(--border);
+.sub > .trigger:last-of-type {
+  padding-bottom: 0;
 }
 .what {
   flex: 1;
@@ -871,7 +886,6 @@ button.link {
   border: 1px solid var(--border-strong);
   background: var(--border);
   position: relative;
-  margin-top: 1px;
 }
 .switch[data-state='checked'] {
   background: var(--accent);

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 import { api, type InboxItem, type Project, type RouteWait, type Run, type WorkflowNotice, type WorkItem } from '../api'
@@ -15,6 +15,7 @@ import RowActions from '../components/RowActions.vue'
 import Tip from '../components/Tip.vue'
 import When from '../components/When.vue'
 import PageHeader from '../components/PageHeader.vue'
+import Pager from '../components/Pager.vue'
 import ProblemList from '../components/ProblemList.vue'
 import StatusBadge from '../components/StatusBadge.vue'
 import SelectBox from '../components/SelectBox.vue'
@@ -22,6 +23,7 @@ import { errorWords, fullDate, readable, runLabel, stamp, took } from '../format
 import MarkdownText from '../components/MarkdownText.vue'
 import { continueTip, homeWaitText } from '../waitWords'
 import { groupHome, kindLabel } from '../home'
+import { pageFrom, pageOf } from '../pages'
 import { projectID } from '../project'
 import { uniqueResources } from '../resources'
 import { useLive } from '../live'
@@ -66,6 +68,11 @@ const { error } = useLive(async () => {
 })
 
 const groups = computed(() => groupHome(runs.value, open.value, now.value, project.value))
+// The page of finished runs is in the address, so Back from a run returns
+// to it. Another project starts from the first page.
+const done = computed(() => pageOf(groups.value.done, pageFrom(route.query.page)))
+const goToPage = (p: number) => router.replace({ query: { ...route.query, page: p > 1 ? String(p) : undefined } })
+watch(project, () => void goToPage(1))
 // Nothing in any section: one empty state for the page, not a box each.
 const allEmpty = computed(() => {
   const g = groups.value
@@ -340,25 +347,27 @@ onUnmounted(() => {
       <span>Done in the last 24 hours <span v-if="groups.done.length" class="count">{{ groups.done.length }}</span><span v-else class="none">Nothing</span></span>
       <RouterLink to="/runs" class="all-runs">All runs</RouterLink>
     </h2>
-    <div v-if="groups.done.length" class="card table-scroll">
-      <table class="done">
-        <thead>
-          <tr><th>Status</th><th>Work</th><th>Workflow · project</th><th>Result</th><th class="num">Took</th></tr>
-        </thead>
-        <tbody>
-          <tr v-for="r in groups.done" :key="r.id" @click="goTo(r.id)">
-            <td><StatusBadge :status="r.status" /></td>
-            <td class="work"><CutText mono :text="runLabel(r)" /></td>
-            <td>{{ r.workflow }} · {{ r.project_name || r.project }}</td>
-            <td>
-              {{ r.outcome ? readable(r.outcome) : r.error ? errorWords(r.error) : '' }}
-              <Created :resources="r.resources" :files="r.files" />
-            </td>
-            <td class="num tnum">{{ took(r.started_at ?? r.created_at, r.ended_at) }}</td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
+    <Pager v-if="groups.done.length" :page="done.page" :total="groups.done.length" @update:page="goToPage">
+      <div class="card table-scroll">
+        <table class="done">
+          <thead>
+            <tr><th>Status</th><th>Work</th><th>Workflow · project</th><th>Result</th><th class="num">Took</th></tr>
+          </thead>
+          <tbody>
+            <tr v-for="r in done.items" :key="r.id" @click="goTo(r.id)">
+              <td><StatusBadge :status="r.status" /></td>
+              <td class="work"><CutText mono :text="runLabel(r)" /></td>
+              <td>{{ r.workflow }} · {{ r.project_name || r.project }}</td>
+              <td>
+                {{ r.outcome ? readable(r.outcome) : r.error ? errorWords(r.error) : '' }}
+                <Created :resources="r.resources" :files="r.files" />
+              </td>
+              <td class="num tnum">{{ took(r.started_at ?? r.created_at, r.ended_at) }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </Pager>
     </template>
     </TabsContent>
     </TabsRoot>
