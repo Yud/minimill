@@ -8,6 +8,7 @@ import { ChevronRight } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import { api, type Attempt, type InboxItem } from '../api'
 import { waitSubject } from '../waitWords'
+import { closedWords } from '../home'
 import { readable, took } from '../format'
 import { repeats, stepLabel, type StepNode } from '../steps'
 import AgentTranscript from './AgentTranscript.vue'
@@ -17,7 +18,7 @@ import QuestionBox from './QuestionBox.vue'
 import StatusBadge from './StatusBadge.vue'
 import StepLog from './StepLog.vue'
 
-const props = defineProps<{ node: StepNode; run: string; project?: string; items: InboxItem[]; rounds?: number }>()
+const props = defineProps<{ node: StepNode; run: string; project?: string; items: InboxItem[]; linkedItem?: number; linkedSteps?: ReadonlySet<number> }>()
 const emit = defineEmits<{ answered: [] }>()
 
 const s = computed(() => props.node.step)
@@ -42,6 +43,10 @@ const retryChild = async (id: number) => {
   }
   emit('answered')
 }
+const historyItem = computed(() => props.items.find((i) =>
+  i.id === props.linkedItem && i.step === s.value.id && i.status !== 'answered' && i.id !== openItem.value?.id &&
+  !notices.value.some((n) => n.id === i.id),
+))
 const answered = computed(() => props.items.filter((i) => i.step === s.value.id && i.status === 'answered'))
 const repeated = computed(() => repeats(props.node))
 const lastRound = computed(() => Math.max(0, ...props.node.rounds.map((r) => r.round)))
@@ -60,6 +65,14 @@ const earlier = computed(() => attempts.value.filter((a) => a.attempt < s.value.
 /** The repo command a skipped shell step needed and the project doesn't set. */
 const missing = computed(() => (s.value.status === 'skipped' && typeof out.value.missing_command === 'string' ? out.value.missing_command : ''))
 const summary = computed(() => (typeof out.value.summary === 'string' ? out.value.summary : ''))
+const resultLists = computed(() => {
+  const fields = Array.isArray(s.value.output) ? [['Results', s.value.output] as const] : Object.entries(out.value)
+  return fields.flatMap(([label, value]) => {
+    if (!Array.isArray(value) || !value.length ||
+        !value.every((item) => item && typeof item === 'object' && !Array.isArray(item))) return []
+    return [{ label: readable(label), items: value as Record<string, unknown>[] }]
+  })
+})
 const pretty = (v: unknown) => JSON.stringify(v, null, 2)
 </script>
 
@@ -123,6 +136,16 @@ const pretty = (v: unknown) => JSON.stringify(v, null, 2)
         <strong>Summary</strong>
         <MarkdownText :text="summary" />
       </div>
+      <div v-for="list in resultLists" :key="list.label" class="summary results">
+        <strong>{{ list.label }}</strong>
+        <ul>
+          <li v-for="(item, index) in list.items" :key="index">
+            <div v-for="(value, key) in item" :key="key">
+              <strong>{{ readable(key) }}:</strong> {{ typeof value === 'object' ? JSON.stringify(value) : value }}
+            </div>
+          </li>
+        </ul>
+      </div>
       <AgentTranscript v-if="active" :run="run" :step="s.id" :attempt="Math.max(1, s.attempts)" :live="true" :queued="s.status === 'queued'" />
       <CollapsibleRoot v-else-if="s.attempts > 0">
         <CollapsibleTrigger class="link-like show"><ChevronRight :size="14" class="chev" aria-hidden="true" /> Show the conversation</CollapsibleTrigger>
@@ -133,11 +156,11 @@ const pretty = (v: unknown) => JSON.stringify(v, null, 2)
     </template>
 
     <!-- Questions answered here, and the one waiting. -->
-    <p v-for="i in answered" :key="i.id" class="line-entry answered">
+    <p v-for="i in answered" :id="`inbox-${i.id}`" :key="i.id" class="line-entry answered">
       <span class="faint">{{ i.title }}</span> — you answered <strong>{{ i.answer?.choice || 'in your own words' }}</strong>
       <template v-if="i.answer?.text">: “{{ i.answer.text }}”</template>
     </p>
-    <div v-for="n in notices" :key="n.id" class="card notice">
+    <div v-for="n in notices" :id="`inbox-${n.id}`" :key="n.id" class="card notice">
       <ItemText :item="n" />
       <div class="notice-actions">
         <button v-if="n.body?.retry" class="small positive" @click="retryChild(n.id)">Retry</button>
@@ -146,11 +169,16 @@ const pretty = (v: unknown) => JSON.stringify(v, null, 2)
       </div>
     </div>
     <p v-if="retryError" class="error">{{ retryError }}</p>
-    <div v-if="openItem" :id="`question-${openItem.id}`" class="card you ask">
+    <div v-if="openItem" :id="`inbox-${openItem.id}`" class="card you ask">
       <div class="ask-head">
         {{ openItem.kind === 'question' ? 'The agent asks' : openItem.kind === 'interrupted' ? 'Minimill stopped during this step' : 'Your decision' }}
       </div>
       <QuestionBox :item="openItem" @done="emit('answered')" />
+    </div>
+
+    <div v-if="historyItem" :id="`inbox-${historyItem.id}`" class="card notice">
+      <ItemText :item="historyItem" />
+      <span class="faint">{{ closedWords(historyItem) }}</span>
     </div>
 
     <p v-if="missing" class="line-entry">
@@ -164,16 +192,16 @@ const pretty = (v: unknown) => JSON.stringify(v, null, 2)
 
     <!-- Steps it ran, by round. -->
     <div v-for="r in node.rounds" :key="r.round" class="children">
-      <CollapsibleRoot v-if="repeated" :default-open="r.round === lastRound">
+      <CollapsibleRoot v-if="repeated" :default-open="r.round === lastRound || r.children.some((c) => linkedSteps?.has(c.step.id))">
         <CollapsibleTrigger class="round-head link-like">
           <span class="mono">{{ s.step_id }}</span> round {{ r.round }} of {{ lastRound }}
         </CollapsibleTrigger>
         <CollapsibleContent>
-          <ChatStep v-for="c in r.children" :key="c.step.id" :node="c" :run="run" :project="project" :items="items" @answered="emit('answered')" />
+          <ChatStep v-for="c in r.children" :key="c.step.id" :node="c" :run="run" :project="project" :items="items" :linked-item="linkedItem" :linked-steps="linkedSteps" @answered="emit('answered')" />
         </CollapsibleContent>
       </CollapsibleRoot>
       <template v-else>
-        <ChatStep v-for="c in r.children" :key="c.step.id" :node="c" :run="run" :project="project" :items="items" @answered="emit('answered')" />
+        <ChatStep v-for="c in r.children" :key="c.step.id" :node="c" :run="run" :project="project" :items="items" :linked-item="linkedItem" :linked-steps="linkedSteps" @answered="emit('answered')" />
       </template>
     </div>
   </section>
@@ -239,6 +267,17 @@ const pretty = (v: unknown) => JSON.stringify(v, null, 2)
   border-radius: var(--radius);
   padding: var(--space-3) var(--space-3);
   margin-bottom: var(--space-2);
+}
+.results ul {
+  margin: var(--space-2) 0 0;
+  padding-inline-start: var(--space-5);
+}
+.results li {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.results li + li {
+  margin-top: var(--space-2);
 }
 .json {
   font-size: var(--text-sm);

@@ -55,7 +55,7 @@ const words = (item: InboxItem) => item.body?.question ?? item.title
             </td>
             <td>{{ run ? `${run.workflow} · ${run.project_name || run.project}` : '' }}</td>
             <td class="result"><Tip :text="closedWords(item)"><span class="clamp">{{ closedWords(item) }}</span></Tip></td>
-            <td><button @click="router.push(`/runs/${encodeURIComponent(item.run)}`)">Open</button></td>
+            <td><button @click="router.push(`/runs/${encodeURIComponent(item.run)}#inbox-${item.id}`)">Open</button></td>
           </tr>
         </tbody>
       </table>

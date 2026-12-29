@@ -11,7 +11,7 @@ import (
 
 // terminalOpener returns how to open a terminal that runs a script, for
 // agent sessions: Ghostty if it's installed, otherwise Terminal.
-// Elsewhere than macOS, nil: the GUI offers the command to copy.
+// Elsewhere than macOS, nil: the CLI prints the command.
 func terminalOpener() func(script string) error {
 	if runtime.GOOS != "darwin" {
 		return nil

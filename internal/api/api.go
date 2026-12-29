@@ -121,9 +121,7 @@ type Options struct {
 	// Connectors tests connectors for the settings page; nil means it
 	// can't.
 	Connectors Connectors
-	// Terminal opens a terminal that runs a script, such as a session's.
 	// Nil means it can't, and the GUI offers the command to copy.
-	Terminal func(script string) error
 	// PickFolder asks you for a folder, returning "" if you cancel. Nil
 	// means it can't, and the GUI asks for a path.
 	PickFolder func(ctx context.Context) (string, error)

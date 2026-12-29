@@ -1366,11 +1366,6 @@ func TestOpenSession(t *testing.T) {
 	if body := readBody(t, res); res.StatusCode != http.StatusOK || !strings.Contains(body, `"command":"cd /ws \u0026\u0026 claude"`) || strings.Contains(body, "opened") {
 		t.Errorf("session: %d %s", res.StatusCode, body)
 	}
-	// No terminal in this env: it says so, and the session is still there.
-	res = e.do("POST", "/api/runs/run1/session", `{"open":true}`)
-	if body := readBody(t, res); res.StatusCode != http.StatusOK || !strings.Contains(body, `"open_error":"Minimill can't open a terminal here`) {
-		t.Errorf("open without a terminal: %d %s", res.StatusCode, body)
-	}
 	e.core.err = fmt.Errorf("x: %w", store.ErrNotFound)
 	if res := e.do("POST", "/api/runs/nope/session", `{}`); res.StatusCode != http.StatusNotFound {
 		t.Errorf("no such run: %d", res.StatusCode)

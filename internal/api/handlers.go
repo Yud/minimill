@@ -970,41 +970,14 @@ func (s *Server) deleteWorkspace(w http.ResponseWriter, r *http.Request) {
 	s.done(w, s.o.Core.DeleteWorkspace(r.Context(), r.PathValue("run")))
 }
 
-type sessionJSON struct {
-	corec.Session
-	// Opened says a terminal was opened with the session; OpenError why
-	// one couldn't be, when you asked for it.
-	Opened    bool   `json:"opened,omitempty"`
-	OpenError string `json:"open_error,omitempty"`
-}
-
-// openSession prepares an agent session on the run and, with
-// open, starts it in a terminal.
+// openSession prepares an agent session on the run.
 func (s *Server) openSession(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Open bool `json:"open"`
-	}
-	if !decode(w, r, &req) {
-		return
-	}
 	sess, err := s.o.Core.OpenSession(r.Context(), r.PathValue("run"))
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
-	out := sessionJSON{Session: sess}
-	switch {
-	case !req.Open:
-	case s.o.Terminal == nil:
-		out.OpenError = "Minimill can't open a terminal here: copy the command"
-	default:
-		if err := s.o.Terminal(sess.Script); err != nil {
-			out.OpenError = err.Error()
-		} else {
-			out.Opened = true
-		}
-	}
-	writeJSON(w, http.StatusOK, out)
+	writeJSON(w, http.StatusOK, sess)
 }
 
 func (s *Server) answer(w http.ResponseWriter, r *http.Request) {
