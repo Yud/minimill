@@ -20,9 +20,11 @@ import ConnectorCard from '../components/ConnectorCard.vue'
 import StatusBadge from '../components/StatusBadge.vue'
 import CurrentDialog from '../components/CurrentDialog.vue'
 import PageHeader from '../components/PageHeader.vue'
+import Pager from '../components/Pager.vue'
+import { pageSize } from '../pages'
 import RowActions from '../components/RowActions.vue'
 import Tip from '../components/Tip.vue'
-import { FlaskConical, Trash2 } from 'lucide-vue-next'
+import { FlaskConical, Pencil, Trash2 } from 'lucide-vue-next'
 import FieldTable from '../components/FieldTable.vue'
 import { exampleFrom } from '../schema'
 import TriggerDialog from '../components/TriggerDialog.vue'
@@ -30,7 +32,7 @@ import { connectorForms, connectorProblems, credentialWords, docWithConnectors, 
 import { toast } from '../toast'
 import { checkLogin, forgetLogin, lastLogin } from '../loginCheck'
 import { connectorLabel, eventNoun, eventSource, kindOf, loadKinds, useKinds } from '../kinds'
-import { byLink, canTrigger, everyWords, filterWords, loginSource, newTrigger, relative, repeatWords, ticketWords } from '../triggers'
+import { byLink, canTrigger, everyWords, filterWords, loginSource, newTrigger, relative, repeatQuestion, repeatWords, ticketWords } from '../triggers'
 
 const props = defineProps<{ name: string }>()
 const route = useRoute()
@@ -53,17 +55,34 @@ const error = ref<string>()
 const notice = ref<string>()
 const now = ref(Date.now())
 const kinds = useKinds()
-/** What the connector calls a resource: PR, task. */
+const eventPage = ref(1)
+const eventTotal = ref(0)
+const eventsError = ref<string>()
+let eventRequest = 0
+
+async function loadEvents(page: number) {
+  if (!project.value || eventless.value) return
+  const request = ++eventRequest
+  try {
+    const { data } = await api.connectorEvents({ connector: props.name, project: project.value, limit: pageSize, page })
+    if (request !== eventRequest) return
+    events.value = data.events
+    eventTotal.value = data.total ?? 0
+    eventPage.value = data.page ?? page
+    eventsError.value = undefined
+  } catch (e) {
+    if (request === eventRequest) eventsError.value = e instanceof Error ? e.message : String(e)
+  }
+}
 
 async function load() {
   try {
     // Projects too, for their ids: the connector lists them by name.
     // The kinds too: the form is built from the connector's manifest.
     // A custom connector never accepted has no detail yet: only its approval.
-    const [d, ts, evs, prs] = await Promise.all([
+    const [d, ts, prs] = await Promise.all([
       api.connector(props.name, project.value || currentProject.value || undefined).catch((e: unknown) => (e instanceof Error ? e : new Error(String(e)))),
       api.triggers(),
-      api.connectorEvents({ connector: props.name, limit: 50 }),
       api.projects(),
       loadKinds(),
     ])
@@ -91,7 +110,7 @@ async function load() {
     triggers.value = d.data.triggers
     allTriggers.value = ts.data.triggers
     version.value = ts.data.version
-    events.value = evs.data.events
+    await loadEvents(eventPage.value)
     error.value = undefined
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
@@ -257,9 +276,6 @@ const scopes = computed(() => (detail.value?.scopes ?? []).filter((s) => include
 /** The project's folder: a login whose scope it is comes from the project's own settings. */
 const projectPath = computed(() => knownProjects.value.find((p) => p.id === project.value)?.path)
 const others = (refs: string[]) => refs.filter((r) => !includesProject([r], project.value)).map((r) => projectName(r))
-/** Events its login reported; another project's login reports its own. */
-// Events are stored under "<connector>@<folder>" (core.EventScope).
-const shownEvents = computed(() => events.value.filter((e) => scopes.value.some((s) => e.scope === `${props.name}@${s.scope}`)))
 // An event's triggers on this project: on its own type, or on the
 // interface event it implements (which any connector implementing it reports).
 const triggersOn = (e: EventInfo) =>
@@ -289,7 +305,7 @@ const editing = ref<{ event: EventInfo; trigger: Trigger; testing?: boolean }>()
 const formOpen = computed({ get: () => !!editing.value, set: (v) => !v && (editing.value = undefined) })
 // A new trigger names the interface's event when there is one, so it keeps
 // working with another tracker or code host; the form can narrow it.
-const add = (e: EventInfo) => (editing.value = { event: e, trigger: newTrigger(e.interface ?? e.type, e.resource) })
+const add = (e: EventInfo) => (editing.value = { event: e, trigger: newTrigger(e.interface ?? e.type, e.resource, e.no_key) })
 const edit = (e: EventInfo, t: Trigger, testing = false) => (editing.value = { event: e, trigger: t, testing })
 async function saved(v: string, t: Trigger, created: boolean) {
   version.value = v
@@ -499,11 +515,17 @@ onUnmounted(() => {
           :open="isOpen(e)"
           @update:open="(v: boolean) => (open[e.type] = v)"
         >
-          <CollapsibleTrigger class="event-head">
-            <span class="chev" aria-hidden="true">▸</span>
-            <span class="mono type">{{ e.type }}</span>
-            <span class="faint">{{ triggersOn(e).length ? `${triggersOn(e).length} ${triggersOn(e).length === 1 ? 'trigger' : 'triggers'}` : 'no triggers' }}</span>
-          </CollapsibleTrigger>
+          <div class="event-row">
+            <CollapsibleTrigger class="event-head">
+              <span class="chev" aria-hidden="true">▸</span>
+              <span class="event-name">
+                <span class="mono type">{{ e.type }}</span>
+                <span v-if="e.description" class="faint small">{{ e.description }}</span>
+              </span>
+              <span :class="triggersOn(e).length ? 'trigger-count' : 'faint'">{{ triggersOn(e).length ? `${triggersOn(e).length} ${triggersOn(e).length === 1 ? 'trigger' : 'triggers'}` : 'no triggers' }}</span>
+            </CollapsibleTrigger>
+            <button class="small" :disabled="!canTrigger(e) || !projects.length" @click="add(e)">Add trigger</button>
+          </div>
           <CollapsibleContent class="event-body">
             <h3>Triggers</h3>
             <section class="sub">
@@ -521,7 +543,9 @@ onUnmounted(() => {
                 <div class="what">
                   <div>
                     <RouterLink :to="{ path: '/workflows/edit', query: { project: t.project, name: t.workflow } }">{{ t.workflow }}</RouterLink>
-                    <span class="faint"> on {{ t.project_name || t.project }} · {{ repeatWords(t.repeat, eventNoun(kinds, t.on.event)) }}</span>
+                    <span class="faint"> on {{ t.project_name || t.project }}</span>
+                    <span v-if="!e.resource && e.no_key && !t.work_item.key" class="faint"> · Every event starts a run</span>
+                    <span v-else class="faint"> · {{ repeatQuestion(byLink(t) ? 'ticket' : eventNoun(kinds, t.on.event)) }}: {{ repeatWords(t.repeat) }}</span>
                     <span v-if="t.on.event !== e.type" class="faint small"> · from {{ eventSource(kinds, t.on.event) }}</span>
                     <span v-if="!t.enabled" class="off">Off</span>
                   </div>
@@ -531,15 +555,19 @@ onUnmounted(() => {
                   </div>
                   <div v-if="t.broken" class="error small">{{ t.broken }}</div>
                 </div>
-                <RowActions :label="t.workflow" :items="[{ label: 'Test', icon: FlaskConical, onSelect: () => edit(e, t, true) }, { label: 'Delete', icon: Trash2, danger: true, onSelect: () => (deleting = t) }]">
-                  <button class="small" @click="edit(e, t)">Edit</button>
-                </RowActions>
+                <RowActions
+                  inline
+                  :label="t.workflow"
+                  :items="[
+                    { label: 'Edit', icon: Pencil, onSelect: () => edit(e, t) },
+                    { label: 'Test', icon: FlaskConical, onSelect: () => edit(e, t, true) },
+                    { label: 'Delete', icon: Trash2, danger: true, onSelect: () => (deleting = t) },
+                  ]"
+                />
               </div>
-              <button class="small" :disabled="!canTrigger(e) || !projects.length" @click="add(e)">+ Add a trigger</button>
             </section>
             <h3>Manifest</h3>
             <section class="sub">
-              <p>{{ e.description }}</p>
               <h4>Payload</h4>
               <FieldTable :schema="e.payload_schema" empty="No fields." />
               <pre v-if="exampleOf(e)" class="example mono">{{ JSON.stringify(exampleOf(e), null, 2) }}</pre>
@@ -580,27 +608,30 @@ onUnmounted(() => {
       </div>
 
       <h2 v-if="!eventless">Recent events</h2>
-      <div v-if="!eventless" class="card">
-        <p v-if="!shownEvents.length" class="empty">No events yet. Events are polled for while a trigger needs them.</p>
-        <div v-for="ev in shownEvents" :key="`${ev.scope}|${ev.id}`" class="row ev">
-          <span class="when faint"><When :at="ev.occurred_at || ev.received_at" /></span>
-          <span class="mono type">{{ ev.type }}</span>
-          <span class="ticket">{{ ticketWords(ev.payload) || ev.resource }}</span>
-          <div class="decisions">
-            <span v-if="!ev.decisions.length" class="faint">no trigger</span>
-            <div v-for="d in ev.decisions" :key="d.trigger">
-              <template v-if="d.outcome === 'started'">
-                → started <RouterLink :to="`/runs/${d.run}`" class="mono">{{ d.run }}</RouterLink>
-              </template>
-              <template v-else-if="d.outcome === 'delivered'">
-                → delivered to <RouterLink :to="`/runs/${d.run}`" class="mono">{{ d.run }}</RouterLink>, which waits for it
-              </template>
-              <span v-else class="faint">→ {{ d.outcome }}{{ d.reason ? `: ${d.reason}` : '' }}</span>
-              <span v-if="d.outcome !== 'delivered'" class="faint small"> ({{ triggerName(d.trigger) }})</span>
+      <p v-if="!eventless && eventsError" class="error">{{ eventsError }}</p>
+      <Pager v-if="!eventless" :page="eventPage" :total="eventTotal" @update:page="loadEvents">
+        <div class="card">
+          <p v-if="!eventsError && !events.length" class="empty">No events yet. Events are polled for while a trigger needs them.</p>
+          <div v-for="ev in events" :key="`${ev.scope}|${ev.id}`" class="row ev">
+            <span class="when faint"><When :at="ev.occurred_at || ev.received_at" /></span>
+            <span class="mono type">{{ ev.type }}</span>
+            <span class="ticket">{{ ticketWords(ev.payload) || ev.resource }}</span>
+            <div class="decisions">
+              <span v-if="!ev.decisions.length" class="faint">no trigger</span>
+              <div v-for="d in ev.decisions" :key="d.trigger">
+                <template v-if="d.outcome === 'started'">
+                  → started <RouterLink :to="`/runs/${d.run}`" class="mono">{{ d.run }}</RouterLink>
+                </template>
+                <template v-else-if="d.outcome === 'delivered'">
+                  → delivered to <RouterLink :to="`/runs/${d.run}`" class="mono">{{ d.run }}</RouterLink>, which waits for it
+                </template>
+                <span v-else class="faint">→ {{ d.outcome }}{{ d.reason ? `: ${d.reason}` : '' }}</span>
+                <span v-if="d.outcome !== 'delivered'" class="faint small"> ({{ triggerName(d.trigger) }})</span>
+              </div>
             </div>
           </div>
         </div>
-      </div>
+      </Pager>
     </template>
 
     <TriggerDialog
@@ -713,6 +744,23 @@ h3 {
 }
 .event {
   padding: 0;
+}
+.event-row {
+  display: flex;
+  align-items: center;
+  padding-right: var(--space-4);
+  gap: var(--space-3);
+}
+.event-name {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.trigger-count {
+  color: var(--link);
+  font-weight: 600;
 }
 .event-head {
   display: flex;

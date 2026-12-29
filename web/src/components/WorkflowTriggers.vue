@@ -7,7 +7,7 @@ import { ExternalLink } from 'lucide-vue-next'
 import { useRouter, type RouteLocationRaw } from 'vue-router'
 import type { Trigger } from '../api'
 import { eventNoun, eventSource, interfaceOf, useKinds } from '../kinds'
-import { byLink, filterWords, repeatWords } from '../triggers'
+import { byLink, filterWords, repeatQuestion, repeatWords } from '../triggers'
 
 defineEmits<{ ask: [] }>()
 const props = defineProps<{
@@ -77,8 +77,10 @@ const resource = (t: Trigger) => eventNoun(kinds.value, t.on.event)
                 <dd v-else-if="t.work_item.key" class="mono">{{ t.work_item.key }}</dd>
                 <dd v-else-if="resource(t) === 'event'">a new one for each event</dd>
                 <dd v-else>the {{ resource(t) }} the event is about</dd>
-                <dt>How often</dt>
-                <dd>{{ repeatWords(t.repeat, resource(t)) }}</dd>
+                <template v-if="byLink(t) || resource(t) !== 'event' || t.work_item.key">
+                  <dt>{{ repeatQuestion(byLink(t) ? 'ticket' : resource(t)) }}</dt>
+                  <dd>{{ repeatWords(t.repeat) }}</dd>
+                </template>
                 <template v-if="t.when">
                   <dt>When</dt>
                   <dd class="mono">{{ t.when }}</dd>

@@ -367,6 +367,7 @@ type ReadModel interface {
 	ConnectorEvent(ctx context.Context, scope, id string) (ConnectorEvent, error)
 	// ConnectorEvents returns stored events, newest first.
 	ConnectorEvents(ctx context.Context, f ConnectorEventFilter) ([]ConnectorEvent, error)
+	CountConnectorEvents(ctx context.Context, f ConnectorEventFilter) (int, error)
 	// Decisions returns what the triggers did with an event.
 	Decisions(ctx context.Context, scope, eventID string) ([]Decision, error)
 	// TriggerDecisions returns a trigger's latest decisions, newest first.
@@ -635,8 +636,9 @@ type ConnectorEventFilter struct {
 	Connector string
 	Type      string
 	// Since keeps events received at or after it.
-	Since time.Time
-	Limit int
+	Since  time.Time
+	Limit  int
+	Offset int
 }
 
 // Decision outcomes.

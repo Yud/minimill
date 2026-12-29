@@ -717,6 +717,8 @@ export interface JsonSchema {
 /** An event type a connector reports. */
 export interface EventInfo {
   type: string
+  /** The event is about no item, such as a branch update. */
+  no_key?: boolean
   description?: string
   /** Empty when triggers can't use it yet, unless it has a resource. */
   query?: string
@@ -1123,8 +1125,8 @@ export const api = {
   connector: (name: string, project?: string) =>
     call<{ connector: ConnectorDetail; triggers: Trigger[] }>('GET', `/api/connectors/${encodeURIComponent(name)}${project ? `?project=${encodeURIComponent(project)}` : ''}`),
   pollConnector: (name: string) => call<void>('POST', `/api/connectors/${encodeURIComponent(name)}/poll`, {}),
-  connectorEvents: (f: { connector?: string; type?: string; limit?: number } = {}) =>
-    call<{ events: (ConnectorEvent & { decisions: Decision[] })[] }>('GET', `/api/connector-events${q(f)}`),
+  connectorEvents: (f: { connector?: string; type?: string; project?: string; limit?: number; page?: number } = {}) =>
+    call<{ events: (ConnectorEvent & { decisions: Decision[] })[]; total?: number; page?: number }>('GET', `/api/connector-events${q(f)}`),
   /** Every trigger, and the file's version to write with. */
   triggers: () => call<{ version: string; triggers: Trigger[] }>('GET', '/api/triggers'),
   /** Creates a trigger (no id) or replaces one; 409 if the file changed since version, 422 with problems. */

@@ -8,8 +8,8 @@
 import CheckBox from './CheckBox.vue'
 import Tip from './Tip.vue'
 import { X } from 'lucide-vue-next'
-import { CollapsibleContent, CollapsibleRoot, CollapsibleTrigger, DialogClose, DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { DialogClose, DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
+import { computed, ref, watch } from 'vue'
 import { api, ApiError, type EventInfo, type Trigger, type TriggerCheck, type WorkflowInfo } from '../api'
 import {
   defaultInputs,
@@ -22,6 +22,7 @@ import {
   opLabels,
   opsFor,
   paramsOf,
+  repeatQuestion,
   repeatWords,
   toExpression,
   type Condition,
@@ -53,15 +54,15 @@ const isNew = !props.trigger.id
 const linked = !!props.event.resource
 form.value.work_item = fitWorkItem(form.value, linked)
 const fields = fieldsOf(props.event.payload_schema)
-// An event about no ticket, such as a branch's update, has no key: each is
-// its own work item, unless you give a key.
-const perEvent = !linked && !fields.some((f) => f.name === 'key')
+const perEvent = !linked && !!props.event.no_key
+// Show the advanced fields only when this trigger already has a value.
+const showKey = !!props.trigger.work_item.key
+const showWhen = !!props.trigger.when
 const kinds = useKinds()
 // What the event is about (PR, task), from the manifests. A linked
 // trigger's work item is the ticket whose run opened the PR.
 const itemNoun = computed(() => eventNoun(kinds.value, form.value.on.event))
-const noun = computed(() => (linked ? 'ticket' : itemNoun.value))
-const resourceWord = computed(() => (linked ? itemNoun.value : ''))
+const noun = computed(() => (linked || itemNoun.value === 'event' ? 'ticket' : itemNoun.value))
 
 // Who reports it: any connector implementing the interface event (the
 // default, so the trigger keeps working with another tracker or code
@@ -122,6 +123,12 @@ function setOp(c: Condition) {
 
 // Workflows of the chosen project; the startable ones can be picked.
 const workflows = ref<WorkflowInfo[]>([])
+const workflowOptions = computed(() =>
+  workflows.value
+    .filter((w) => w.source.origin === 'project' && w.startable)
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
+    .map((w) => ({ value: w.name, label: w.name })),
+)
 const wfError = ref<string>()
 const chosen = computed(() => workflows.value.find((w) => w.name === form.value.workflow))
 async function loadWorkflows() {
@@ -145,7 +152,7 @@ function pickWorkflow(name: string) {
   form.value.inputs = defaultInputs(w?.inputs ?? [], fields)
 }
 const workflowName = computed({
-  get: () => (chosen.value?.source.origin === 'project' ? form.value.workflow : ''),
+  get: () => (chosen.value?.source.origin === 'project' && chosen.value.startable ? form.value.workflow : ''),
   set: pickWorkflow,
 })
 // An input comes from a field, or is fixed text.
@@ -158,46 +165,46 @@ function setSource(name: string, v: string) {
 }
 const sourceOptions = [...fields.map((f) => ({ value: f.name, label: `the ${f.name}` })), { value: fixed, label: 'fixed text' }]
 
-const repeatOptions = computed(() => (['never', 'after_failure', 'always'] as const).map((r) => ({ value: r, label: repeatWords(r, noun.value) })))
+const repeatOptions = (['never', 'after_failure', 'always'] as const).map((r) => ({ value: r, label: repeatWords(r) }))
 const repeat = computed({ get: () => form.value.repeat || 'never', set: (v) => (form.value.repeat = v) })
 
 // The check, while you edit.
 const check = ref<TriggerCheck>()
 const checkError = ref<string>()
-let timer: ReturnType<typeof setTimeout> | undefined
 watch(
   form,
-  () => {
-    clearTimeout(timer)
-    timer = setTimeout(runCheck, 400)
+  (_form, _old, onCleanup) => {
+    check.value = undefined
+    checkError.value = undefined
+    if (!form.value.project || !form.value.workflow) return
+    let stale = false
+    const timer = setTimeout(async () => {
+      try {
+        const result = await api.checkTrigger(forSave(form.value))
+        if (!stale) check.value = result.data
+      } catch (e) {
+        if (!stale) checkError.value = e instanceof Error ? e.message : String(e)
+      }
+    }, 400)
+    onCleanup(() => {
+      stale = true
+      clearTimeout(timer)
+    })
   },
   { deep: true, immediate: true },
 )
-onUnmounted(() => clearTimeout(timer))
-async function runCheck() {
-  if (!form.value.project) {
-    check.value = undefined
-    return
-  }
-  try {
-    check.value = (await api.checkTrigger(forSave(form.value))).data
-    checkError.value = undefined
-  } catch (e) {
-    checkError.value = e instanceof Error ? e.message : String(e)
-  }
-}
 const problems = computed(() => [...(check.value?.problems ?? []), ...saveProblems.value])
 const problemsFor = (prefix: string) => problems.value.filter((p) => p.field === prefix || p.field?.startsWith(prefix + '.'))
 // The problems no field shows: anything a row doesn't list, a whole-field
-// one such as `inputs` (rows list `inputs.<name>`), and those under More,
-// which may be closed.
+// one such as `inputs` (rows list `inputs.<name>`).
 const shownAtField = (f?: string) =>
   !!f &&
   (['project', 'workflow', 'on.if'].includes(f) ||
     f === 'on.with' ||
     f.startsWith('on.with.') ||
     (f.startsWith('inputs.') && !!chosen.value?.inputs?.some((i) => `inputs.${i.name}` === f)) ||
-    (linked && (f === 'work_item' || f.startsWith('work_item.'))))
+    (showKey && (f === 'work_item' || f.startsWith('work_item.'))) ||
+    (showWhen && f === 'when'))
 const otherProblems = computed(() => problems.value.filter((p) => !shownAtField(p.field)))
 const ticket = computed(() => {
   const p = check.value?.event?.payload
@@ -219,7 +226,8 @@ function test() {
 const busy = ref(false)
 const error = ref<string>()
 const saveProblems = ref<{ field?: string; message: string }[]>([])
-const canSave = computed(() => !!form.value.project && !!form.value.workflow && !busy.value)
+const hasWorkflow = computed(() => !!form.value.project && !!form.value.workflow)
+const canSave = computed(() => hasWorkflow.value && !busy.value)
 async function save() {
   busy.value = true
   error.value = undefined
@@ -295,11 +303,11 @@ async function save() {
               aria-label="Workflow"
               :placeholder="form.project ? 'Choose a workflow' : 'Choose a project first'"
               :disabled="!form.project"
-              :options="workflows.filter((w) => w.source.origin === 'project').map((w) => ({ value: w.name, label: w.name, disabled: !w.startable }))"
+              :options="workflowOptions"
             />
-            <p v-if="chosen && chosen.source.origin !== 'project'" class="faint small">Current workflow: {{ chosen.name }}</p>
+            <p v-if="chosen && !workflowName" class="faint small">Current workflow: {{ chosen.name }}</p>
             <p v-if="chosen?.description" class="faint small">{{ chosen.description }}</p>
-            <p v-if="wfError" class="error small">{{ wfError }}</p>
+            <p v-if="wfError && form.workflow" class="error small">{{ wfError }}</p>
             <p v-for="(p, i) in problemsFor('workflow')" :key="i" class="error small">{{ p.message }}</p>
           </div>
 
@@ -362,65 +370,44 @@ async function save() {
             </div>
           </template>
 
-          <label for="t-repeat">How often</label>
-          <div>
-            <SelectBox id="t-repeat" v-model="repeat" aria-label="How often" :options="repeatOptions" />
-            <p class="faint small">
-              <template v-if="repeat === 'never'">The workflow runs once on each {{ noun }}, whatever the outcome.</template>
-              <template v-else-if="repeat === 'after_failure'">It runs again when every earlier run on that {{ noun }} failed or was cancelled.</template>
-              <template v-else>Every matching event starts a run.</template>
-            </p>
-          </div>
-
-          <template v-if="linked">
-            <span class="label">Work item</span>
+          <template v-if="!perEvent">
+            <label for="t-repeat">{{ repeatQuestion(noun) }}</label>
             <div>
-              <p class="small linked">
-                The {{ noun }} whose run opened the {{ resourceWord }}: the run continues it, on the {{ resourceWord }}'s branch. Events on other
-                {{ resourceWord }}s are skipped.
-              </p>
-              <p v-for="(p, i) in problemsFor('work_item')" :key="`l${i}`" class="error small">{{ p.message }}</p>
+              <SelectBox id="t-repeat" v-model="repeat" :aria-label="repeatQuestion(noun)" :options="repeatOptions" />
+              <p v-if="linked" class="faint small">PRs that a Minimill run did not open are skipped.</p>
+            </div>
+          </template>
+          <template v-if="showKey">
+            <label for="t-key">Work item key</label>
+            <div>
+              <input id="t-key" v-model="form.work_item.key" class="wide mono" />
+              <CheckBox v-if="!linked && !perEvent" :model-value="!!form.work_item.create" class="check" @update:model-value="(v: boolean) => (form.work_item.create = v)">Start tracking the {{ noun }} when Minimill hasn't seen it yet</CheckBox>
+              <p v-for="(p, i) in problemsFor('work_item')" :key="i" class="error small">{{ p.message }}</p>
+            </div>
+          </template>
+          <template v-if="showWhen">
+            <label for="t-when">Only when</label>
+            <div>
+              <input id="t-when" v-model="form.when" class="wide mono" />
+              <p v-for="(p, i) in problemsFor('when')" :key="i" class="error small">{{ p.message }}</p>
             </div>
           </template>
         </div>
 
-        <CollapsibleRoot class="more">
-          <CollapsibleTrigger class="more-trigger"><span class="chev" aria-hidden="true">▸</span> More</CollapsibleTrigger>
-          <CollapsibleContent class="grid">
-            <template v-if="!linked">
-              <label for="t-key">Work item key</label>
-              <div>
-                <input id="t-key" v-model="form.work_item.key" class="wide mono" :placeholder="perEvent ? '{{ event.id }}' : '{{ event.payload.key }}'" />
-                <p v-if="perEvent" class="faint small">Each event has its own. Give a key to count several as one, for "how often".</p>
-                <p v-else class="faint small">Tells runs on the same {{ noun }} apart, for "how often".</p>
-                <CheckBox v-if="!perEvent" :model-value="!!form.work_item.create" class="check" @update:model-value="(v: boolean) => (form.work_item.create = v)">Start tracking the {{ noun }} when Minimill hasn't seen it yet</CheckBox>
-                <p v-for="(p, i) in problemsFor('work_item')" :key="i" class="error small">{{ p.message }}</p>
-              </div>
-            </template>
-            <label for="t-when">Only when</label>
-            <div>
-              <input id="t-when" v-model="form.when" class="wide mono" placeholder="work_item.status != 'closed'" />
-              <p class="faint small">A condition on the work item, checked before starting.</p>
-              <p v-for="(p, i) in problemsFor('when')" :key="i" class="error small">{{ p.message }}</p>
-            </div>
-          </CollapsibleContent>
-        </CollapsibleRoot>
-
-        <div class="tried" aria-live="polite">
+        <div v-if="hasWorkflow && (check || checkError || otherProblems.length)" class="tried" aria-live="polite">
           <p v-if="checkError" class="error">{{ checkError }}</p>
           <template v-else-if="check">
             <p class="faint small">
               Tried on {{ check.example ? "the connector's example" : 'the latest event' }}<template v-if="ticket">: {{ ticket }}</template>
             </p>
             <p v-if="!check.event" class="faint">No event or example to try it on yet.</p>
-            <p v-else-if="check.runs && form.workflow" class="ok">
+            <p v-else-if="check.runs" class="ok">
               Would start <span class="mono">{{ form.workflow }}</span
               ><template v-if="check.inputs && Object.keys(check.inputs).length">
                 with
                 <template v-for="(v, k, i) in check.inputs" :key="k">{{ i ? ', ' : '' }}<span class="mono">{{ k }}</span> = {{ String(v) }}</template></template
               >.
             </p>
-            <p v-else-if="check.runs" class="ok">It matches.</p>
             <p v-else class="you">Wouldn't start a run: {{ check.reason }}</p>
           </template>
           <ul v-if="otherProblems.length" class="problems">
@@ -428,15 +415,15 @@ async function save() {
           </ul>
         </div>
 
-        <TriggerTest v-if="testOpen && form.project" ref="tester" :trigger="testing" :payload-schema="event.payload_schema" />
+        <TriggerTest v-if="testOpen && hasWorkflow" ref="tester" :trigger="testing" :payload-schema="event.payload_schema" />
 
         <p v-if="error" class="error">{{ error }}</p>
         <div class="actions">
           <DialogClose as-child>
             <button>Cancel</button>
           </DialogClose>
-          <Tip :text="form.project ? '' : 'Choose a project first'">
-            <span><button :disabled="!form.project" @click="test">Test</button></span>
+          <Tip :text="hasWorkflow ? '' : 'Choose a workflow first'">
+            <span><button :disabled="!hasWorkflow" @click="test">Test</button></span>
           </Tip>
           <button class="positive" :disabled="!canSave" @click="save">{{ isNew ? 'Add trigger' : 'Save' }}</button>
         </div>
@@ -465,9 +452,6 @@ async function save() {
 .trigger-dialog .grid > .label {
   padding-top: var(--space-2);
   font-weight: 500;
-}
-.trigger-dialog .linked {
-  margin: var(--space-2) 0 0;
 }
 .trigger-dialog .span {
   grid-column: 1 / -1;
@@ -529,20 +513,6 @@ async function save() {
   align-items: center;
   font-size: var(--text-base);
   margin-top: var(--space-2);
-}
-.trigger-dialog .more {
-  margin-top: var(--space-3);
-}
-.trigger-dialog .more-trigger {
-  border: none;
-  background: none;
-  padding: var(--space-1) 0;
-  color: var(--muted);
-  margin-bottom: var(--space-2);
-}
-.trigger-dialog .more-trigger[data-state='open'] .chev {
-  display: inline-block;
-  transform: rotate(90deg);
 }
 .trigger-dialog .tried {
   margin-top: var(--space-4);

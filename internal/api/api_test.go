@@ -199,8 +199,28 @@ func (f *fakeRead) RunDecision(_ context.Context, run store.RunID) (store.Decisi
 	}
 	return store.Decision{}, store.ErrNotFound
 }
-func (f *fakeRead) ConnectorEvents(context.Context, store.ConnectorEventFilter) ([]store.ConnectorEvent, error) {
-	return f.connectorEvents, nil
+func (f *fakeRead) matchingConnectorEvents(filter store.ConnectorEventFilter) []store.ConnectorEvent {
+	var events []store.ConnectorEvent
+	for _, event := range f.connectorEvents {
+		if filter.Scope != "" && event.Scope != filter.Scope ||
+			filter.Connector != "" && !strings.HasPrefix(event.Scope, filter.Connector+"@") ||
+			filter.Type != "" && event.Type != filter.Type {
+			continue
+		}
+		events = append(events, event)
+	}
+	return events
+}
+func (f *fakeRead) ConnectorEvents(_ context.Context, filter store.ConnectorEventFilter) ([]store.ConnectorEvent, error) {
+	events := f.matchingConnectorEvents(filter)
+	if filter.Limit > 0 {
+		start := min(filter.Offset, len(events))
+		events = events[start:min(start+filter.Limit, len(events))]
+	}
+	return events, nil
+}
+func (f *fakeRead) CountConnectorEvents(_ context.Context, filter store.ConnectorEventFilter) (int, error) {
+	return len(f.matchingConnectorEvents(filter)), nil
 }
 func (f *fakeRead) Decisions(context.Context, string, string) ([]store.Decision, error) {
 	return f.decisions, nil
