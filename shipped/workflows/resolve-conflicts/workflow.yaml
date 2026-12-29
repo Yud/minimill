@@ -12,7 +12,7 @@ inputs:
   number: { type: number, required: true, description: "The PR's number" }
 
 vars:
-  test_rounds: 2
+  test_rounds: { default: 2, description: "How many times to fix and retest before asking you" }
 
 outcomes:
   resolved: succeeded

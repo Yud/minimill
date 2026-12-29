@@ -6,10 +6,10 @@ inputs:
   title: { type: string, required: true, description: What to do. }
   size: { type: number, default: 3 }
   fast: { type: boolean }
-  level: { type: enum, values: [low, high], default: low }
+  level: { type: enum, values: [low, { value: high, label: High, description: Run extra checks. }], default: low }
   extra: { type: object }
 vars:
-  greeting: hello
+  greeting: { default: hello, description: What to say. }
 workspace:
   source: new_branch
   base: "{{ inputs.base or repo.base }}"

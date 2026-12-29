@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Start a run: pick a project and a workflow, fill its inputs, and
 // optionally override its vars.
+import { RadioGroupIndicator, RadioGroupItem, RadioGroupRoot } from 'reka-ui'
 import When from '../components/When.vue'
 import { currentProject, pickProject, setCurrentProject, projectName } from '../project'
 import { computed, onMounted, ref, watch } from 'vue'
@@ -166,6 +167,16 @@ async function start() {
 /** The Settings section a problem's field is set in, if it's one. */
 const settingsSection = (field?: string) => (field && ['git', 'commands'].includes(field.split('.')[0]!) ? field.split('.')[0] : '')
 
+function inputOptions(i: Input) {
+  const options = (i.values ?? []).map((value) => ({
+    value,
+    label: i.options?.[value]?.label || value,
+    description: i.options?.[value]?.description,
+  }))
+  if (!i.required && !i.has_default) options.unshift({ value: '', label: '—', description: undefined })
+  return options
+}
+
 const inputType = (i: Input) => (i.type === 'number' ? 'number' : 'text')
 </script>
 
@@ -216,11 +227,29 @@ const inputType = (i: Input) => (i.type === 'number' ? 'number' : 'text')
           :required="i.required"
           :tag="i.type === 'enum' || i.type === 'boolean' ? 'div' : 'label'"
         >
-          <SelectBox
-            v-if="i.type === 'enum'"
-            :model-value="String(inputs[i.name] ?? '')"
+          <RadioGroupRoot
+            v-if="i.type === 'enum' && inputOptions(i).some((o) => o.description)"
+            :model-value="i.required && inputs[i.name] === '' ? undefined : String(inputs[i.name] ?? '')"
+            :aria-label="i.name"
+            :name="i.name"
             :required="i.required"
-            :options="[...(i.required ? [] : [{ value: '', label: '—' }]), ...(i.values ?? []).map((v) => ({ value: String(v), label: String(v) }))]"
+            class="choices"
+            @update:model-value="(v) => (inputs[i.name] = v)"
+          >
+            <RadioGroupItem v-for="o in inputOptions(i)" :key="o.value" :value="o.value" class="choice">
+              <span class="radio"><RadioGroupIndicator class="dot" /></span>
+              <span>
+                {{ o.label }}
+                <small v-if="o.description" class="field-help">{{ o.description }}</small>
+              </span>
+            </RadioGroupItem>
+          </RadioGroupRoot>
+          <SelectBox
+            v-else-if="i.type === 'enum'"
+            :model-value="String(inputs[i.name] ?? '')"
+            :aria-label="i.name"
+            :required="i.required"
+            :options="inputOptions(i)"
             @update:model-value="(v) => (inputs[i.name] = v)"
           />
           <CheckBox v-else-if="i.type === 'boolean'" :model-value="!!inputs[i.name]" :aria-label="i.name" @update:model-value="(v: boolean) => (inputs[i.name] = v)">{{ i.name }}</CheckBox>
@@ -230,7 +259,7 @@ const inputType = (i: Input) => (i.type === 'number' ? 'number' : 'text')
 
         <details v-if="chosen.vars?.length">
           <summary>Vars</summary>
-          <Field v-for="v in chosen.vars" :key="v.name" :label="v.name">
+          <Field v-for="v in chosen.vars" :key="v.name" :label="v.name" :help="v.description">
             <input v-model="vars[v.name]" class="mono" />
           </Field>
         </details>
@@ -274,6 +303,40 @@ const inputType = (i: Input) => (i.type === 'number' ? 'number' : 'text')
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
+}
+.choices {
+  display: grid;
+  gap: var(--space-1);
+}
+.choice {
+  align-items: flex-start;
+  gap: var(--space-2);
+  text-align: left;
+  white-space: normal;
+  font-weight: 400;
+  padding: var(--space-2) var(--space-3);
+}
+.choice small {
+  display: block;
+}
+.radio {
+  width: 1em;
+  height: 1em;
+  margin-top: var(--space-1);
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.choice[data-state='checked'] .radio {
+  border-color: var(--accent);
+}
+.dot {
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: 50%;
+  background: var(--accent);
 }
 details .field {
   margin-top: var(--space-3);

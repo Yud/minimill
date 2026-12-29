@@ -8,11 +8,18 @@ description: Build a custom connector for this project from an API's schema or d
 inputs:
   name: { type: string, required: true, description: "The connector's name: lowercase letters, digits and -, such as bitbucket" }
   api: { type: string, required: true, description: "The API's schema or docs: a URL, or a file's path" }
-  interface: { type: enum, values: [none, tracker, code_host], default: none, description: "An interface for it to implement, so workflows such as ticket-to-pr work with it" }
+  interface:
+    type: enum
+    default: none
+    description: "Which interface should the connector implement?"
+    values:
+      - { value: none, label: None, description: "Only its own events and actions" }
+      - { value: tracker, label: Tracker, description: "Provides tickets for workflows such as ticket-to-pr" }
+      - { value: code_host, label: Code host, description: "Provides pull requests and checks for workflows such as ticket-to-pr" }
 
 vars:
-  go_checks: 5
-  test_rounds: 3
+  go_checks: { default: 5, description: "How many times to look for Go before giving up" }
+  test_rounds: { default: 3, description: "How many times to fix and retest the connector before asking you" }
 
 workspace: { source: new_branch }
 outcomes:

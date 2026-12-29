@@ -10,8 +10,8 @@ inputs:
 vars:
   # The tracker comes from the project's connectors: the one whose link the
   # ticket is, else interfaces.tracker in a folder config, else the only one.
-  test_rounds: 3
-  security_rounds: 2
+  test_rounds: { default: 3, description: "How many times to fix and retest before asking you" }
+  security_rounds: { default: 2, description: "How many rounds of security review and fixes to run before asking you" }
 
 workspace:
   source: new_branch

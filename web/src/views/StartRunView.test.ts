@@ -9,9 +9,26 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     if (url === '/api/projects') return Response.json([{ id: 'prj_1', name: 'App', path: '/work/app' }])
     if (url.endsWith('/workflows')) return Response.json([
-      { name: 'build-connector', startable: true, source: { origin: 'builtin' } },
+      {
+        name: 'build-connector',
+        startable: true,
+        source: { origin: 'builtin' },
+        inputs: [{
+          name: 'interface', type: 'enum', has_default: true, default: 'none', values: ['none', 'tracker'],
+          options: { none: { label: 'None', description: 'Only its own events and actions' } },
+        }],
+        vars: [{ name: 'test_rounds', default: 4, description: 'How many times to retest' }],
+      },
       { name: 'shared-flow', startable: true, source: { origin: 'shared' } },
-      { name: 'project-flow', startable: true, source: { origin: 'project' } },
+      {
+        name: 'project-flow',
+        startable: true,
+        source: { origin: 'project' },
+        inputs: [
+          { name: 'level', type: 'enum', values: ['low', 'high'], has_default: true, default: 'low' },
+          { name: 'mode', type: 'enum', values: ['fast', 'slow'] },
+        ],
+      },
     ])
     return Response.json([])
   }))
@@ -25,7 +42,7 @@ async function open(query = '') {
   const view = mount({ render: () => h(TooltipProvider, () => h(StartRunView)) }, {
     global: {
       plugins: [router],
-      stubs: { SelectBox: { props: ['options'], template: '<div>{{ options.map(o => o.value).join(", ") }}</div>' } },
+      stubs: { SelectBox: { props: ['options'], template: '<div>{{ options.map(o => o.label).join(", ") }}</div>' } },
     },
   })
   await flushPromises()
@@ -44,5 +61,24 @@ it('opens the built-in connector builder from its direct link', async () => {
   const view = await open('&workflow=build-connector')
   expect(view.text()).toContain('Build connector')
   expect(view.get('button[type="submit"]').attributes('disabled')).toBeUndefined()
+  view.unmount()
+})
+
+it('shows described choices as radios and keeps the configured var value', async () => {
+  const view = await open('&workflow=build-connector')
+  const radios = view.get('[role="radiogroup"]').findAll('[role="radio"]')
+  expect(radios.map((radio) => radio.text())).toEqual(['None Only its own events and actions', 'tracker'])
+  expect(radios[0]!.attributes('aria-checked')).toBe('true')
+  await radios[1]!.trigger('click')
+  expect(radios[1]!.attributes('aria-checked')).toBe('true')
+  expect(view.get('details').text()).toContain('How many times to retest')
+  expect(view.get('details input').element).toHaveProperty('value', '4')
+  view.unmount()
+})
+
+it('offers a blank dropdown choice only for an optional enum without a default', async () => {
+  const view = await open('&workflow=project-flow')
+  expect(view.get('[aria-label="level"]').text()).toBe('low, high')
+  expect(view.get('[aria-label="mode"]').text()).toBe('—, fast, slow')
   view.unmount()
 })

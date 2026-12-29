@@ -35,12 +35,13 @@ name: fix
 description: Fix something
 inputs:
   ticket: { type: string, required: true }
-  priority: { type: enum, values: [low, high], default: low }
+  priority: { type: enum, values: [low, { value: high, label: High, description: Fix this first. }], default: low }
   dry_run: { type: boolean }
 vars:
-  rounds: 3
+  rounds: { default: 3, description: How many times to retest. }
   mode: careful
-  note: null
+  note: { default: null }
+  options: { default: fast, description: Local options, extra: true }
 workspace: { source: new_branch }
 steps:
   - { id: work, agent: dev, prompt: "Fix {{ inputs.ticket }}" }
@@ -83,6 +84,9 @@ func TestSnapshot(t *testing.T) {
 	// Defaults, then your settings, then folder configs, then the start form.
 	if v := snap.Vars["fix"]; v["rounds"] != float64(4) || v["mode"] != "thorough" || v["note"] != nil {
 		t.Errorf("fix vars: %v", v)
+	}
+	if v, ok := snap.Vars["fix"]["options"].(map[string]any); !ok || v["default"] != "fast" || v["description"] != "Local options" || v["extra"] != true {
+		t.Errorf("plain map var: %v", snap.Vars["fix"]["options"])
 	}
 	if v := snap.Vars["test-loop"]; v["verbose"] != true {
 		t.Errorf("child vars: %v", v)
@@ -200,7 +204,12 @@ func TestWorkflowsList(t *testing.T) {
 	if fix.Source.Origin != contract.OriginProject || !fix.Startable || fix.Description != "Fix something" || len(fix.Inputs) != 3 {
 		t.Errorf("fix: %+v", fix)
 	}
-	if fix.Vars[0] != (contract.Var{Name: "rounds", Default: float64(4)}) {
+	priority := fix.Inputs[1]
+	if !slices.Equal(priority.Values, []string{"low", "high"}) || len(priority.Options) != 1 ||
+		priority.Options["high"] != (contract.InputOption{Label: "High", Description: "Fix this first."}) {
+		t.Errorf("priority options: %+v", priority)
+	}
+	if fix.Vars[0] != (contract.Var{Name: "rounds", Default: float64(4), Description: "How many times to retest."}) {
 		t.Errorf("fix vars after folder configs: %+v", fix.Vars)
 	}
 	if fix.ContinuesWorkItem {

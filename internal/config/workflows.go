@@ -200,7 +200,17 @@ func (l *wfLoader) workflow(name string, from *contract.Position, at contract.Po
 	}
 	wf.Inputs = l.inputs(yf, doc["inputs"], []string{"inputs"})
 	for _, k := range yf.keys([]string{"vars"}) {
-		wf.Vars = append(wf.Vars, contract.Var{Name: k, Default: plainJSON(doc["vars"].(map[string]any)[k])})
+		value := doc["vars"].(map[string]any)[k]
+		v := contract.Var{Name: k}
+		if m, ok := value.(map[string]any); ok {
+			def, hasDefault := m["default"]
+			_, hasDescription := m["description"]
+			if hasDefault && (len(m) == 1 || len(m) == 2 && hasDescription) {
+				value, v.Description = def, str(m["description"])
+			}
+		}
+		v.Default = plainJSON(value)
+		wf.Vars = append(wf.Vars, v)
 	}
 	if ws, ok := doc["workspace"].(map[string]any); ok {
 		wf.Workspace = str(ws["source"])
@@ -251,7 +261,16 @@ func (l *wfLoader) inputs(yf *yamlFile, raw any, loc []string) []contract.Input 
 		in := contract.Input{Name: k, Type: str(d["type"]), Description: str(d["description"])}
 		in.Required, _ = d["required"].(bool)
 		for _, v := range asSlice(d["values"]) {
-			in.Values = append(in.Values, str(v))
+			if option, ok := v.(map[string]any); ok {
+				value := str(option["value"])
+				in.Values = append(in.Values, value)
+				if in.Options == nil {
+					in.Options = map[string]contract.InputOption{}
+				}
+				in.Options[value] = contract.InputOption{Label: str(option["label"]), Description: str(option["description"])}
+			} else {
+				in.Values = append(in.Values, str(v))
+			}
 		}
 		at := append(append([]string{}, loc...), k)
 		pos, field := yf.pos(at), fieldPath(at)

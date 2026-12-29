@@ -71,20 +71,28 @@ type Source struct {
 
 // Input is one of a workflow's or shared step's inputs.
 type Input struct {
-	Name        string   `json:"name"`
-	Type        string   `json:"type"` // string, number, boolean, enum, object
-	Required    bool     `json:"required,omitempty"`
-	Description string   `json:"description,omitempty"`
-	Values      []string `json:"values,omitempty"` // for enum
+	Name        string                 `json:"name"`
+	Type        string                 `json:"type"` // string, number, boolean, enum, object
+	Required    bool                   `json:"required,omitempty"`
+	Description string                 `json:"description,omitempty"`
+	Values      []string               `json:"values,omitempty"`  // for enum
+	Options     map[string]InputOption `json:"options,omitempty"` // metadata keyed by enum value
 	// HasDefault distinguishes a default of null from no default.
 	HasDefault bool `json:"has_default,omitempty"`
 	Default    any  `json:"default,omitempty"`
 }
 
-// Var is a var with its default.
+// InputOption describes an enum value.
+type InputOption struct {
+	Label       string `json:"label,omitempty"`
+	Description string `json:"description,omitempty"`
+}
+
+// Var is a var with its default and optional description.
 type Var struct {
-	Name    string `json:"name"`
-	Default any    `json:"default"`
+	Name        string `json:"name"`
+	Default     any    `json:"default"`
+	Description string `json:"description,omitempty"`
 }
 
 // Step kinds.

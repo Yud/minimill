@@ -139,7 +139,8 @@ func (r *Registry) info(tiers []Tier, name string, settings contract.Settings) c
 	vars, vp := resolveVars(wf, settings, nil)
 	info.Problems = append(info.Problems, vp...)
 	for _, v := range wf.Vars {
-		info.Vars = append(info.Vars, contract.Var{Name: v.Name, Default: vars[v.Name]})
+		v.Default = vars[v.Name]
+		info.Vars = append(info.Vars, v)
 	}
 	return info
 }
