@@ -12,10 +12,11 @@ inputs:
     type: enum
     default: none
     label: What kind of service is this?
-    description: "Minimill's built-in workflows can use it if it's one of the first two."
+    description: "Minimill's built-in workflows can use it if it's one of the first three."
     values:
       - { value: tracker, label: "Ticket tracker, like Jira or Linear", description: "Workflows can read its tickets and update them." }
       - { value: code_host, label: "Code host, like GitHub or GitLab", description: "Workflows can open pull requests on it and follow their reviews and checks." }
+      - { value: knowledge, label: "Knowledge vault, like Notion or Confluence", description: "Agents can search and read its pages, and write them when a task asks for it." }
       - { value: none, label: Something else, description: "You can use it in workflows you write yourself." }
 
 vars:

@@ -282,7 +282,6 @@ const triggersOn = (e: EventInfo) =>
   triggers.value.filter((t) => t.project === project.value && (t.on.event === e.type || (!!e.interface && t.on.event === e.interface)))
 const byId = computed(() => new Map(allTriggers.value.map((t) => [t.id, t])))
 const open = ref<Record<string, boolean>>({})
-const isOpen = (e: EventInfo) => open.value[e.type] ?? triggersOn(e).length > 0
 
 // Poll now, then look again once the poll has had time to finish.
 const polling = ref(false)
@@ -512,7 +511,7 @@ onUnmounted(() => {
           v-for="e in detail.events"
           :key="e.type"
           class="row event"
-          :open="isOpen(e)"
+          :open="!!open[e.type]"
           @update:open="(v: boolean) => (open[e.type] = v)"
         >
           <div class="event-row">
@@ -522,7 +521,7 @@ onUnmounted(() => {
                 <span class="mono type">{{ e.type }}</span>
                 <span v-if="e.description" class="faint small">{{ e.description }}</span>
               </span>
-              <span :class="triggersOn(e).length ? 'trigger-count' : 'faint'">{{ triggersOn(e).length ? `${triggersOn(e).length} ${triggersOn(e).length === 1 ? 'trigger' : 'triggers'}` : 'no triggers' }}</span>
+              <span class="faint trigger-count" :class="{ some: triggersOn(e).length }">{{ triggersOn(e).length ? `${triggersOn(e).length} ${triggersOn(e).length === 1 ? 'trigger' : 'triggers'}` : 'no triggers' }}</span>
             </CollapsibleTrigger>
             <button class="small" :disabled="!canTrigger(e) || !projects.length" @click="add(e)">Add trigger</button>
           </div>
@@ -759,8 +758,11 @@ h3 {
   overflow-wrap: anywhere;
 }
 .trigger-count {
-  color: var(--link);
-  font-weight: 600;
+  align-self: center;
+  white-space: nowrap;
+}
+.trigger-count.some {
+  color: var(--project);
 }
 .event-head {
   display: flex;

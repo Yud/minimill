@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -520,6 +521,17 @@ func TestBuildConnectorWorkflow(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkQuestionText(t, snap.Workflows["build-connector"].Steps)
+	// The form offers every interface a connector can implement, and none.
+	for _, in := range snap.Workflows["build-connector"].Inputs {
+		if in.Name != "interface" {
+			continue
+		}
+		want := append(slices.Collect(maps.Keys(connector.Interfaces)), "none")
+		slices.Sort(want)
+		if got := slices.Sorted(slices.Values(in.Values)); !slices.Equal(got, want) {
+			t.Errorf("interface choices = %v, want %v", got, want)
+		}
+	}
 	if snap.Agents["connector-builder"] == nil {
 		t.Errorf("agents %v", snap.Agents)
 	}
