@@ -34,11 +34,11 @@ agents:
 name: fix
 description: Fix something
 inputs:
-  ticket: { type: string, required: true }
+  ticket: { type: string, required: true, label: Ticket link }
   priority: { type: enum, values: [low, { value: high, label: High, description: Fix this first. }], default: low }
   dry_run: { type: boolean }
 vars:
-  rounds: { default: 3, description: How many times to retest. }
+  rounds: { default: 3, label: Test rounds, description: How many times to retest. }
   mode: careful
   note: { default: null }
   options: { default: fast, description: Local options, extra: true }
@@ -204,12 +204,15 @@ func TestWorkflowsList(t *testing.T) {
 	if fix.Source.Origin != contract.OriginProject || !fix.Startable || fix.Description != "Fix something" || len(fix.Inputs) != 3 {
 		t.Errorf("fix: %+v", fix)
 	}
+	if fix.Inputs[0].Label != "Ticket link" {
+		t.Errorf("ticket label: %+v", fix.Inputs[0])
+	}
 	priority := fix.Inputs[1]
 	if !slices.Equal(priority.Values, []string{"low", "high"}) || len(priority.Options) != 1 ||
 		priority.Options["high"] != (contract.InputOption{Label: "High", Description: "Fix this first."}) {
 		t.Errorf("priority options: %+v", priority)
 	}
-	if fix.Vars[0] != (contract.Var{Name: "rounds", Default: float64(4), Description: "How many times to retest."}) {
+	if fix.Vars[0] != (contract.Var{Name: "rounds", Default: float64(4), Label: "Test rounds", Description: "How many times to retest."}) {
 		t.Errorf("fix vars after folder configs: %+v", fix.Vars)
 	}
 	if fix.ContinuesWorkItem {

@@ -3,13 +3,13 @@ name: w
 id: wf_abcdef123456
 description: Uses the fields a workflow has.
 inputs:
-  title: { type: string, required: true, description: What to do. }
+  title: { type: string, required: true, label: Task title, description: What to do. }
   size: { type: number, default: 3 }
   fast: { type: boolean }
   level: { type: enum, values: [low, { value: high, label: High, description: Run extra checks. }], default: low }
   extra: { type: object }
 vars:
-  greeting: { default: hello, description: What to say. }
+  greeting: { default: hello, label: Opening words, description: What to say. }
 workspace:
   source: new_branch
   base: "{{ inputs.base or repo.base }}"

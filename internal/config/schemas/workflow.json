@@ -15,9 +15,9 @@
       "type": "object",
       "propertyNames": { "$ref": "#/$defs/id" },
       "additionalProperties": {
-        "description": "A plain value, or a map with default and an optional description for the start form.",
-        "if": { "type": "object", "required": ["default"], "propertyNames": { "enum": ["default", "description"] } },
-        "then": { "properties": { "description": { "type": "string" } } }
+        "description": "A plain value, or a map with default and an optional label and description for the start form.",
+        "if": { "type": "object", "required": ["default"], "propertyNames": { "enum": ["default", "label", "description"] } },
+        "then": { "properties": { "label": { "type": "string" }, "description": { "type": "string" } } }
       }
     },
     "workspace": {
@@ -57,6 +57,7 @@
         "properties": {
           "type": { "enum": ["string", "number", "boolean", "enum", "object"] },
           "required": { "type": "boolean" },
+          "label": { "type": "string", "description": "The field's label on the start form. Without it, the input's name in words." },
           "description": { "type": "string" },
           "values": {
             "type": "array",

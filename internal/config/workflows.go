@@ -203,10 +203,12 @@ func (l *wfLoader) workflow(name string, from *contract.Position, at contract.Po
 		value := doc["vars"].(map[string]any)[k]
 		v := contract.Var{Name: k}
 		if m, ok := value.(map[string]any); ok {
-			def, hasDefault := m["default"]
-			_, hasDescription := m["description"]
-			if hasDefault && (len(m) == 1 || len(m) == 2 && hasDescription) {
-				value, v.Description = def, str(m["description"])
+			def, declares := m["default"]
+			for key := range m {
+				declares = declares && (key == "default" || key == "label" || key == "description")
+			}
+			if declares {
+				value, v.Label, v.Description = def, str(m["label"]), str(m["description"])
 			}
 		}
 		v.Default = plainJSON(value)
@@ -258,7 +260,7 @@ func (l *wfLoader) inputs(yf *yamlFile, raw any, loc []string) []contract.Input 
 	var out []contract.Input
 	for _, k := range yf.keys(loc) {
 		d, _ := m[k].(map[string]any)
-		in := contract.Input{Name: k, Type: str(d["type"]), Description: str(d["description"])}
+		in := contract.Input{Name: k, Type: str(d["type"]), Label: str(d["label"]), Description: str(d["description"])}
 		in.Required, _ = d["required"].(bool)
 		for _, v := range asSlice(d["values"]) {
 			if option, ok := v.(map[string]any); ok {

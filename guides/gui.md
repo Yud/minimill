@@ -65,6 +65,7 @@ Use the shared component when there is one; build new widgets on Reka UI (Dialog
 | Tooltip | `Tip` |
 | Toast | `Toaster` |
 | Checkbox, select | `CheckBox`, `SelectBox` |
+| Radio buttons | `ChoiceGroup` with a `ChoiceItem` for each choice |
 | Default or your own value | `DefaultChoice`, showing the default the backend reports |
 | Confirm | `ConfirmDialog` |
 | Code and long Markdown fields | `CodeEditor` |

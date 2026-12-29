@@ -224,6 +224,7 @@ export interface Input {
   description?: string
   values?: string[]
   options?: Record<string, { label?: string; description?: string }>
+  label?: string
   has_default?: boolean
   default?: unknown
 }
@@ -426,7 +427,7 @@ export interface WorkflowInfo {
   /** It continues a work item's PR branch: starting it needs the work item. */
   continues_work_item?: boolean
   inputs?: Input[]
-  vars?: { name: string; default: unknown; description?: string }[]
+  vars?: { name: string; default: unknown; label?: string; description?: string }[]
   problems?: Problem[]
   changes?: Change[]
 }
