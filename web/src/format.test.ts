@@ -111,3 +111,9 @@ describe('waiting for events', () => {
     expect(eventWords('odd')).toBe('odd')
   })
 })
+
+it("says just now for a time a little ahead of the page's clock", () => {
+  const now = new Date('2026-12-02T10:00:00Z')
+  expect(when('2026-12-02T10:00:20Z', now)).toBe('just now')
+  expect(when('2026-12-02T12:00:00Z', now)).toBe(stamp('2026-12-02T12:00:00Z', now))
+})

@@ -44,12 +44,16 @@ export function fullDate(at?: string | Date): string {
   return `${day} ${d.getDate()} ${months[d.getMonth()]} ${d.getFullYear()}, ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
 }
 
-/** Relative within a day ("14 min ago"), else the short date ("2 Dec 14:39"). */
+/**
+ * Relative within a day ("14 min ago"), else the short date ("2 Dec 14:39").
+ * A time just ahead of now is "just now": the page's clock ticks, so it can
+ * be a little behind.
+ */
 export function when(at?: string | Date, now = new Date()): string {
   const d = toDate(at)
   if (!d) return ''
   const s = (now.getTime() - d.getTime()) / 1000
-  return s >= 0 && s < 86400 ? ago(d.toISOString(), now) : stamp(d, now)
+  return s > -60 && s < 86400 ? ago(d.toISOString(), now) : stamp(d, now)
 }
 
 /** "just now", "14 min ago", "3 h ago", "2 d ago". */

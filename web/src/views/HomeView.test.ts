@@ -37,7 +37,7 @@ async function home() {
   await router.push('/')
   const w = mount({ render: () => h(TooltipProvider, () => h(HomeView)) }, { global: { plugins: [router] } })
   await flushPromises()
-  const button = (text: string) => w.findAll('button').find((b) => b.text() === text)!
+  const button = (text: string) => w.findAll('button').find((b) => b.text() === text || b.attributes('aria-label')?.startsWith(`${text}: `))!
   return { w, router, button }
 }
 
@@ -65,9 +65,9 @@ it('opens a question only from its Answer button', async () => {
   expect(router.currentRoute.value.fullPath).toBe('/runs/r2#inbox-8')
 })
 
-it('opens the run with Open', async () => {
+it('opens the run from a notice', async () => {
   const { router, button } = await home()
-  await button('Open').trigger('click')
+  await button('Open run').trigger('click')
   await flushPromises()
   expect(router.currentRoute.value.fullPath).toBe('/runs/r1#inbox-5')
 })
@@ -128,7 +128,9 @@ it('shows what a queued run waits for, and opens it only from Open run', async (
   await row.trigger('click')
   await flushPromises()
   expect(router.currentRoute.value.path).toBe('/')
-  await row.get('a.queued-action').trigger('click')
+  const open = row.get('a.queued-action')
+  expect(open.attributes('aria-label')).toBe('Open run: Fix the title')
+  await open.trigger('click')
   await flushPromises()
   expect(router.currentRoute.value.path).toBe('/runs/r3')
 })
@@ -159,4 +161,21 @@ it('shows a run waiting for events, with Continue anyway only for an agent\'s wa
   await route!.get('a.waiting-action').trigger('click')
   await flushPromises()
   expect(router.currentRoute.value.path).toBe('/runs/r5')
+})
+
+it('counts a running run\'s elapsed time in seconds', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'], now: new Date('2026-12-02T10:00:05Z') })
+  try {
+    vi.stubGlobal('fetch', async (url: string) => Response.json(url.startsWith('/api/runs')
+      ? [{ id: 'r6', project: 'p1', workflow: 'fix-ci', status: 'running', started_at: '2026-12-02T10:00:00Z' }]
+      : []))
+    const { w } = await home()
+    expect(w.get('.card.live').text()).toContain('5s elapsed')
+    vi.advanceTimersByTime(3000)
+    await flushPromises()
+    expect(w.get('.card.live').text()).toContain('8s elapsed')
+    w.unmount()
+  } finally {
+    vi.useRealTimers()
+  }
 })

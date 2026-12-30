@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 import { api, type InboxItem, type Project, type RouteWait, type Run, type WorkflowNotice, type WorkItem } from '../api'
 import { askAboutWorkflow, fixWorkflowMessage } from '../chief'
-import { Inbox } from 'lucide-vue-next'
+import { ArrowRight, ArrowUpRight, Inbox, X } from 'lucide-vue-next'
 import CutText from '../components/CutText.vue'
 import Created from '../components/ResourcesCreated.vue'
 import EmptyState from '../components/EmptyState.vue'
@@ -100,9 +100,9 @@ const action: Record<InboxItem['kind'], string> = {
   question: 'Answer',
   decision: 'Decide',
   interrupted: 'Decide',
-  failed: 'Open',
-  notice: 'Open',
-  cleanup: 'Open',
+  failed: 'Open run',
+  notice: 'Open run',
+  cleanup: 'Open run',
 }
 
 // A notice needs no answer: it stays until you dismiss it, even after its
@@ -150,7 +150,7 @@ function openItem(item: InboxItem) {
 }
 let tick: ReturnType<typeof setInterval>
 onMounted(async () => {
-  tick = setInterval(() => (now.value = new Date()), 30_000)
+  tick = setInterval(() => (now.value = new Date()), 1000) // elapsed times count seconds
   projects.value = (await api.projects()).data
   await loadWorkItems()
 })
@@ -209,28 +209,26 @@ onUnmounted(() => {
         </Tip>
         <div class="main">
           <ItemText class="notification-text" :item="item" />
-          <CutText v-if="run && runReference(run)" class="faint" :text="runReference(run)" />
+          <div v-if="run && runReference(run)" class="faint"><CutText :text="runReference(run)" /></div>
           <div class="faint">
             <template v-if="run">{{ run.workflow }} · {{ run.project_name || run.project }} · </template><When :at="item.created_at" :now="now" />
           </div>
           <Created :resources="run?.resources" :files="run?.files" />
         </div>
         <button v-if="item.kind === 'notice' && item.body?.retry" @click.stop="retryNotice(item.id)">Retry</button>
-        <button v-if="item.kind === 'notice' || item.kind === 'failed'" class="negative" @click.stop="dismissItem(item.id)">Dismiss</button>
+        <Tip v-if="item.kind === 'notice' || item.kind === 'failed'" text="Dismiss">
+          <button class="negative icon-only" :aria-label="`Dismiss: ${item.title}`" @click="dismissItem(item.id)"><X :size="16" aria-hidden="true" /></button>
+        </Tip>
         <template v-if="item.kind === 'cleanup'">
           <button @click.stop="answerCleanup(item.id, 'keep')">Keep</button>
           <button class="negative" @click.stop="answerCleanup(item.id, 'delete')">Delete</button>
         </template>
-        <a
-          v-if="item.kind === 'notice' && item.body?.link"
-          class="button you"
-          :href="item.body.link"
-          target="_blank"
-          rel="noopener noreferrer"
-          @click.stop
-          >Open ↗</a
-        >
-        <button v-else-if="item.kind !== 'cleanup'" class="you" @click.stop="openItem(item)">{{ action[item.kind] }}</button>
+        <Tip v-if="item.kind === 'notice' && item.body?.link" text="Open link">
+          <a class="button you icon-only" :aria-label="`Open link: ${item.title}`" :href="item.body.link" target="_blank" rel="noopener noreferrer"><ArrowUpRight :size="16" aria-hidden="true" /></a>
+        </Tip>
+        <Tip v-else-if="item.kind !== 'cleanup'" :text="action[item.kind]">
+          <button class="you icon-only" :aria-label="`${action[item.kind]}: ${item.title}`" @click="openItem(item)"><ArrowRight :size="16" aria-hidden="true" /></button>
+        </Tip>
       </div>
     </div>
 
@@ -254,7 +252,9 @@ onUnmounted(() => {
           <Tip v-if="r.route_wait?.reason" :text="continueTip(r.route_wait)">
             <button class="waiting-action" @click="continueAnyway(r.id, r.route_wait!)">Continue anyway</button>
           </Tip>
-          <RouterLink class="button waiting-action" :to="`/runs/${encodeURIComponent(r.id)}`">Open run</RouterLink>
+          <Tip text="Open run">
+            <RouterLink class="button waiting-action icon-only" :aria-label="`Open run: ${runLabel(r)}`" :to="`/runs/${encodeURIComponent(r.id)}`"><ArrowRight :size="16" aria-hidden="true" /></RouterLink>
+          </Tip>
         </div>
       </div>
     </template>
@@ -276,7 +276,9 @@ onUnmounted(() => {
           </div>
           <Created :resources="r.resources" :files="r.files" />
         </div>
-        <RouterLink class="button live-action" :to="`/runs/${encodeURIComponent(r.id)}`">Open run</RouterLink>
+        <Tip text="Open run">
+          <RouterLink class="button live-action icon-only" :aria-label="`Open run: ${runLabel(r)}`" :to="`/runs/${encodeURIComponent(r.id)}`"><ArrowRight :size="16" aria-hidden="true" /></RouterLink>
+        </Tip>
       </div>
     </div>
 
@@ -290,7 +292,9 @@ onUnmounted(() => {
             <div v-if="r.waiting_for">Waits for {{ r.waiting_for.workflow }} ({{ readable(r.waiting_for.status).toLowerCase() }}) on the same work item</div>
             <div class="faint">{{ r.workflow }} · {{ r.project_name || r.project }} · queued <When :at="r.created_at" :now="now" /></div>
           </div>
-          <RouterLink class="button queued-action" :to="`/runs/${encodeURIComponent(r.id)}`">Open run</RouterLink>
+          <Tip text="Open run">
+            <RouterLink class="button queued-action icon-only" :aria-label="`Open run: ${runLabel(r)}`" :to="`/runs/${encodeURIComponent(r.id)}`"><ArrowRight :size="16" aria-hidden="true" /></RouterLink>
+          </Tip>
         </div>
       </div>
     </template>
@@ -406,6 +410,11 @@ onUnmounted(() => {
 }
 .title {
   font-weight: 600;
+}
+.icon-only {
+  justify-content: center;
+  width: var(--control);
+  padding: 0;
 }
 .live-action {
   color: var(--live);
