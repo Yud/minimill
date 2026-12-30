@@ -134,6 +134,7 @@ Sticky header in `--muted`, `--text-xs`, not uppercase. 40 px rows. Numbers and 
 - **Focus:** one global `:focus-visible` ring in `--accent`. Don't add per-component focus styles.
 - **Tooltips** (`Tip`) on every icon-only button, every truncated value, every shortened id.
 - **Toasts** (`Toaster`) for "Copied", "Saved", "Run started".
+- **Loading:** a page shows what it last had at once, and loads it again behind that: keep its data with `useKept` (`web/src/kept.ts`). Say "No agents" only once the answer is known. A fresh answer never replaces what someone is typing.
 - **Motion:** The running pulse and a new step sliding in on Home show live work. Opening a notification from History briefly highlights it in the run. With `prefers-reduced-motion`, the highlight appears and clears without a transition.
 
 ## Writing

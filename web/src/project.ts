@@ -66,6 +66,17 @@ export function pickProject(fromLink: string, current: string, projects: Project
   return usable[0]?.id ?? ''
 }
 
+/**
+ * The project a page starts on, before it has loaded the projects: from
+ * the ones known already. A link to one not known yet stays as it is.
+ */
+export function startProject(fromLink: unknown): string {
+  const link = typeof fromLink === 'string' ? fromLink : ''
+  const known = knownProjects.value
+  if (!known.length || (link && !known.some((p) => p.id === link || p.name === link))) return link
+  return pickProject(link, currentProject.value, known)
+}
+
 /** Pages about one project, which the switcher reloads on the project you choose. */
 export const projectPages = ['/settings', '/workflows', '/workflows/edit', '/agents', '/agents/edit', '/connectors', '/start']
 

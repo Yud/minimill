@@ -11,11 +11,12 @@ import EmptyState from '../components/EmptyState.vue'
 import PageHeader from '../components/PageHeader.vue'
 import RowActions from '../components/RowActions.vue'
 import { FolderGit2, Pencil, Trash2 } from 'lucide-vue-next'
+import { useKept } from '../kept'
 import { currentProject, knownProjects as projects, pickProject, rememberProjects, setCurrentProject } from '../project'
 
 const router = useRouter()
 const activeProject = computed(() => pickProject('', currentProject.value, projects.value, true))
-const triggers = ref<Trigger[]>([])
+const triggers = useKept<Trigger[] | undefined>('triggers', undefined)
 const loaded = ref(false)
 const error = ref<string>()
 const adding = ref(false)
@@ -36,7 +37,7 @@ async function load() {
   }
 }
 
-const triggerCount = (p: Project) => triggers.value.filter((t) => t.project === p.id).length
+const triggerCount = (p: Project) => (triggers.value ?? []).filter((t) => t.project === p.id).length
 const q = (p: Project) => ({ project: p.id })
 
 // A new project goes through setup: runtime, commits, tests, connectors.
@@ -105,7 +106,7 @@ onMounted(load)
             <RouterLink :to="{ path: '/workflows', query: q(p) }" @click="setCurrentProject(p.id)">Workflows</RouterLink>
             <RouterLink :to="{ path: '/runs', query: q(p) }">Runs</RouterLink>
             <RouterLink :to="{ path: '/settings', query: q(p) }" @click="setCurrentProject(p.id)">Settings</RouterLink>
-            <RouterLink :to="{ path: '/connectors', query: q(p) }" @click="setCurrentProject(p.id)">{{ triggerCount(p) }} {{ triggerCount(p) === 1 ? 'trigger' : 'triggers' }}</RouterLink>
+            <RouterLink :to="{ path: '/connectors', query: q(p) }" @click="setCurrentProject(p.id)">{{ triggers ? `${triggerCount(p)} ${triggerCount(p) === 1 ? 'trigger' : 'triggers'}` : 'Triggers' }}</RouterLink>
           </nav>
         </div>
         <RowActions inline

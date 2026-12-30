@@ -2,8 +2,9 @@
 // Start a run: pick a project and a workflow, fill its inputs, and
 // optionally override its vars.
 import When from '../components/When.vue'
-import { currentProject, pickProject, setCurrentProject, projectName } from '../project'
-import { computed, onMounted, ref, watch } from 'vue'
+import { useKept } from '../kept'
+import { currentProject, pickProject, setCurrentProject, projectName, knownProjects, startProject } from '../project'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import CheckBox from '../components/CheckBox.vue'
 import ChoiceGroup from '../components/ChoiceGroup.vue'
 import ChoiceItem from '../components/ChoiceItem.vue'
@@ -21,13 +22,15 @@ import { varText, varValue } from '../vars'
 const route = useRoute()
 const router = useRouter()
 
-const projects = ref<Project[]>([])
-const loadedProjects = ref(false)
+const projects = ref<Project[]>(knownProjects.value)
+const loadedProjects = ref(projects.value.length > 0)
 const workflows = ref<WorkflowInfo[]>([])
-const project = ref(String(route.query.project ?? ''))
+const project = ref(startProject(route.query.project))
 const workflow = ref(String(route.query.workflow ?? ''))
 // The New connector link opens this built-in directly.
 const connectorBuilder = route.query.workflow === 'build-connector'
+/** The workflows to choose from, as last seen. */
+const lastWorkflows = useKept<WorkflowInfo[]>('start.workflows', [], () => `${project.value}/${connectorBuilder}`)
 const inputs = ref<Record<string, unknown>>({})
 const vars = ref<Record<string, string>>({})
 // A workflow that continues a PR needs the work item whose PR it is.
@@ -59,7 +62,16 @@ watch(
     workflows.value = []
     if (!p) return
     try {
-      workflows.value = (await api.workflows(p)).data.filter((w) => w.startable && (connectorBuilder ? w.name === 'build-connector' : w.source.origin === 'project'))
+      const loading = api.workflows(p)
+      // The last ones at once, after the page is set up: its fields follow the choice.
+      await nextTick()
+      if (p !== project.value) return
+      workflows.value = lastWorkflows.value
+      const next = (await loading).data.filter((w) => w.startable && (connectorBuilder ? w.name === 'build-connector' : w.source.origin === 'project'))
+      if (p !== project.value) return
+      // Only when they changed: a new list empties the fields you may be filling in.
+      if (JSON.stringify(next) !== JSON.stringify(workflows.value)) workflows.value = next
+      lastWorkflows.value = next
       if (!workflows.value.some((w) => w.name === workflow.value)) workflow.value = ''
     } catch (e) {
       error.value = e instanceof Error ? e.message : String(e)

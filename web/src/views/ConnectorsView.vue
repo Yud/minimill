@@ -15,7 +15,8 @@ import { api, type ConnectorSummary, type Credential, type Project, type Project
 import { availabilityWords, availableConnectors, byName, notFound, typeWords, waitsForApproval } from '../connectorOrigin'
 import { abilityWords, connectorLabel, hasEvents, kindOf, useKinds } from '../kinds'
 import { checkLogin, lastLogin } from '../loginCheck'
-import { currentProject, includesProject, pickProject, projectName, setCurrentProject } from '../project'
+import { useKept } from '../kept'
+import { currentProject, includesProject, knownProjects, pickProject, projectName, setCurrentProject, startProject } from '../project'
 import { credentialWords, needsLogin } from '../settings'
 import { loginSource, relative } from '../triggers'
 
@@ -27,27 +28,28 @@ const eventless = (name: string) => {
   const k = kindOf(kinds.value, name)
   return !!k && !hasEvents(k)
 }
-const projects = ref<Project[]>([])
-const project = ref(String(route.query.project ?? ''))
-const all = ref<ConnectorSummary[]>([])
+const projects = ref<Project[]>(knownProjects.value)
+const project = ref(startProject(route.query.project))
+const all = useKept<ConnectorSummary[]>('connectors', [])
 /** The credentials the project's settings resolve to, by connector. */
-const credentials = ref<Record<string, Credential | undefined>>({})
+const credentials = useKept<Record<string, Credential | undefined>>('connectors.credentials', {}, () => project.value)
 /** The project's connectors; a login shared through a folder config also names the other projects. */
 const list = computed(() => all.value.filter((c) => includesProject(c.projects, project.value, projects.value)))
 /** The project's folder: a login whose scope it is comes from the project's own settings. */
 const projectPath = computed(() => projects.value.find((p) => p.id === project.value)?.path)
 /** Where each connector the project can use comes from, by name. */
-const origins = ref<Record<string, ProjectConnector>>({})
+const origins = useKept<Record<string, ProjectConnector>>('connectors.origins', {}, () => project.value)
 /** The connectors Minimill has that the project doesn't get. */
 const available = computed(() =>
   availableConnectors(kinds.value?.connectors ?? [], Object.values(origins.value), list.value.map((c) => c.name)),
 )
-const tab = ref<'enabled' | 'available'>('enabled')
 const others = (c: ConnectorSummary) => c.projects.filter((r) => !includesProject([r], project.value, projects.value))
 /** Each connector's login check: the last one that worked, until this visit's answers. */
 const health = ref<Record<string, TestResult | undefined>>({})
 const error = ref<string>()
-const loaded = ref(false)
+const loaded = useKept('connectors.loaded', false, () => project.value)
+// A project with no connectors yet starts on the ones it can turn on.
+const tab = ref<'enabled' | 'available'>(loaded.value && project.value && !list.value.length ? 'available' : 'enabled')
 const now = ref(Date.now())
 
 const key = (c: ConnectorSummary) => `${c.scope}|${c.name}`
@@ -55,17 +57,19 @@ const to = (c: { name: string }) => ({ path: `/connectors/${encodeURIComponent(c
 const open = (c: { name: string }) => router.push(to(c))
 
 async function load() {
+  const p = project.value
+  // Where they come from, asked for at the same time. Without it, the rows leave out the type and availability.
+  const from = p ? api.projectConnectors(p).then((r) => byName(r.data.connectors)).catch(() => undefined) : undefined
   try {
-    all.value = (await api.connectors()).data.connectors
+    const { data } = await api.connectors()
+    // Both at once, so a row doesn't grow a line after it shows.
+    const own = await from
+    if (own && p === project.value) origins.value = own
+    all.value = data.connectors
     checkHealth()
     error.value = undefined
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
-  }
-  try {
-    if (project.value) origins.value = byName((await api.projectConnectors(project.value)).data.connectors)
-  } catch {
-    // the rows leave out the type and availability
   }
   loaded.value = true
   now.value = Date.now()
@@ -109,10 +113,10 @@ onMounted(async () => {
   project.value = pickProject(project.value, currentProject.value, projects.value)
   setCurrentProject(project.value)
   if (project.value && route.query.project !== project.value) void router.replace({ query: { project: project.value } })
+  void loadCredentials()
   await load()
   // A project with no connectors yet starts on the ones it can turn on.
   if (project.value && !list.value.length) tab.value = 'available'
-  void loadCredentials()
   window.addEventListener('focus', onFocus)
   timer = setInterval(load, 30_000)
 })

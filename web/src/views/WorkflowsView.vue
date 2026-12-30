@@ -3,7 +3,8 @@
 // and the files that changed since you accepted them, to review and
 // accept. Files change outside Minimill (your editor, git pull), so the
 // page looks again when you come back to it.
-import { currentProject, pickProject, setCurrentProject, projectName } from '../project'
+import { currentProject, knownProjects, pickProject, setCurrentProject, projectName, startProject } from '../project'
+import { useKept } from '../kept'
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 import { Pencil, Play, Search, Trash2, Workflow } from 'lucide-vue-next'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
@@ -27,11 +28,13 @@ import { defaultView, errorsOf, isNew, loadView, saveView, tabItems } from '../w
 const route = useRoute()
 const router = useRouter()
 
-const projects = ref<Project[]>([])
-const projectsLoaded = ref(false)
-const project = ref(String(route.query.project ?? ''))
-const workflows = ref<WorkflowInfo[]>([])
-const changes = ref<Change[]>([])
+const projects = ref<Project[]>(knownProjects.value)
+const projectsLoaded = ref(projects.value.length > 0)
+const project = ref(startProject(route.query.project))
+const workflows = useKept<WorkflowInfo[]>('workflows', [], () => project.value)
+const changes = useKept<Change[]>('changes', [], () => project.value)
+/** The project's workflows are known: before that, the page doesn't say there are none. */
+const loaded = useKept('workflows.loaded', false, () => project.value)
 const error = ref<string>()
 const accepting = ref(false)
 
@@ -59,7 +62,7 @@ watch(source, () => { importView.value.pages = { main: 1, children: 1 } })
 
 const listView = computed(() => activeTab.value === 'import' ? importView.value : view.value)
 const filtered = computed(() => listView.value.search.trim() !== '')
-const empty = computed(() => !workflows.value.some((w) => w.source.origin === 'project'))
+const empty = computed(() => (loaded.value || (projectsLoaded.value && !project.value)) && !workflows.value.some((w) => w.source.origin === 'project'))
 const tabs = [
   { key: 'main' as const, title: 'Workflows' },
   { key: 'children' as const, title: 'Child workflows' },
@@ -107,12 +110,15 @@ async function doDelete() {
 }
 
 async function load() {
-  if (!project.value) return
+  const p = project.value
+  if (!p) return
   try {
-    const [w, c] = await Promise.all([api.workflows(project.value), api.changes(project.value)])
+    const [w, c] = await Promise.all([api.workflows(p), api.changes(p)])
+    if (p !== project.value) return
     workflows.value = w.data
+    loaded.value = true
     changes.value = visibleChanges(c.data)
-    setChangeCount(project.value, changes.value.length)
+    setChangeCount(p, changes.value.length)
     error.value = undefined
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
@@ -131,9 +137,12 @@ async function acceptAll() {
   }
 }
 
-watch(project, (p) => {
+function opened(p: string) {
   setCurrentProject(p)
-  void router.replace({ query: { ...route.query, project: p || undefined } })
+  if (route.query.project !== (p || undefined)) void router.replace({ query: { ...route.query, project: p || undefined } })
+}
+watch(project, (p) => {
+  opened(p)
   void load()
 })
 const onFocus = () => void load()
@@ -142,12 +151,13 @@ watch(applied, () => void load())
 
 onMounted(async () => {
   window.addEventListener('focus', onFocus)
+  if (project.value) void load()
   projects.value = (await api.projects()).data
   // The project the link names, else the one you're working on.
   const p = pickProject(project.value, currentProject.value, projects.value)
   projectsLoaded.value = true
   if (p !== project.value) project.value = p
-  else void load()
+  else opened(p)
 })
 onUnmounted(() => window.removeEventListener('focus', onFocus))
 </script>
@@ -180,7 +190,7 @@ onUnmounted(() => window.removeEventListener('focus', onFocus))
     <TabsRoot :model-value="activeTab" activation-mode="manual" class="tabs-root" @update:model-value="selectTab">
       <TabsList class="tabs" aria-label="Workflows">
         <TabsTrigger v-for="sec in sections" :key="sec.key" :value="sec.key" class="tab">
-          {{ sec.title }} <span class="count">{{ sec.total }}</span>
+          {{ sec.title }} <span v-if="loaded" class="count">{{ sec.total }}</span>
         </TabsTrigger>
         <TabsTrigger :disabled="!project" value="import" class="tab">Import</TabsTrigger>
       </TabsList>
@@ -201,7 +211,7 @@ onUnmounted(() => window.removeEventListener('focus', onFocus))
 
       <TabsContent v-for="sec in sections" :key="sec.key" :value="sec.key">
         <p v-if="sec.key === 'children'" class="faint">Child workflows run only as a step of another workflow.</p>
-        <WorkflowRows v-if="!empty" :page="sec.page" :total="sec.total" :items="sec.items" :empty="sec.empty" :filtered="filtered" :scope="project" :show-runs="sec.key === 'main'" :show-users="sec.key === 'children'"
+        <WorkflowRows v-if="loaded && !empty" :page="sec.page" :total="sec.total" :items="sec.items" :empty="sec.empty" :filtered="filtered" :scope="project" :show-runs="sec.key === 'main'" :show-users="sec.key === 'children'"
           @update:page="(p) => (view.pages[sec.key] = p)">
           <template #default="{ workflow: w }">
             <RowActions inline
