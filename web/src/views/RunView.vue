@@ -62,7 +62,6 @@ const chosen = ref<number>()
 // as a drawer over it, when you choose a step.
 const wide = () => typeof window === 'undefined' || !window.matchMedia || window.matchMedia('(min-width: 1100px)').matches
 const detailsOpen = ref(wide())
-const reading = ref<number>()
 const cancelling = ref(false)
 const restarting = ref(false)
 const sessioning = ref(false)
@@ -73,10 +72,6 @@ const { error, reload } = useLive(
   async () => {
     const r = await api.run(props.id)
     detail.value = r.data
-    // A failed run's item leaves Needs you once you've seen it.
-    for (const it of r.data.inbox) {
-      if (it.kind === 'failed' && it.status === 'open') void api.dismiss(it.id).catch(() => {})
-    }
     return r.lastEvent
   },
   { run: props.id },
@@ -179,14 +174,6 @@ function onScroll() {
   const el = chat.value
   if (!el) return
   atBottom.value = el.scrollHeight - el.scrollTop - el.clientHeight < 80
-  // The step you're reading: the innermost section at the top of the view.
-  const top = el.getBoundingClientRect().top + 48
-  let found: number | undefined
-  for (const sec of el.querySelectorAll<HTMLElement>('[data-step]')) {
-    const r = sec.getBoundingClientRect()
-    if (r.top <= top && r.bottom > top) found = Number(sec.dataset.step)
-  }
-  reading.value = found
 }
 function toBottom() {
   chat.value?.scrollTo({ top: chat.value.scrollHeight })
@@ -194,6 +181,15 @@ function toBottom() {
 }
 function scrollTo(selector: string) {
   chat.value?.querySelector(selector)?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+}
+function focusAnswer(item: Element) {
+  item.querySelector<HTMLElement>('.choice:enabled, textarea:enabled')?.focus({ preventScroll: true })
+}
+function goToQuestion(id: number) {
+  const item = chat.value?.querySelector(`#inbox-${id}`)
+  if (!item) return
+  item.scrollIntoView({ block: 'center' })
+  focusAnswer(item)
 }
 function select(step: number) {
   chosen.value = step
@@ -224,6 +220,7 @@ watch(detail, async () => {
   await nextTick()
   const notification = linkedItem.value && chat.value?.querySelector(`#inbox-${linkedItem.value.id}`)
   if (notification) {
+    focusAnswer(notification)
     notification.classList.add('inbox-highlight')
     notification.scrollIntoView({ block: 'center' })
     highlightTimer = setTimeout(() => notification.classList.remove('inbox-highlight'), 1800)
@@ -332,7 +329,7 @@ async function doCancel() {
             <strong>{{ steps.find((s) => s.id === question!.step)?.step_id }} {{ question.kind === 'question' ? 'asks' : 'waits for you' }}:</strong>
             {{ itemWords(question).title }}
           </span>
-          <button class="you" @click="scrollTo(`#inbox-${question.id}`)">Go to question</button>
+          <button class="you" @click="goToQuestion(question.id)">Go to question</button>
         </div>
         <div v-else-if="routeWait && !isEnded" class="banner you banner-row route-wait">
           <div>
@@ -380,7 +377,7 @@ async function doCancel() {
             </TabsTrigger>
           </TabsList>
           <TabsContent value="steps">
-            <StepRail :rows="rows" :run="run" :selected="focus?.id" :reading="reading" @select="select" @toggle="toggleRound" />
+            <StepRail :rows="rows" :run="run" :selected="focus?.id" @select="select" @toggle="toggleRound" />
             <CheckBox v-if="hasSuperseded" v-model="showSuperseded" class="faint superseded">Show steps replaced by a retry</CheckBox>
           </TabsContent>
           <TabsContent value="resources">
@@ -419,7 +416,7 @@ async function doCancel() {
             <ChatStep v-for="n in tree" :key="n.step.id" :node="n" :run="run.id" :project="run.project" :items="items" :linked-item="linkedItem?.id" :linked-steps="linkedSteps" @answered="reload" />
             <div v-if="linkedItem && !linkedSteps.size" :id="`inbox-${linkedItem.id}`" class="card linked-notice">
               <ItemText :item="linkedItem" />
-              <span class="faint">{{ closedWords(linkedItem) }}</span>
+              <span v-if="linkedItem.status !== 'open'" class="faint">{{ closedWords(linkedItem) }}</span>
             </div>
             <p v-if="isEnded" class="end faint">
               Run {{ readable(run.status).toLowerCase() }}<template v-if="run.ended_at">{{ ' ' }}<When :at="run.ended_at" /></template>

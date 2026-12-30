@@ -146,6 +146,10 @@ onUnmounted(() => {
       <TabsContent value="enabled">
         <div class="card list">
           <p v-if="loaded && !list.length" class="empty">This project has no connectors yet.</p>
+          <div v-if="list.length" class="row conn header">
+            <span>Connector</span>
+            <span class="type">Type</span>
+          </div>
           <div v-for="c in list" :key="key(c)" class="row conn row-link" @click="open(c)">
             <div class="main">
               <div class="title">
@@ -167,7 +171,7 @@ onUnmounted(() => {
                 </template>
               </div>
               <p v-if="origins[c.name]" class="faint">
-                Type: {{ typeWords(origins[c.name]!) }} · Availability: {{ availabilityWords(origins[c.name]!) }}
+                Availability: {{ availabilityWords(origins[c.name]!) }}
               </p>
               <p class="faint">
                 Login: {{ credentialWords(credentials[c.name], kindOf(kinds, c.name)) }}<template v-if="loginSource(c.scope, projectPath)">
@@ -186,12 +190,17 @@ onUnmounted(() => {
                 <span v-else>First poll {{ relative(c.poll.next_poll, now) }}</span>
               </p>
             </div>
+            <span class="type">{{ origins[c.name] ? typeWords(origins[c.name]!) : '–' }}</span>
           </div>
         </div>
       </TabsContent>
       <TabsContent value="available">
         <div class="card list">
           <p v-if="kinds && !available.length" class="empty">This project gets every connector.</p>
+          <div v-if="available.length" class="row conn header">
+            <span>Connector</span>
+            <span class="type">Type</span>
+          </div>
           <div v-for="k in available" :key="k.name" class="row conn row-link" @click="open(k)">
             <div class="main">
               <div class="title">
@@ -199,10 +208,11 @@ onUnmounted(() => {
                 <StatusBadge v-if="waitsForApproval(origins[k.name])" status="waiting" label="Waiting for approval" />
               </div>
               <p v-if="origins[k.name]" class="faint">
-                Type: {{ typeWords(origins[k.name]!) }} · Availability: {{ availabilityWords(origins[k.name]!) }}
+                Availability: {{ availabilityWords(origins[k.name]!) }}
               </p>
               <p class="faint">Login: Not set up</p>
             </div>
+            <span class="type">{{ origins[k.name] ? typeWords(origins[k.name]!) : '–' }}</span>
           </div>
         </div>
       </TabsContent>
@@ -218,12 +228,22 @@ onUnmounted(() => {
   margin-bottom: var(--space-4);
 }
 .conn {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) calc(4 * var(--control));
+  align-items: center;
   gap: var(--space-4);
   padding: var(--space-4) var(--space-5);
 }
+.header {
+  padding-block: var(--space-2);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.type {
+  text-align: center;
+}
 .main {
-  flex: 1;
   min-width: 0;
 }
 .main p {

@@ -61,3 +61,12 @@ for (const [name, view, last] of [
     expect(w.findAll('tbody tr')).toHaveLength(5)
   })
 }
+
+it('finds a run beyond the first page and keeps the search in the address', async () => {
+  const { w, router } = await open(RunsView)
+  await w.get('input[type="search"]').setValue('RUN-29')
+  await flushPromises()
+  expect(w.findAll('tbody tr')).toHaveLength(1)
+  expect(w.get('tbody a').attributes('href')).toBe('/runs/run-29')
+  expect(router.currentRoute.value.query.q).toBe('RUN-29')
+})

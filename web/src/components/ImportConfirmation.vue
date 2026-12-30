@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Download } from 'lucide-vue-next'
 import {
   DialogClose, DialogContent, DialogDescription, DialogOverlay, DialogPortal,
   DialogRoot, DialogTitle, DialogTrigger, VisuallyHidden,
@@ -7,6 +8,7 @@ import { computed, ref, watch } from 'vue'
 import { api, ApiError, type ImportItem, type ImportPreview, type ImportRequest } from '../api'
 import Field from './Field.vue'
 import ProblemList from './ProblemList.vue'
+import Tip from './Tip.vue'
 
 const props = withDefaults(defineProps<{ project: string; kind: ImportRequest['kind']; name: string; source?: string }>(), { source: 'builtin' })
 const emit = defineEmits<{ imported: [name: string] }>()
@@ -109,9 +111,15 @@ async function submit() {
 
 <template>
   <DialogRoot v-model:open="open">
-    <DialogTrigger as-child>
-      <button><slot>Import</slot></button>
+    <!-- With text, a button that shows it; without, a list row's icon. -->
+    <DialogTrigger v-if="$slots.default" as-child>
+      <button><slot /></button>
     </DialogTrigger>
+    <Tip v-else text="Import">
+      <DialogTrigger as-child>
+        <button class="you icon-only" :aria-label="`Import ${name}`"><Download :size="16" aria-hidden="true" /></button>
+      </DialogTrigger>
+    </Tip>
     <DialogPortal>
       <DialogOverlay class="overlay" />
       <DialogContent class="dialog import-dialog" @escape-key-down="importing && $event.preventDefault()" @interact-outside="importing && $event.preventDefault()">

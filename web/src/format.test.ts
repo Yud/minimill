@@ -16,6 +16,13 @@ describe('format', () => {
   it('labels a run by its inputs', () => {
     const base = { id: '01JDEADBEEFCAFE', project: 'app', workflow: 'w', status: 'running' as const }
     expect(runLabel({ ...base, inputs: { ticket: 'ACME-123' } })).toBe('ACME-123')
+    expect(runLabel({ ...base, inputs: { script: 'build', ticket: 'APP-42' } })).toBe('APP-42')
+    expect(runLabel({ ...base, inputs: { script: 'build' } })).toBe('BEEFCAFE')
+    expect(runLabel({ ...base, work_item: 'APP-42', inputs: { mode: 'fast' } })).toBe('APP-42')
+    const sha = '0123456789abcdef0123456789abcdef01234567'
+    expect(runLabel({ ...base, work_item: `acme/app:main:${sha}` })).toBe('main · 0123456')
+    expect(runLabel({ ...base, work_item: `acme/app:main:checks:${sha}:failed` })).toBe('main · checks · 0123456 · failed')
+    expect(runLabel({ ...base, work_item: 'github:acme/app#12' })).toBe('github:acme/app#12')
     expect(runLabel(base)).toBe('BEEFCAFE')
     expect(runLabel({ ...base, inputs: { ticket: 'https://app.asana.com/1/14/project/15/task/1221088910972318?focus=true' } })).toBe(
       'asana 1221088910972318',
@@ -107,4 +114,10 @@ describe('waiting for events', () => {
     expect(eventWords('code_host.pr.merged')).toBe('PR merged')
     expect(eventWords('odd')).toBe('odd')
   })
+})
+
+it("says just now for a time a little ahead of the page's clock", () => {
+  const now = new Date('2026-12-02T10:00:00Z')
+  expect(when('2026-12-02T10:00:20Z', now)).toBe('just now')
+  expect(when('2026-12-02T12:00:00Z', now)).toBe(stamp('2026-12-02T12:00:00Z', now))
 })

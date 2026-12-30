@@ -111,7 +111,7 @@ onMounted(load)
         <RowActions inline
           :label="p.name"
           :items="[
-            { label: 'Rename', icon: Pencil, disabled: renaming?.id === p.id, onSelect: () => (renaming = { id: p.id, name: p.name }) },
+            { label: 'Rename', icon: Pencil, look: 'you', disabled: renaming?.id === p.id, onSelect: () => (renaming = { id: p.id, name: p.name }) },
             { label: 'Remove', icon: Trash2, danger: true, onSelect: () => (removing = p) },
           ]"
         />

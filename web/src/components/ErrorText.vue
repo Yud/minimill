@@ -34,7 +34,6 @@ const words = computed(() => errorWords(props.error))
   gap: 2px;
   margin-left: var(--space-2);
   font-size: var(--text-sm);
-  text-decoration: underline;
   cursor: pointer;
 }
 .error-details-trigger .chev {

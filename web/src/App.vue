@@ -28,7 +28,7 @@ async function checkSetup() {
   }
 }
 
-// The Needs you count in the sidebar, kept live; and how many files wait
+// The Notifications count in the sidebar, kept live; and how many files wait
 // to be accepted in the chosen project, looked at again when you come back.
 const needsYou = ref(0)
 useLive(async () => {
@@ -78,6 +78,7 @@ onUnmounted(() => window.removeEventListener('focus', countChanges))
 // A new address makes a new page, except where the page follows its own
 // address: Home's tab and pages, and the Workflows tabs of one project.
 const pageKey = computed(() => {
+  if (route.path === '/runs') return JSON.stringify(['/runs', route.query.project, route.query.workflow, route.query.status])
   if (route.path === '/') return '/'
   return route.path === '/workflows' ? `/workflows/${route.query.project ?? ''}` : route.fullPath
 })

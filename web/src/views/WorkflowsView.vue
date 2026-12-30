@@ -20,7 +20,6 @@ import ImportSource from '../components/ImportSource.vue'
 import { useImportCatalog } from '../importCatalog'
 import WorkflowRows from '../components/WorkflowRows.vue'
 import RowActions from '../components/RowActions.vue'
-import Tip from '../components/Tip.vue'
 import { toast } from '../toast'
 import { pageOf } from '../pages'
 import { defaultView, errorsOf, isNew, loadView, saveView, tabItems } from '../workflowList'
@@ -202,13 +201,16 @@ onUnmounted(() => window.removeEventListener('focus', onFocus))
 
       <TabsContent v-for="sec in sections" :key="sec.key" :value="sec.key">
         <p v-if="sec.key === 'children'" class="faint">Child workflows run only as a step of another workflow.</p>
-        <WorkflowRows v-if="!empty" :page="sec.page" :total="sec.total" :items="sec.items" :empty="sec.empty" :filtered="filtered" :scope="project" editable :show-runs="sec.key === 'main'" :show-users="sec.key === 'children'"
-          @update:page="(p) => (view.pages[sec.key] = p)" @edit="edit">
+        <WorkflowRows v-if="!empty" :page="sec.page" :total="sec.total" :items="sec.items" :empty="sec.empty" :filtered="filtered" :scope="project" :show-runs="sec.key === 'main'" :show-users="sec.key === 'children'"
+          @update:page="(p) => (view.pages[sec.key] = p)">
           <template #default="{ workflow: w }">
             <RowActions inline
               :label="w.name"
               :items="[
-                { label: 'Edit', icon: Pencil, onSelect: () => edit(w) },
+                { label: 'Edit', icon: Pencil, look: 'you', onSelect: () => edit(w) },
+                ...(w.startable && !isNew(w) && !errorsOf(w).length
+                  ? [{ label: 'Start', icon: Play, look: 'tint tint-ok', to: { path: '/start', query: { project, workflow: w.name } } }]
+                  : []),
                 {
                   label: 'Delete',
                   icon: Trash2,
@@ -216,13 +218,7 @@ onUnmounted(() => window.removeEventListener('focus', onFocus))
                   onSelect: () => askDelete(w),
                 },
               ]"
-            >
-              <Tip v-if="w.startable && !isNew(w) && !errorsOf(w).length" text="Start">
-                <RouterLink class="button icon" :to="{ path: '/start', query: { project, workflow: w.name } }" :aria-label="`Start ${w.name}`">
-                  <Play :size="16" aria-hidden="true" />
-                </RouterLink>
-              </Tip>
-            </RowActions>
+            />
           </template>
         </WorkflowRows>
       </TabsContent>

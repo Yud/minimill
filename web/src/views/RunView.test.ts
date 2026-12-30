@@ -51,6 +51,8 @@ it('opens and highlights a History notification inside a folded round', async ()
     ],
     inbox: [{ id: 12, run: 'run1', step: 2, kind: 'notice', title: 'Review finished', status: 'dismissed' }],
   }
+  detail.inbox.push({ id: 13, run: 'run1', kind: 'failed', title: 'Run failed', status: 'open' })
+  const dismiss = vi.spyOn(api, 'dismiss')
   vi.spyOn(api, 'run').mockResolvedValue({ data: detail, lastEvent: 0 })
   vi.spyOn(api, 'runs').mockResolvedValue({ data: [detail.run], lastEvent: 0 })
   vi.spyOn(api, 'inbox').mockResolvedValue({ data: detail.inbox, lastEvent: 0 })
@@ -71,13 +73,14 @@ it('opens and highlights a History notification inside a folded round', async ()
   const w = mount(RouterView, { global: { plugins: [router], stubs: { StepDetails: true } } })
   try {
     await flushPromises()
-    await w.get('tbody button').trigger('click')
+    await w.get('tbody tr').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.fullPath).toBe('/runs/run1#inbox-12')
     expect(w.get('#step-2').element.closest('[data-state="open"]')).toBeTruthy()
     expect(w.get('#inbox-12').text()).toContain('Review finished')
     expect(w.get('#inbox-12').classes()).toContain('inbox-highlight')
     expect(scroll).toHaveReturnedWith('inbox-12')
+    expect(dismiss).not.toHaveBeenCalled()
   } finally {
     w.unmount()
     Reflect.deleteProperty(Element.prototype, 'scrollIntoView')

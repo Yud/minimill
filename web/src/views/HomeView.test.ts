@@ -37,7 +37,7 @@ async function home() {
   await router.push('/')
   const w = mount({ render: () => h(TooltipProvider, () => h(HomeView)) }, { global: { plugins: [router] } })
   await flushPromises()
-  const button = (text: string) => w.findAll('button').find((b) => b.text() === text)!
+  const button = (text: string) => w.findAll('button').find((b) => b.text() === text || b.attributes('aria-label')?.startsWith(`${text}: `))!
   return { w, router, button }
 }
 
@@ -50,11 +50,39 @@ it("does nothing when you click a notice's row", async () => {
   expect(w.text()).toContain('Report ready')
 })
 
-it('opens the run with Open', async () => {
-  const { router, button } = await home()
-  await button('Open').trigger('click')
+it('opens a question only from its Answer button', async () => {
+  vi.stubGlobal('fetch', async (url: string) => Response.json(url.startsWith('/api/inbox')
+    ? [{ id: 8, run: 'r2', kind: 'question', title: 'Reset the counter?', status: 'open' }]
+    : []))
+  const { w, router, button } = await home()
+  const row = w.get('.item')
+  expect(row.classes()).not.toContain('row-link')
+  await row.trigger('click')
   await flushPromises()
-  expect(router.currentRoute.value.path).toBe('/runs/r1')
+  expect(router.currentRoute.value.fullPath).toBe('/')
+  await button('Answer').trigger('click')
+  await flushPromises()
+  expect(router.currentRoute.value.fullPath).toBe('/runs/r2#inbox-8')
+})
+
+it('opens the run from a notice', async () => {
+  const { router, button } = await home()
+  await button('Open run').trigger('click')
+  await flushPromises()
+  expect(router.currentRoute.value.fullPath).toBe('/runs/r1#inbox-5')
+})
+
+it("shows a notice's link in its row, and still opens the run", async () => {
+  vi.stubGlobal('fetch', async (url: string) => Response.json(url.startsWith('/api/inbox')
+    ? [{ id: 9, run: 'r1', kind: 'notice', title: 'Report ready', status: 'open', body: { link: 'https://example.com/report' } }]
+    : []))
+  const { w, router, button } = await home()
+  const link = w.get('.card.you .item a')
+  expect(link.text()).toBe('example.com/report')
+  expect(link.attributes('href')).toBe('https://example.com/report')
+  await button('Open run').trigger('click')
+  await flushPromises()
+  expect(router.currentRoute.value.fullPath).toBe('/runs/r1#inbox-9')
 })
 
 it('removes the notice with Dismiss, and stays on Home', async () => {
@@ -100,4 +128,69 @@ it('shows the runs done in the last 24 hours 25 at a time', async () => {
   await flushPromises()
   expect(w.findAll('table.done tbody tr')).toHaveLength(5)
   expect(router.currentRoute.value.query).toEqual({ page: '2' })
+})
+
+it('shows what a queued run waits for, and opens it only from Open run', async () => {
+  vi.stubGlobal('fetch', async (url: string) => Response.json(url.startsWith('/api/runs')
+    ? [{ id: 'r3', project: 'p1', workflow: 'fix-ci', status: 'queued', inputs: { title: 'Fix the title' }, waiting_for: { run: 'r2', workflow: 'ticket-to-pr', status: 'running' } }]
+    : []))
+  const { w, router } = await home()
+  const row = w.get('.card.queued .item')
+  expect(row.get('.badge').text()).toBe('Queued')
+  expect(row.text()).toContain('Waits for ticket-to-pr (running) on the same work item')
+  await row.trigger('click')
+  await flushPromises()
+  expect(router.currentRoute.value.path).toBe('/')
+  const open = row.get('a.tint-queued')
+  expect(open.attributes('aria-label')).toBe('Open run: Fix the title')
+  await open.trigger('click')
+  await flushPromises()
+  expect(router.currentRoute.value.path).toBe('/runs/r3')
+})
+
+it('shows a run waiting for events, with Continue anyway only for an agent\'s wait', async () => {
+  const wait = { step: 4, work_item: '', events: [], since: '2026-12-02T10:00:00Z' }
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    if (init?.method === 'POST') {
+      posted.push(url)
+      return new Response(null, { status: 204 })
+    }
+    return Response.json(url.startsWith('/api/runs')
+      ? [
+          { id: 'r4', project: 'p1', workflow: 'ticket-to-pr', status: 'waiting', inputs: { ticket: 'APP-1' }, route_wait: { ...wait, reason: 'Waiting for APP-2: Add a login page' } },
+          { id: 'r5', project: 'p1', workflow: 'ticket-to-pr', status: 'waiting', inputs: { ticket: 'APP-3' }, route_wait: { ...wait, since: '2026-12-01T10:00:00Z', events: ['code_host.pr.merged'] } },
+        ]
+      : [])
+  })
+  const { w, router } = await home()
+  const [agent, route] = w.findAll('.card.waiting .item')
+  expect(agent!.text()).toContain('Waiting for APP-2: Add a login page')
+  expect(route!.text()).toContain('Waits for: PR merged')
+  expect(route!.find('button').exists()).toBe(false)
+  const go = agent!.get('button')
+  expect(go.attributes('aria-label')).toBe('Continue anyway: APP-1')
+  await go.trigger('click')
+  await flushPromises()
+  expect(posted).toEqual(['/api/runs/r4/mark-done'])
+  expect(router.currentRoute.value.path).toBe('/')
+  await route!.get('a.tint-waiting').trigger('click')
+  await flushPromises()
+  expect(router.currentRoute.value.path).toBe('/runs/r5')
+})
+
+it('counts a running run\'s elapsed time in seconds', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'], now: new Date('2026-12-02T10:00:05Z') })
+  try {
+    vi.stubGlobal('fetch', async (url: string) => Response.json(url.startsWith('/api/runs')
+      ? [{ id: 'r6', project: 'p1', workflow: 'fix-ci', status: 'running', started_at: '2026-12-02T10:00:00Z' }]
+      : []))
+    const { w } = await home()
+    expect(w.get('.card.live').text()).toContain('5s elapsed')
+    vi.advanceTimersByTime(3000)
+    await flushPromises()
+    expect(w.get('.card.live').text()).toContain('8s elapsed')
+    w.unmount()
+  } finally {
+    vi.useRealTimers()
+  }
 })

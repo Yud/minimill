@@ -37,6 +37,13 @@
   --bad-border: #e8b4ae;
   --live: #0f7a6e;
   --live-bg: #e3f3f0;
+  --live-border: #b7d9d3;
+  --queued: #7b3a9e;
+  --queued-bg: #f5ebf9;
+  --queued-border: #dcc3e8;
+  --waiting: #3f5f82;
+  --waiting-bg: #e9eff6;
+  --waiting-border: #bfcfe0;
   --project: #8a6500;
   --info: #1d3f80;
   --info-bg: #eef3fc;
@@ -162,6 +169,13 @@
   --bad-border: #6e3029;
   --live: #5cc8b8;
   --live-bg: #14302c;
+  --live-border: #29554e;
+  --queued: #d0a0ee;
+  --queued-bg: #2d1d38;
+  --queued-border: #55396a;
+  --waiting: #a5bfdd;
+  --waiting-bg: #1c2836;
+  --waiting-border: #3a5069;
   --project: #f0cf65;
   --info: #b9cdf5;
   --info-bg: #19223a;
@@ -202,9 +216,17 @@ body {
 }
 a {
   color: var(--link);
+  text-decoration: none;
 }
 a:hover {
   color: var(--link-hover);
+}
+.run-title-link,
+.run-title-link:hover {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+  font-weight: 500;
 }
 code,
 .mono {
@@ -299,6 +321,7 @@ button.small,
 button:disabled,
 button.positive:disabled,
 button.negative:disabled,
+button.tint:disabled,
 button.you:disabled {
   background: var(--disabled-bg);
   border-color: var(--disabled-border);
@@ -343,7 +366,36 @@ button.you:hover:not(:disabled),
   background: var(--you-bg-hover);
   color: var(--you);
 }
-/* Quiet: text only, a background on hover (toolbars, row actions). */
+/* Tinted: a row action in one of the app's hues, so it doesn't look
+   disabled. guides/gui.md says which action gets which. */
+.tint-ok {
+  --tint: var(--ok);
+  --tint-bg: var(--ok-bg);
+}
+.tint-live {
+  --tint: var(--live);
+  --tint-bg: var(--live-bg);
+}
+.tint-queued {
+  --tint: var(--queued);
+  --tint-bg: var(--queued-bg);
+}
+.tint-waiting {
+  --tint: var(--waiting);
+  --tint-bg: var(--waiting-bg);
+}
+button.tint,
+.button.tint {
+  background: var(--tint-bg);
+  border-color: color-mix(in srgb, var(--tint) 45%, var(--tint-bg));
+  color: var(--tint);
+}
+button.tint:hover:not(:disabled),
+.button.tint:hover {
+  background: color-mix(in srgb, var(--tint) 15%, var(--tint-bg));
+  color: var(--tint);
+}
+/* Quiet: text only, a background on hover (toolbars). */
 button.quiet,
 .button.quiet {
   background: transparent;
@@ -354,6 +406,15 @@ button.quiet:hover:not(:disabled),
 .button.quiet:hover {
   background: var(--hover);
   color: var(--text);
+}
+/* Row action: a square icon that keeps its role's border and colours,
+   with a tooltip and an aria-label. */
+button.icon-only,
+.button.icon-only {
+  flex: none;
+  justify-content: center;
+  width: var(--control);
+  padding: 0;
 }
 /* Icon only: square, quiet, with a tooltip and an aria-label. */
 button.icon,
@@ -429,11 +490,17 @@ textarea::placeholder {
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
 }
+.card.live {
+  border-color: var(--live-border);
+}
+.card.queued {
+  border-color: var(--queued-border);
+}
+.card.waiting {
+  border-color: var(--waiting-border);
+}
 .card.you {
   border-color: var(--you-border);
-}
-.card.dashed {
-  border-style: dashed;
 }
 .row + .row {
   border-top: 1px solid var(--border);
@@ -468,10 +535,6 @@ textarea::placeholder {
   background: var(--info-bg);
   border: 1px solid var(--info-border);
   color: var(--info);
-}
-.banner.info a {
-  color: inherit;
-  text-decoration: underline;
 }
 .empty {
   padding: var(--space-5);
@@ -535,7 +598,6 @@ textarea::placeholder {
 }
 
 /* A count next to a heading or tab: a small grey pill. */
-.count-chip,
 h2 .count,
 .tab .count {
   display: inline-block;
@@ -605,7 +667,6 @@ button.link {
 button.link:hover:not(:disabled) {
   background: none;
   color: var(--link-hover);
-  text-decoration: underline;
 }
 
 /* Menus (Reka DropdownMenu): row actions, the theme menu. */

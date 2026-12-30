@@ -44,12 +44,16 @@ export function fullDate(at?: string | Date): string {
   return `${day} ${d.getDate()} ${months[d.getMonth()]} ${d.getFullYear()}, ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
 }
 
-/** Relative within a day ("14 min ago"), else the short date ("2 Dec 14:39"). */
+/**
+ * Relative within a day ("14 min ago"), else the short date ("2 Dec 14:39").
+ * A time just ahead of now is "just now": the page's clock ticks, so it can
+ * be a little behind.
+ */
 export function when(at?: string | Date, now = new Date()): string {
   const d = toDate(at)
   if (!d) return ''
   const s = (now.getTime() - d.getTime()) / 1000
-  return s >= 0 && s < 86400 ? ago(d.toISOString(), now) : stamp(d, now)
+  return s > -60 && s < 86400 ? ago(d.toISOString(), now) : stamp(d, now)
 }
 
 /** "just now", "14 min ago", "3 h ago", "2 d ago". */
@@ -73,6 +77,8 @@ export function shortURL(value: string): string {
   } catch {
     return value
   }
+  // "github:acme/app#12" parses as a URL too, but isn't a link.
+  if (!/^https?:$/.test(u.protocol)) return value
   const parts = u.pathname.split('/').filter(Boolean)
   const key = parts.find((p) => /^[A-Z][A-Z0-9_]+-\d+$/.test(p))
   if (key) return key
@@ -83,15 +89,38 @@ export function shortURL(value: string): string {
 }
 
 /**
- * What the run is about: its inputs' values (a ticket key, usually), URLs
- * shortened, or its id when it has none.
+ * A work item's key to show. One for a commit, "acme/app:main:<full sha>",
+ * becomes "main · ae8ed7e": the project is shown next to it.
  */
-export function runLabel(run: Run): string {
-  const values = Object.values(run.inputs ?? {}).filter(
+function workItemWords(key: string): string {
+  if (!/:[0-9a-f]{40}(:|$)/.test(key)) return key
+  const parts = key.split(':')
+  if (parts[0]!.includes('/')) parts.shift()
+  return parts.map((p) => (/^[0-9a-f]{40}$/.test(p) ? p.slice(0, 7) : p)).join(' · ')
+}
+
+/**
+ * What the run is about: its inputs' values (a ticket key, usually), URLs
+ * shortened. Empty when only the run id is available.
+ */
+export function runReference(run: Run): string {
+  const inputs = run.inputs ?? {}
+  for (const candidate of [inputs.title, inputs.ticket, run.work_item && workItemWords(run.work_item)]) {
+    if (typeof candidate === 'string' && candidate.trim() && !candidate.trim().includes('\n')) {
+      return shortURL(candidate.trim())
+    }
+  }
+  // Scripted runs can carry whole commands and configuration in their inputs.
+  if ('script' in inputs) return ''
+  const values = Object.values(inputs).filter(
     (v): v is string | number | boolean => ['string', 'number', 'boolean'].includes(typeof v),
   )
   if (values.length > 0) return values.map((v) => (typeof v === 'string' ? shortURL(v) : String(v))).join(' · ')
-  return run.id.slice(-8)
+  return ''
+}
+
+export function runLabel(run: Run): string {
+  return runReference(run) || run.id.slice(-8)
 }
 
 /** A run's status to show: a run that waits for events isn't waiting for you. */

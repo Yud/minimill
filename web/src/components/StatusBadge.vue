@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // A status as a pill: an icon and its words, never colour alone.
-// Succeeded, failed, running (a live dot), needs you, and grey for the rest,
-// with a clock for one that waits for events.
+// Succeeded, failed, running (a live dot), needs you, waiting for events,
+// queued, and grey for the rest.
 import { Check, Circle, Clock, Diamond, X } from 'lucide-vue-next'
 import { computed } from 'vue'
 import { readable } from '../format'
@@ -23,6 +23,10 @@ const tone = computed(() => {
     case 'running':
     case 'retrying':
       return 'live'
+    case 'queued':
+      return 'queued'
+    case 'waiting_for_events':
+      return 'waiting'
     default:
       return 'plain'
   }
@@ -40,7 +44,7 @@ const text = computed(() => {
     <X v-else-if="tone === 'bad'" :size="12" :stroke-width="2.5" aria-hidden="true" />
     <span v-else-if="tone === 'live'" class="live-dot" aria-hidden="true" />
     <Diamond v-else-if="tone === 'you'" :size="11" :stroke-width="2.5" aria-hidden="true" />
-    <Clock v-else-if="status === 'waiting_for_events'" :size="11" :stroke-width="2.5" aria-hidden="true" />
+    <Clock v-else-if="tone === 'queued' || tone === 'waiting'" :size="11" :stroke-width="2.5" aria-hidden="true" />
     <Circle v-else :size="10" :stroke-width="2.5" aria-hidden="true" />
     {{ text }}
   </span>
@@ -77,5 +81,13 @@ const text = computed(() => {
 .live {
   background: var(--live-bg);
   color: var(--live);
+}
+.queued {
+  background: var(--queued-bg);
+  color: var(--queued);
+}
+.waiting {
+  background: var(--waiting-bg);
+  color: var(--waiting);
 }
 </style>

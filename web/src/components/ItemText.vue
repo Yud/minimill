@@ -46,8 +46,8 @@ const words = computed(() => itemWords(props.item))
   outline-offset: 2px;
   border-radius: var(--radius-sm);
 }
-.item-trigger:hover .item-title {
-  text-decoration: underline;
+.item-trigger:hover .chev {
+  color: var(--text);
 }
 .chev {
   flex: 0 0 auto;
