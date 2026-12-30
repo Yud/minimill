@@ -1,11 +1,12 @@
 <script setup lang="ts">
 // Home's History tab: notifications you answered or dismissed, or that
 // closed with their run, newest first.
-import { computed, ref, watch } from 'vue'
+import { computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, type InboxItem, type Run } from '../api'
 import { runLabel } from '../format'
 import { closedWords, kindLabel, pastItems } from '../home'
+import { useKept } from '../kept'
 import { useLive } from '../live'
 import { pageFrom, pageOf } from '../pages'
 import CutText from './CutText.vue'
@@ -18,9 +19,9 @@ const props = defineProps<{ project?: string }>()
 const route = useRoute()
 const router = useRouter()
 
-const runs = ref<Run[]>([])
-const items = ref<InboxItem[]>([])
-const loaded = ref(false)
+const runs = useKept<Run[]>('history.runs', [])
+const items = useKept<InboxItem[]>('history.items', [])
+const loaded = useKept('history.loaded', false)
 const { error } = useLive(async () => {
   const [r, i] = await Promise.all([api.runs(), api.inbox()])
   runs.value = r.data

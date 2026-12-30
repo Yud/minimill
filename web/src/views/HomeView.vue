@@ -22,8 +22,9 @@ import MarkdownText from '../components/MarkdownText.vue'
 import { continueTip, homeWaitText } from '../waitWords'
 import { groupHome, kindLabel } from '../home'
 import { pageFrom, pageOf } from '../pages'
-import { projectID } from '../project'
+import { knownProjects, projectID } from '../project'
 import { uniqueResources } from '../resources'
+import { useKept } from '../kept'
 import { useLive } from '../live'
 import { toast } from '../toast'
 
@@ -34,9 +35,9 @@ const tab = computed({
   get: () => (route.query.tab === 'history' ? 'history' : 'now'),
   set: (t: string) => void router.replace({ query: { ...route.query, tab: t === 'history' ? t : undefined, page: undefined } }),
 })
-const runs = ref<Run[]>([])
-const open = ref<InboxItem[]>([])
-const projects = ref<Project[]>([])
+const runs = useKept<Run[]>('home.runs', [])
+const open = useKept<InboxItem[]>('home.open', [])
+const projects = ref<Project[]>(knownProjects.value)
 const project = computed({
   get: () => typeof route.query.project === 'string' ? route.query.project : '',
   set: (id: string) => void router.replace({ query: { ...route.query, project: id || undefined, page: undefined } }),
@@ -46,7 +47,7 @@ const now = ref(new Date())
 
 // Workflows that loaded before an update and don't now: one notice each,
 // which goes when the workflow loads again.
-const notices = ref<WorkflowNotice[]>([])
+const notices = useKept<WorkflowNotice[]>('home.notices', [])
 const shownNotices = computed(() => notices.value.filter((n) => !project.value || n.project === project.value || projects.value.find((p) => p.id === project.value)?.name === n.project))
 function fixWorkflow(n: WorkflowNotice) {
   const id = projectID(n.project, projects.value) // the notice has its name
@@ -54,7 +55,7 @@ function fixWorkflow(n: WorkflowNotice) {
   void router.push({ path: '/workflows/edit', query: { project: id, name: n.name } })
 }
 
-const loaded = ref(false)
+const loaded = useKept('home.loaded', false)
 const { error } = useLive(async () => {
   const [r, i, n] = await Promise.all([api.runs({ limit: 200 }), api.inbox({ status: 'open' }), api.workflowNotices()])
   runs.value = r.data
@@ -77,7 +78,7 @@ const allEmpty = computed(() => {
 
 // Open work items no run owns, such as PRs people opened that a trigger
 // ran on: they stay open until you close them.
-const workItems = ref<(WorkItem & { project: string; projectName: string })[]>([])
+const workItems = useKept<(WorkItem & { project: string; projectName: string })[]>('home.workItems', [])
 async function loadWorkItems() {
   const all = await Promise.all(
     projects.value.map(async (p) => (await api.workItems(p.id)).data.map((w) => ({ ...w, project: p.id, projectName: p.name }))),

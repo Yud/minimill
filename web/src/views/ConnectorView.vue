@@ -11,7 +11,8 @@ import When from '../components/When.vue'
 import { CollapsibleContent, CollapsibleRoot, CollapsibleTrigger, SwitchRoot, SwitchThumb } from 'reka-ui'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { currentProject, includesProject, knownProjects, pickProject, projectName, setCurrentProject } from '../project'
+import { useKept } from '../kept'
+import { currentProject, includesProject, knownProjects, pickProject, projectName, setCurrentProject, startProject } from '../project'
 import { api, ApiError, type ProjectConnector, type ConnectorDetail, type ConnectorEvent, type Decision, type EventInfo, type Problem, type ProjectSettings, type TestResult, type Trigger } from '../api'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import DiffView from '../components/DiffView.vue'
@@ -38,25 +39,26 @@ const props = defineProps<{ name: string }>()
 const route = useRoute()
 const router = useRouter()
 /** The project you're working on: the page shows its login, triggers and events. */
-const project = ref(String(route.query.project ?? ''))
+const project = ref(startProject(route.query.project))
+const about = () => `${project.value}/${props.name}`
 
-const detail = ref<ConnectorDetail>()
+const detail = useKept<ConnectorDetail | undefined>('connector', undefined, about)
 /** A connector with no events has no triggers and no polling: the page shows what agents can do with it. */
 const eventless = computed(() => !!detail.value && detail.value.events.length === 0)
-const triggers = ref<Trigger[]>([])
-const allTriggers = ref<Trigger[]>([])
+const triggers = useKept<Trigger[]>('connector.triggers', [], about)
+const allTriggers = useKept<Trigger[]>('triggers', [])
 const version = ref('')
 /** The project's settings: its own file, and what applies to it. */
-const ps = ref<ProjectSettings>()
+const ps = useKept<ProjectSettings | undefined>('settings', undefined, () => project.value)
 /** The credential the project's settings resolve to for this connector. */
 const credential = computed(() => ps.value?.effective?.connectors?.[props.name]?.credential)
-const events = ref<(ConnectorEvent & { decisions: Decision[] })[]>([])
+const events = useKept<(ConnectorEvent & { decisions: Decision[] })[]>('connector.events', [], about)
 const error = ref<string>()
 const notice = ref<string>()
 const now = ref(Date.now())
 const kinds = useKinds()
 const eventPage = ref(1)
-const eventTotal = ref(0)
+const eventTotal = useKept('connector.eventTotal', 0, about)
 const eventsError = ref<string>()
 let eventRequest = 0
 
@@ -120,7 +122,7 @@ async function load() {
 let first = true
 
 // Where it comes from, and a change waiting for approval.
-const origin = ref<ProjectConnector>()
+const origin = useKept<ProjectConnector | undefined>('connector.origin', undefined, about)
 const patch = ref<string>()
 const approveError = ref<string>()
 const approving = ref(false)

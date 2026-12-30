@@ -3,7 +3,8 @@
 // kept in ~/.minimill/projects/<project>.yaml. Empty fields fall back to your
 // settings and folder configs. Saving keeps the file's comments, and
 // refuses a file that changed since you opened it.
-import { currentProject, pickProject, setCurrentProject, projectName } from '../project'
+import { useKept } from '../kept'
+import { currentProject, knownProjects, pickProject, setCurrentProject, projectName, startProject } from '../project'
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { api, ApiError, type BaseRuleTest, type ConnectorKind, type JsonSchema, type Problem, type Project, type ProjectSettings, type Setup } from '../api'
@@ -39,10 +40,11 @@ import {
 
 const route = useRoute()
 const router = useRouter()
-const projects = ref<Project[]>([])
-const project = ref(String(route.query.project ?? ''))
-const setup = ref<Setup>()
-const ps = ref<ProjectSettings>()
+const projects = ref<Project[]>(knownProjects.value)
+const projectsLoaded = ref(projects.value.length > 0)
+const project = ref(startProject(route.query.project))
+const setup = useKept<Setup | undefined>('setup', undefined)
+const ps = useKept<ProjectSettings | undefined>('settings', undefined, () => project.value)
 const form = reactive<SettingsForm>(formFromDoc({}))
 const error = ref<string>()
 const problems = ref<Problem[]>([])
@@ -219,13 +221,17 @@ function fill(next: ProjectSettings) {
   stale.value = false
 }
 
-async function load() {
+/** Loads the settings. A refresh keeps what you changed meanwhile: saving then says if the file did too. */
+async function load(refresh = false) {
   error.value = undefined
   problems.value = []
   saved.value = false
-  if (!project.value) return
+  const p = project.value
+  if (!p) return
   try {
-    fill((await api.projectSettings(project.value)).data)
+    const { data } = await api.projectSettings(p)
+    if (p !== project.value || (refresh && dirty.value)) return
+    fill(data)
     // A link to a section, such as #commands from a skipped test step.
     if (route.hash) {
       await nextTick()
@@ -238,6 +244,7 @@ async function load() {
 
 async function loadProjects() {
   projects.value = (await api.projects()).data
+  projectsLoaded.value = true
   // The project the link names, else the one you're working on.
   project.value = pickProject(project.value, currentProject.value, projects.value, true)
 }
@@ -303,15 +310,22 @@ async function doImport() {
   fill(res.data)
 }
 
-watch(project, (p) => {
+function opened(p: string) {
   setCurrentProject(p)
-  void router.replace({ query: p ? { project: p } : {}, hash: route.hash })
-  void load()
+  if (route.query.project !== (p || undefined)) void router.replace({ query: p ? { project: p } : {}, hash: route.hash })
+}
+watch(project, (p) => {
+  opened(p)
+  if (ps.value) fill(ps.value)
+  void load(true)
 })
+// The settings as last seen, at once; then as they are now.
+if (ps.value) fill(ps.value)
 onMounted(async () => {
+  if (project.value) void load(true)
+  void api.setup().then((r) => (setup.value = r.data)).catch(() => {})
   await loadProjects()
-  setup.value = (await api.setup()).data
-  void load()
+  opened(project.value)
   try {
     kinds.value = (await api.connectorKinds()).data.connectors
   } catch {
@@ -328,7 +342,7 @@ onMounted(async () => {
         <span v-if="saving" class="save-state" role="status">Saving…</span>
         <span v-else-if="dirty" class="save-state" role="status">Unsaved changes</span>
         <span v-else-if="saved" class="save-state ok" role="status">Saved</span>
-        <button v-if="dirty" :disabled="saving" @click="load">Discard</button>
+        <button v-if="dirty" :disabled="saving" @click="load()">Discard</button>
         <Tip :text="Object.keys(invalid).length ? 'Fix the fields marked in red first' : !dirty ? 'Nothing to save' : undefined">
           <span class="tip-wrap">
             <button class="positive" :disabled="!dirty || saving || Object.keys(invalid).length > 0" @click="save">Save</button>
@@ -337,7 +351,7 @@ onMounted(async () => {
       </template>
     </PageHeader>
 
-    <div v-if="!projects.length" class="card">
+    <div v-if="projectsLoaded && !projects.length" class="card">
       <EmptyState text="No projects yet">
         <RouterLink class="button positive" to="/projects">Add your first project</RouterLink>
       </EmptyState>
@@ -353,7 +367,7 @@ onMounted(async () => {
         <p v-if="ps.problems?.length && !problems.length">
           A settings file for this project has problems: {{ ps.problems.map((p) => p.Message).join('; ') }}
         </p>
-        <p v-if="stale">The file changed since you opened it. <button class="link" @click="load">Reload</button></p>
+        <p v-if="stale">The file changed since you opened it. <button class="link" @click="load()">Reload</button></p>
       </div>
       <div class="layout">
       <nav class="sections" aria-label="Sections">

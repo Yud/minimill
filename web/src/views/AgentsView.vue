@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Agents in this project, the workflows that use them, and whether their runtimes can start.
-import { currentProject, pickProject, setCurrentProject, projectName } from '../project'
+import { currentProject, knownProjects, pickProject, setCurrentProject, projectName, startProject } from '../project'
+import { useKept } from '../kept'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { applied } from '../chief'
@@ -20,10 +21,12 @@ import Tip from '../components/Tip.vue'
 
 const route = useRoute()
 const router = useRouter()
-const projects = ref<Project[]>([])
-const projectsLoaded = ref(false)
-const project = ref(String(route.query.project ?? ''))
-const agents = ref<AgentInfo[]>([])
+const projects = ref<Project[]>(knownProjects.value)
+const projectsLoaded = ref(projects.value.length > 0)
+const project = ref(startProject(route.query.project))
+const agents = useKept<AgentInfo[]>('agents', [], () => project.value)
+/** The project's agents are known: before that, the page doesn't say there are none. */
+const loaded = useKept('agents.loaded', false, () => project.value)
 const error = ref<string>()
 const deleting = ref<AgentInfo>()
 const deleteOpen = computed({ get: () => !!deleting.value, set: (v) => !v && (deleting.value = undefined) })
@@ -38,9 +41,13 @@ function imported(name: string) {
 }
 
 async function load() {
-  if (!project.value) return
+  const p = project.value
+  if (!p) return
   try {
-    agents.value = (await api.agents(project.value)).data.filter((a) => a.source.origin === 'project')
+    const { data } = await api.agents(p)
+    if (p !== project.value) return
+    agents.value = data.filter((a) => a.source.origin === 'project')
+    loaded.value = true
     error.value = undefined
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
@@ -62,9 +69,12 @@ async function doDelete() {
 const edit = (a: AgentInfo) => router.push({ path: '/agents/edit', query: { project: project.value, name: a.name } })
 const duplicate = (a: AgentInfo) => router.push({ path: '/agents/new', query: { project: project.value, from: a.name } })
 
-watch(project, (p) => {
+function opened(p: string) {
   setCurrentProject(p)
-  void router.replace({ query: { ...route.query, project: p || undefined } })
+  if (route.query.project !== (p || undefined)) void router.replace({ query: { ...route.query, project: p || undefined } })
+}
+watch(project, (p) => {
+  opened(p)
   void load()
 })
 const onFocus = () => void load()
@@ -73,12 +83,13 @@ watch(applied, () => void load())
 
 onMounted(async () => {
   window.addEventListener('focus', onFocus)
+  if (project.value) void load()
   projects.value = (await api.projects()).data
   // The project the link names, else the one you're working on.
   const p = pickProject(project.value, currentProject.value, projects.value)
   projectsLoaded.value = true
   if (p !== project.value) project.value = p
-  else void load()
+  else opened(p)
 })
 onUnmounted(() => window.removeEventListener('focus', onFocus))
 </script>
@@ -99,7 +110,7 @@ onUnmounted(() => window.removeEventListener('focus', onFocus))
         <TabsTrigger :disabled="!project" value="import" class="tab">Import</TabsTrigger>
       </TabsList>
       <TabsContent value="agents">
-        <div class="card list">
+        <div v-if="loaded || (projectsLoaded && !project)" class="card list">
           <EmptyState v-if="!agents.length" :icon="Bot" text="No agents for this project">
             <div v-if="project" class="actions">
               <button @click="navigateTab('import')">Import</button>

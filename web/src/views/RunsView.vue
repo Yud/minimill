@@ -13,9 +13,10 @@ import CutText from '../components/CutText.vue'
 import StatusBadge from '../components/StatusBadge.vue'
 import SelectBox from '../components/SelectBox.vue'
 import { errorWords, readable, runLabel, shownStatus, took } from '../format'
+import { useKept } from '../kept'
 import { useLive } from '../live'
 import { pageFrom, pageOf } from '../pages'
-import { projectID } from '../project'
+import { knownProjects, projectID } from '../project'
 
 const route = useRoute()
 const router = useRouter()
@@ -25,21 +26,25 @@ const project = ref(q('project'))
 const workflow = ref(q('workflow'))
 const status = ref(q('status'))
 const search = ref(q('q'))
-const loaded = ref(false)
-const runs = ref<Run[]>([])
-const projects = ref<Project[]>([])
-const workflowNames = ref<string[]>([])
+// Each choice of filters has its own list.
+const filters = () => JSON.stringify([project.value, workflow.value, status.value])
+const loaded = useKept('runs.loaded', false, filters)
+const runs = useKept<Run[]>('runs', [], filters)
+const projects = ref<Project[]>(knownProjects.value)
+const workflowNames = useKept<string[]>('runs.workflows', [])
+let gotProjects = false
 
 const statuses = ['queued', 'running', 'waiting', 'succeeded', 'failed', 'aborted', 'cancelled']
 
 const { error, reload } = useLive(async () => {
   const [r, p] = await Promise.all([
     api.runs({ project: project.value, workflow: workflow.value, status: status.value }),
-    projects.value.length ? Promise.resolve(undefined) : api.projects(),
+    gotProjects ? Promise.resolve(undefined) : api.projects(),
   ])
   loaded.value = true
   runs.value = r.data
   if (p) {
+    gotProjects = true
     projects.value = p.data
     project.value = projectID(project.value, p.data) // a link from before ids names it by name
   }
@@ -89,7 +94,7 @@ const goTo = (id: string) => router.push(`/runs/${encodeURIComponent(id)}`)
 
     <Pager v-if="loaded || !error" :page="shown.page" :total="matches.length" @update:page="goToPage">
       <div class="card table-scroll">
-        <p v-if="!loaded" class="empty">Loading runs…</p>
+        <p v-if="!loaded" class="empty loading">Loading runs…</p>
         <p v-else-if="!matches.length && !error" class="empty">{{ filtered ? 'No runs match.' : 'No runs yet.' }}</p>
         <table v-else-if="matches.length" class="runs">
           <thead>
@@ -124,6 +129,15 @@ const goTo = (id: string) => router.push(`/runs/${encodeURIComponent(id)}`)
 </template>
 
 <style scoped>
+/* Only when it takes a while: shown for a moment, it would flicker. */
+.loading {
+  animation: show 0s 0.4s both;
+}
+@keyframes show {
+  from {
+    visibility: hidden;
+  }
+}
 .runs {
   width: 100%;
   border-collapse: collapse;

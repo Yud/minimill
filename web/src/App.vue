@@ -75,6 +75,12 @@ onMounted(() => {
 })
 onUnmounted(() => window.removeEventListener('focus', countChanges))
 
+// The sidebar's links name the project, so its pages open on it directly.
+const projectLink = (path: string) => {
+  const id = pickProject('', currentProject.value, knownProjects.value)
+  return { path, query: id ? { project: id } : {} }
+}
+
 // A new address makes a new page, except where the page follows its own
 // address: Home's tab and pages, and the Workflows tabs of one project.
 const pageKey = computed(() => {
@@ -132,13 +138,13 @@ const pageKey = computed(() => {
         <p class="group">This project</p>
         <ProjectSwitcher />
         <nav aria-label="This project">
-          <RouterLink to="/workflows" class="nav">
+          <RouterLink :to="projectLink('/workflows')" class="nav">
             Workflows <Tip v-if="changes" text="Changes waiting for you in this project"><span class="pill">{{ changes }}</span></Tip>
           </RouterLink>
-          <RouterLink to="/agents" class="nav">Agents</RouterLink>
-          <RouterLink to="/connectors" class="nav" :class="{ 'router-link-exact-active': route.path.startsWith('/connectors/') }">Connectors</RouterLink>
-          <RouterLink to="/start" class="nav">Start a run</RouterLink>
-          <RouterLink to="/settings" class="nav">Project settings</RouterLink>
+          <RouterLink :to="projectLink('/agents')" class="nav">Agents</RouterLink>
+          <RouterLink :to="projectLink('/connectors')" class="nav" :class="{ 'router-link-exact-active': route.path.startsWith('/connectors/') }">Connectors</RouterLink>
+          <RouterLink :to="projectLink('/start')" class="nav">Start a run</RouterLink>
+          <RouterLink :to="projectLink('/settings')" class="nav">Project settings</RouterLink>
         </nav>
       </section>
       <button v-if="chiefInSidebar && !unauthorized && route.path !== '/setup'" class="ask" :class="{ on: chiefOpen }" :aria-expanded="chiefOpen" @click="toggleChief()">
