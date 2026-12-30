@@ -216,6 +216,7 @@ body {
 }
 a {
   color: var(--link);
+  text-decoration: none;
 }
 a:hover {
   color: var(--link-hover);
@@ -496,10 +497,6 @@ textarea::placeholder {
   border: 1px solid var(--info-border);
   color: var(--info);
 }
-.banner.info a {
-  color: inherit;
-  text-decoration: underline;
-}
 .empty {
   padding: var(--space-5);
   color: var(--muted);
@@ -631,7 +628,6 @@ button.link {
 button.link:hover:not(:disabled) {
   background: none;
   color: var(--link-hover);
-  text-decoration: underline;
 }
 
 /* Menus (Reka DropdownMenu): row actions, the theme menu. */

@@ -65,7 +65,6 @@ defineProps<{
 }
 .crumbs a:hover {
   color: var(--text);
-  text-decoration: underline;
 }
 /* The last one takes the rest of the line, so a long one is cut there. */
 .crumbs [aria-current] {

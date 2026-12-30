@@ -49,6 +49,7 @@ One hue, one meaning:
 | Neutral status | `--muted` | Not reached, cancelled, skipped |
 
 - **Step kinds** use `--kind-*`, never a status hue.
+- **Links** are `--link`, with no underline, also on hover.
 - **Every badge has text.** Colour is never the only signal.
 - **Code** (CodeMirror, `CodeEditor`) and **log output** (`--log-bg`) share one dark "code" surface.
 

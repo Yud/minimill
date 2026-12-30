@@ -18,7 +18,7 @@ const highlight = HighlightStyle.define([
   { tag: t.heading, color: 'var(--text)', fontWeight: '600' },
   { tag: [t.emphasis], fontStyle: 'italic' },
   { tag: [t.strong], fontWeight: '600' },
-  { tag: [t.link, t.url], color: 'var(--link)', textDecoration: 'underline' },
+  { tag: [t.link, t.url], color: 'var(--link)' },
   { tag: [t.monospace], color: 'var(--kind-shell)' },
   { tag: t.invalid, color: 'var(--bad)' },
 ])

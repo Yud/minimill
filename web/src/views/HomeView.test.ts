@@ -72,6 +72,19 @@ it('opens the run from a notice', async () => {
   expect(router.currentRoute.value.fullPath).toBe('/runs/r1#inbox-5')
 })
 
+it("shows a notice's link in its row, and still opens the run", async () => {
+  vi.stubGlobal('fetch', async (url: string) => Response.json(url.startsWith('/api/inbox')
+    ? [{ id: 9, run: 'r1', kind: 'notice', title: 'Report ready', status: 'open', body: { link: 'https://example.com/report' } }]
+    : []))
+  const { w, router, button } = await home()
+  const link = w.get('.card.you .item a')
+  expect(link.text()).toBe('example.com/report')
+  expect(link.attributes('href')).toBe('https://example.com/report')
+  await button('Open run').trigger('click')
+  await flushPromises()
+  expect(router.currentRoute.value.fullPath).toBe('/runs/r1#inbox-9')
+})
+
 it('removes the notice with Dismiss, and stays on Home', async () => {
   const { w, router, button } = await home()
   await button('Dismiss').trigger('click')
@@ -154,7 +167,9 @@ it('shows a run waiting for events, with Continue anyway only for an agent\'s wa
   expect(agent!.text()).toContain('Waiting for APP-2: Add a login page')
   expect(route!.text()).toContain('Waits for: PR merged')
   expect(route!.find('button').exists()).toBe(false)
-  await agent!.get('button').trigger('click')
+  const go = agent!.get('button')
+  expect(go.attributes('aria-label')).toBe('Continue anyway: APP-1')
+  await go.trigger('click')
   await flushPromises()
   expect(posted).toEqual(['/api/runs/r4/mark-done'])
   expect(router.currentRoute.value.path).toBe('/')
