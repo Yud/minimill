@@ -102,6 +102,9 @@ type Core struct {
 	// working maps a run to the cancel function of the step it's
 	// executing, so CancelRun can stop it.
 	working map[string]working
+	// executing are the runs' executions in this process. A cancelled run
+	// has ended in the Store while its execution is still stopping.
+	executing map[string]*execution
 	// waiters are agent sessions holding for an answer, by inbox item.
 	waiters map[int64]chan corec.Answer
 	// slots limit how many agent sessions run at once.
@@ -158,7 +161,7 @@ func New(ctx context.Context, o Options) (*Core, error) {
 	if err != nil {
 		return nil, fmt.Errorf("core: %w", err)
 	}
-	c := &Core{o: o, dbos: d, working: map[string]working{}, slots: newSlots(), poll: newPoller()}
+	c := &Core{o: o, dbos: d, working: map[string]working{}, executing: map[string]*execution{}, slots: newSlots(), poll: newPoller()}
 	if c.ds, err = dbos.NewDataSource(d, o.DB); err != nil {
 		return nil, fmt.Errorf("core: %w", err)
 	}
@@ -356,10 +359,14 @@ func (c *Core) CancelRun(ctx context.Context, run, reason string) error {
 		c.o.Logger.Warn("cancelling the run's workflow", "run", run, "err", err)
 	}
 	c.mu.Lock()
-	w := c.working[run]
+	w, x := c.working[run], c.executing[run]
 	c.mu.Unlock()
 	if w.cancel != nil {
 		w.cancel(nil)
+	}
+	// DBOS only marks the workflow: a run that waits would go on waiting.
+	if x != nil {
+		x.cancel()
 	}
 	return nil
 }
@@ -582,6 +589,30 @@ func contains(list []string, s string) bool {
 type working struct {
 	step   store.StepID
 	cancel context.CancelCauseFunc
+}
+
+// execution is one execution of a run's workflow. done is closed when it
+// has ended and will record nothing more.
+type execution struct {
+	cancel context.CancelFunc
+	done   chan struct{}
+}
+
+// setExecuting registers a run's execution, and returns what ends it.
+func (c *Core) setExecuting(run string, cancel context.CancelFunc) (end func()) {
+	x := &execution{cancel: cancel, done: make(chan struct{})}
+	c.mu.Lock()
+	c.executing[run] = x
+	c.mu.Unlock()
+	return func() {
+		cancel()
+		c.mu.Lock()
+		if c.executing[run] == x {
+			delete(c.executing, run)
+		}
+		c.mu.Unlock()
+		close(x.done)
+	}
 }
 
 // skipRequest is why a step's work was stopped: you skipped the step.
