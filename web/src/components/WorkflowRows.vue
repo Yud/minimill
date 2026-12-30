@@ -14,12 +14,11 @@ defineProps<{
   items: WorkflowInfo[]
   empty: string
   filtered: boolean
-  editable?: boolean
   showRuns?: boolean
   showUsers?: boolean
   scope: string
 }>()
-const emit = defineEmits<{ 'update:page': [page: number]; edit: [workflow: WorkflowInfo] }>()
+const emit = defineEmits<{ 'update:page': [page: number] }>()
 const warningsOf = (w: WorkflowInfo) => (w.problems ?? []).filter((p) => p.Warning)
 </script>
 
@@ -29,9 +28,9 @@ const warningsOf = (w: WorkflowInfo) => (w.problems ?? []).filter((p) => p.Warni
       <EmptyState v-if="!total" :icon="filtered ? Search : Workflow" :text="filtered ? 'Nothing matches the search' : empty" />
       <div v-if="showRuns && total" class="row wf runs-header">
         <span>Workflow</span>
-        <span class="runs">Runs</span>
+        <span class="runs">Total runs</span>
       </div>
-      <div v-for="w in items" :key="w.name" class="row wf" :class="{ 'row-link': editable, 'with-runs': showRuns }" @click="emit('edit', w)">
+      <div v-for="w in items" :key="w.name" class="row wf" :class="{ 'with-runs': showRuns }">
         <div class="main">
           <div class="title">
             <span class="name">{{ w.name }}</span>
@@ -44,7 +43,7 @@ const warningsOf = (w: WorkflowInfo) => (w.problems ?? []).filter((p) => p.Warni
           <ProblemList :problems="errorsOf(w).map((p) => (p.Field ? `${p.Field}: ${p.Message}` : p.Message))" />
           <WarningList :scope="`${scope}/${w.name}`" :warnings="warningsOf(w)" />
           <p class="faint mono path">{{ w.source.path }}</p>
-          <CollapsibleRoot v-if="showUsers" class="used-by faint" @click.stop>
+          <CollapsibleRoot v-if="showUsers" class="used-by faint">
             <CollapsibleTrigger v-if="w.used_by?.length" class="quiet used-by-trigger">
               <span class="chev" aria-hidden="true">▸</span>
               Used by {{ w.used_by.length }} workflow{{ w.used_by.length !== 1 ? 's' : '' }}
@@ -59,7 +58,7 @@ const warningsOf = (w: WorkflowInfo) => (w.problems ?? []).filter((p) => p.Warni
             </CollapsibleContent>
           </CollapsibleRoot>
         </div>
-        <RouterLink v-if="showRuns" class="runs" :to="{ path: '/runs', query: { project: scope, workflow: w.name } }" :aria-label="`View ${w.runs ?? 0} runs for ${w.name}`" @click.stop>{{ w.runs ?? 0 }}</RouterLink>
+        <RouterLink v-if="showRuns" class="runs" :to="{ path: '/runs', query: { project: scope, workflow: w.name } }" :aria-label="`View ${w.runs ?? 0} runs for ${w.name}`">{{ w.runs ?? 0 }}</RouterLink>
         <slot :workflow="w" />
       </div>
     </div>
@@ -76,7 +75,7 @@ const warningsOf = (w: WorkflowInfo) => (w.problems ?? []).filter((p) => p.Warni
 .with-runs,
 .runs-header {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) calc(2 * var(--control)) calc(3 * var(--control) + 2 * var(--space-2));
+  grid-template-columns: minmax(0, 1fr) calc(4 * var(--control)) calc(3 * var(--control) + 2 * var(--space-2));
 }
 .runs-header {
   padding-block: var(--space-2);
@@ -85,7 +84,7 @@ const warningsOf = (w: WorkflowInfo) => (w.problems ?? []).filter((p) => p.Warni
   font-size: var(--text-xs);
 }
 .runs {
-  text-align: right;
+  text-align: center;
   font-variant-numeric: tabular-nums;
 }
 .with-runs :deep(.row-actions) {

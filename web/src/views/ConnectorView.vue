@@ -24,7 +24,7 @@ import Pager from '../components/Pager.vue'
 import { pageSize } from '../pages'
 import RowActions from '../components/RowActions.vue'
 import Tip from '../components/Tip.vue'
-import { FlaskConical, Pencil, Trash2 } from 'lucide-vue-next'
+import { FlaskConical, Pencil, Plus, Trash2 } from 'lucide-vue-next'
 import FieldTable from '../components/FieldTable.vue'
 import { exampleFrom } from '../schema'
 import TriggerDialog from '../components/TriggerDialog.vue'
@@ -446,16 +446,20 @@ onUnmounted(() => {
       <CollapsibleRoot v-model:open="setupOpen" class="card scopes">
         <dl v-for="(s, i) in scopes" :key="s.scope" class="row scope">
           <dt>Login</dt>
-          <dd>
-            {{ credentialWords(credential, kind) }}
-            <span v-if="loginSource(s.scope, projectPath)" class="faint"> · {{ loginSource(s.scope, projectPath) }}</span>
-            <span v-if="others(s.projects).length" class="faint"> · shared with {{ others(s.projects).join(', ') }}</span>
-            <StatusBadge v-if="health?.ok" status="succeeded" :label="needsLogin(kind) ? 'Connected' : 'Working'" class="login-badge" />
-            <Tip v-else-if="health" :text="health.error">
-              <span class="login-badge"><StatusBadge status="failed" :label="needsLogin(kind) ? `Can't log in` : 'Test failed'" /></span>
+          <dd class="login">
+            <div>
+              {{ credentialWords(credential, kind) }}
+              <span v-if="loginSource(s.scope, projectPath)" class="faint"> · {{ loginSource(s.scope, projectPath) }}</span>
+              <span v-if="others(s.projects).length" class="faint"> · shared with {{ others(s.projects).join(', ') }}</span>
+              <StatusBadge v-if="health?.ok" status="succeeded" :label="needsLogin(kind) ? 'Connected' : 'Working'" class="login-badge" />
+              <Tip v-else-if="health" :text="health.error">
+                <span class="login-badge"><StatusBadge status="failed" :label="needsLogin(kind) ? `Can't log in` : 'Test failed'" /></span>
+              </Tip>
+              <StatusBadge v-else-if="checking" status="checking" label="Checking…" class="login-badge" />
+            </div>
+            <Tip v-if="i === 0 && !setupOpen" text="Edit">
+              <button class="you icon-only" aria-label="Edit login" :disabled="!form" @click="openSetup"><Pencil :size="16" aria-hidden="true" /></button>
             </Tip>
-            <StatusBadge v-else-if="checking" status="checking" label="Checking…" class="login-badge" />
-            <button v-if="i === 0 && !setupOpen" class="small change" :disabled="!form" @click="openSetup">Change</button>
           </dd>
           <dt v-if="!eventless">Polling</dt>
           <dd v-if="!eventless">
@@ -468,9 +472,11 @@ onUnmounted(() => {
         </dl>
         <dl v-if="!scopes.length" class="row scope">
           <dt>Login</dt>
-          <dd>
-            Not set up
-            <button v-if="!setupOpen" class="small change" :disabled="!form" @click="openSetup">Change</button>
+          <dd class="login">
+            <div>Not set up</div>
+            <Tip v-if="!setupOpen" text="Edit">
+              <button class="you icon-only" aria-label="Edit login" :disabled="!form" @click="openSetup"><Pencil :size="16" aria-hidden="true" /></button>
+            </Tip>
           </dd>
         </dl>
         <CollapsibleContent v-if="form && kind" class="row setup">
@@ -523,7 +529,11 @@ onUnmounted(() => {
               </span>
               <span class="faint trigger-count" :class="{ some: triggersOn(e).length }">{{ triggersOn(e).length ? `${triggersOn(e).length} ${triggersOn(e).length === 1 ? 'trigger' : 'triggers'}` : 'no triggers' }}</span>
             </CollapsibleTrigger>
-            <button class="small" :disabled="!canTrigger(e) || !projects.length" @click="add(e)">Add trigger</button>
+            <Tip :text="canTrigger(e) ? 'Add trigger' : `Triggers can't use this event yet`">
+              <span class="tip-wrap">
+                <button class="tint tint-ok icon-only" :aria-label="`Add trigger: ${e.type}`" :disabled="!canTrigger(e) || !projects.length" @click="add(e)"><Plus :size="16" aria-hidden="true" /></button>
+              </span>
+            </Tip>
           </div>
           <CollapsibleContent class="event-body">
             <h3 v-if="triggersOn(e).length || !canTrigger(e)">Triggers</h3>
@@ -558,8 +568,8 @@ onUnmounted(() => {
                   inline
                   :label="t.workflow"
                   :items="[
-                    { label: 'Edit', icon: Pencil, onSelect: () => edit(e, t) },
-                    { label: 'Test', icon: FlaskConical, onSelect: () => edit(e, t, true) },
+                    { label: 'Edit', icon: Pencil, look: 'you', onSelect: () => edit(e, t) },
+                    { label: 'Test', icon: FlaskConical, look: 'tint tint-queued', onSelect: () => edit(e, t, true) },
                     { label: 'Delete', icon: Trash2, danger: true, onSelect: () => (deleting = t) },
                   ]"
                 />
@@ -712,7 +722,16 @@ onUnmounted(() => {
 .scope dd {
   margin: 0;
 }
-.change,
+/* The Login label lines up with its value, centred by the Edit button. */
+.scope dt:first-child {
+  align-self: center;
+}
+.login {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
 .login-badge {
   margin-left: var(--space-3);
 }

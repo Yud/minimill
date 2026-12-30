@@ -321,6 +321,7 @@ button.small,
 button:disabled,
 button.positive:disabled,
 button.negative:disabled,
+button.tint:disabled,
 button.you:disabled {
   background: var(--disabled-bg);
   border-color: var(--disabled-border);
@@ -365,7 +366,36 @@ button.you:hover:not(:disabled),
   background: var(--you-bg-hover);
   color: var(--you);
 }
-/* Quiet: text only, a background on hover (toolbars, row actions). */
+/* Tinted: a row action in one of the app's hues, so it doesn't look
+   disabled. guides/gui.md says which action gets which. */
+.tint-ok {
+  --tint: var(--ok);
+  --tint-bg: var(--ok-bg);
+}
+.tint-live {
+  --tint: var(--live);
+  --tint-bg: var(--live-bg);
+}
+.tint-queued {
+  --tint: var(--queued);
+  --tint-bg: var(--queued-bg);
+}
+.tint-waiting {
+  --tint: var(--waiting);
+  --tint-bg: var(--waiting-bg);
+}
+button.tint,
+.button.tint {
+  background: var(--tint-bg);
+  border-color: color-mix(in srgb, var(--tint) 45%, var(--tint-bg));
+  color: var(--tint);
+}
+button.tint:hover:not(:disabled),
+.button.tint:hover {
+  background: color-mix(in srgb, var(--tint) 15%, var(--tint-bg));
+  color: var(--tint);
+}
+/* Quiet: text only, a background on hover (toolbars). */
 button.quiet,
 .button.quiet {
   background: transparent;
@@ -376,6 +406,15 @@ button.quiet:hover:not(:disabled),
 .button.quiet:hover {
   background: var(--hover);
   color: var(--text);
+}
+/* Row action: a square icon that keeps its role's border and colours,
+   with a tooltip and an aria-label. */
+button.icon-only,
+.button.icon-only {
+  flex: none;
+  justify-content: center;
+  width: var(--control);
+  padding: 0;
 }
 /* Icon only: square, quiet, with a tooltip and an aria-label. */
 button.icon,

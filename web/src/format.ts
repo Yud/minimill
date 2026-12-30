@@ -77,6 +77,8 @@ export function shortURL(value: string): string {
   } catch {
     return value
   }
+  // "github:acme/app#12" parses as a URL too, but isn't a link.
+  if (!/^https?:$/.test(u.protocol)) return value
   const parts = u.pathname.split('/').filter(Boolean)
   const key = parts.find((p) => /^[A-Z][A-Z0-9_]+-\d+$/.test(p))
   if (key) return key
@@ -87,12 +89,23 @@ export function shortURL(value: string): string {
 }
 
 /**
+ * A work item's key to show. One for a commit, "acme/app:main:<full sha>",
+ * becomes "main · ae8ed7e": the project is shown next to it.
+ */
+function workItemWords(key: string): string {
+  if (!/:[0-9a-f]{40}(:|$)/.test(key)) return key
+  const parts = key.split(':')
+  if (parts[0]!.includes('/')) parts.shift()
+  return parts.map((p) => (/^[0-9a-f]{40}$/.test(p) ? p.slice(0, 7) : p)).join(' · ')
+}
+
+/**
  * What the run is about: its inputs' values (a ticket key, usually), URLs
  * shortened. Empty when only the run id is available.
  */
 export function runReference(run: Run): string {
   const inputs = run.inputs ?? {}
-  for (const candidate of [inputs.title, inputs.ticket, run.work_item]) {
+  for (const candidate of [inputs.title, inputs.ticket, run.work_item && workItemWords(run.work_item)]) {
     if (typeof candidate === 'string' && candidate.trim() && !candidate.trim().includes('\n')) {
       return shortURL(candidate.trim())
     }

@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 import { api, type InboxItem, type Project, type RouteWait, type Run, type WorkflowNotice, type WorkItem } from '../api'
 import { askAboutWorkflow, fixWorkflowMessage } from '../chief'
-import { ArrowRight, ExternalLink, Inbox, SkipForward, X } from 'lucide-vue-next'
+import { ArrowRight, CircleCheck, CirclePlay, ExternalLink, History, Inbox, SkipForward, X } from 'lucide-vue-next'
 import CutText from '../components/CutText.vue'
 import Created from '../components/ResourcesCreated.vue'
 import EmptyState from '../components/EmptyState.vue'
@@ -201,7 +201,7 @@ onUnmounted(() => {
         </div>
       </div>
     </template>
-    <h2 class="you-title">Needs you <span v-if="groups.needsYou.length" class="count">{{ groups.needsYou.length }}</span><span v-else class="none">Nothing</span></h2>
+    <h2 class="you-title">Needs you <span v-if="groups.needsYou.length" class="count">{{ groups.needsYou.length }}</span></h2>
     <div v-if="groups.needsYou.length" class="card you">
       <div v-for="{ item, run } in groups.needsYou" :key="item.id" class="row item activity-row">
         <Tip :text="`Run ID: ${item.run}`">
@@ -219,18 +219,21 @@ onUnmounted(() => {
           </div>
           <Created :resources="run?.resources" :files="run?.files" />
         </div>
-        <button v-if="item.kind === 'notice' && item.body?.retry" @click.stop="retryNotice(item.id)">Retry</button>
+        <button v-if="item.kind === 'notice' && item.body?.retry" class="tint tint-live" @click.stop="retryNotice(item.id)">Retry</button>
         <Tip v-if="item.kind === 'notice' || item.kind === 'failed'" text="Dismiss">
           <button class="negative icon-only" :aria-label="`Dismiss: ${item.title}`" @click="dismissItem(item.id)"><X :size="16" aria-hidden="true" /></button>
         </Tip>
         <template v-if="item.kind === 'cleanup'">
-          <button @click.stop="answerCleanup(item.id, 'keep')">Keep</button>
+          <button class="tint tint-waiting" @click.stop="answerCleanup(item.id, 'keep')">Keep</button>
           <button class="negative" @click.stop="answerCleanup(item.id, 'delete')">Delete</button>
         </template>
         <Tip v-if="item.kind !== 'cleanup'" :text="action[item.kind]">
           <button class="you icon-only" :aria-label="`${action[item.kind]}: ${item.title}`" @click="openItem(item)"><ArrowRight :size="16" aria-hidden="true" /></button>
         </Tip>
       </div>
+    </div>
+    <div v-else class="card">
+      <EmptyState :icon="CircleCheck" text="Nothing needs you" />
     </div>
 
     <template v-if="groups.waiting.length">
@@ -251,16 +254,16 @@ onUnmounted(() => {
             <Created :resources="r.resources" :files="r.files" />
           </div>
           <Tip v-if="r.route_wait?.reason" :text="continueTip(r.route_wait)">
-            <button class="waiting-action icon-only" :aria-label="`Continue anyway: ${runLabel(r)}`" @click="continueAnyway(r.id, r.route_wait!)"><SkipForward :size="16" aria-hidden="true" /></button>
+            <button class="tint tint-waiting icon-only" :aria-label="`Continue anyway: ${runLabel(r)}`" @click="continueAnyway(r.id, r.route_wait!)"><SkipForward :size="16" aria-hidden="true" /></button>
           </Tip>
           <Tip text="Open run">
-            <RouterLink class="button waiting-action icon-only" :aria-label="`Open run: ${runLabel(r)}`" :to="`/runs/${encodeURIComponent(r.id)}`"><ArrowRight :size="16" aria-hidden="true" /></RouterLink>
+            <RouterLink class="button tint tint-waiting icon-only" :aria-label="`Open run: ${runLabel(r)}`" :to="`/runs/${encodeURIComponent(r.id)}`"><ArrowRight :size="16" aria-hidden="true" /></RouterLink>
           </Tip>
         </div>
       </div>
     </template>
 
-    <h2 class="live-title">Running <span v-if="groups.running.length" class="count">{{ groups.running.length }}</span><span v-else class="none">Nothing</span></h2>
+    <h2 class="live-title">Running <span v-if="groups.running.length" class="count">{{ groups.running.length }}</span></h2>
     <div v-if="groups.running.length" class="card live">
       <div v-for="r in groups.running" :key="r.id" class="row item activity-row">
         <StatusBadge status="running" />
@@ -278,9 +281,12 @@ onUnmounted(() => {
           <Created :resources="r.resources" :files="r.files" />
         </div>
         <Tip text="Open run">
-          <RouterLink class="button live-action icon-only" :aria-label="`Open run: ${runLabel(r)}`" :to="`/runs/${encodeURIComponent(r.id)}`"><ArrowRight :size="16" aria-hidden="true" /></RouterLink>
+          <RouterLink class="button tint tint-live icon-only" :aria-label="`Open run: ${runLabel(r)}`" :to="`/runs/${encodeURIComponent(r.id)}`"><ArrowRight :size="16" aria-hidden="true" /></RouterLink>
         </Tip>
       </div>
+    </div>
+    <div v-else class="card">
+      <EmptyState :icon="CirclePlay" text="Nothing is running" />
     </div>
 
     <template v-if="groups.queued.length">
@@ -294,7 +300,7 @@ onUnmounted(() => {
             <div class="faint">{{ r.workflow }} · {{ r.project_name || r.project }} · queued <When :at="r.created_at" :now="now" /></div>
           </div>
           <Tip text="Open run">
-            <RouterLink class="button queued-action icon-only" :aria-label="`Open run: ${runLabel(r)}`" :to="`/runs/${encodeURIComponent(r.id)}`"><ArrowRight :size="16" aria-hidden="true" /></RouterLink>
+            <RouterLink class="button tint tint-queued icon-only" :aria-label="`Open run: ${runLabel(r)}`" :to="`/runs/${encodeURIComponent(r.id)}`"><ArrowRight :size="16" aria-hidden="true" /></RouterLink>
           </Tip>
         </div>
       </div>
@@ -317,14 +323,14 @@ onUnmounted(() => {
             <Created :resources="uniqueResources(w.resources)" />
           </div>
           <Tip text="Triggers stop running on it">
-            <button @click="closeItem(w.key)">Close</button>
+            <button class="tint tint-waiting" @click="closeItem(w.key)">Close</button>
           </Tip>
         </div>
       </div>
     </template>
 
     <h2 class="done-title">
-      <span>Done in the last 24 hours <span v-if="groups.done.length" class="count">{{ groups.done.length }}</span><span v-else class="none">Nothing</span></span>
+      <span>Done in the last 24 hours <span v-if="groups.done.length" class="count">{{ groups.done.length }}</span></span>
       <RouterLink :to="{ path: '/runs', query: projectQuery }" class="all-runs">All runs</RouterLink>
     </h2>
     <Pager v-if="groups.done.length" :page="done.page" :total="groups.done.length" @update:page="goToPage">
@@ -351,6 +357,9 @@ onUnmounted(() => {
         </table>
       </div>
     </Pager>
+    <div v-else class="card">
+      <EmptyState :icon="History" text="Nothing finished in the last 24 hours" />
+    </div>
     </template>
     </TabsContent>
     </TabsRoot>
@@ -422,38 +431,6 @@ onUnmounted(() => {
 }
 .notice-link svg {
   flex: none;
-}
-.icon-only {
-  justify-content: center;
-  width: var(--control);
-  padding: 0;
-}
-.live-action {
-  color: var(--live);
-  background: var(--live-bg);
-  border-color: color-mix(in srgb, var(--live) 45%, var(--live-bg));
-}
-.live-action:hover {
-  color: var(--live);
-  background: color-mix(in srgb, var(--live) 15%, var(--live-bg));
-}
-.queued-action {
-  color: var(--queued);
-  background: var(--queued-bg);
-  border-color: color-mix(in srgb, var(--queued) 45%, var(--queued-bg));
-}
-.queued-action:hover {
-  color: var(--queued);
-  background: color-mix(in srgb, var(--queued) 15%, var(--queued-bg));
-}
-.waiting-action {
-  color: var(--waiting);
-  background: var(--waiting-bg);
-  border-color: color-mix(in srgb, var(--waiting) 45%, var(--waiting-bg));
-}
-.waiting-action:hover {
-  color: var(--waiting);
-  background: color-mix(in srgb, var(--waiting) 15%, var(--waiting-bg));
 }
 .activity-row:hover,
 .activity-row:focus-within {
@@ -533,11 +510,6 @@ onUnmounted(() => {
 .done tbody tr:focus-within td {
   background: var(--hover);
   cursor: pointer;
-}
-.none {
-  margin-left: var(--space-2);
-  font-weight: 400;
-  color: var(--muted);
 }
 .num {
   text-align: right;

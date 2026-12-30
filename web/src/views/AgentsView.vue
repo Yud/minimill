@@ -16,6 +16,7 @@ import { useImportCatalog } from '../importCatalog'
 import { toast } from '../toast'
 import PageHeader from '../components/PageHeader.vue'
 import RowActions from '../components/RowActions.vue'
+import Tip from '../components/Tip.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -105,18 +106,19 @@ onUnmounted(() => window.removeEventListener('focus', onFocus))
               <RouterLink class="button positive" :to="{ path: '/agents/new', query: { project } }">New agent</RouterLink>
             </div>
           </EmptyState>
-          <div v-for="a in agents" :key="a.name" class="row agent row-link" @click="edit(a)">
+          <div v-if="agents.length" class="row agent with-runs-on header">
+            <span>Agent</span>
+            <span class="runs-on">Runs on</span>
+          </div>
+          <div v-for="a in agents" :key="a.name" class="row agent with-runs-on">
             <div class="main">
               <div class="title">
                 <span class="name">{{ a.name }}</span>
               </div>
               <p v-if="a.description" class="desc">{{ a.description }}</p>
-              <p class="meta">
-                <span class="mono">{{ a.runs_on }}</span><span v-if="!a.runtime" class="faint"> (project default)</span><template v-if="a.model"> · <span class="mono">{{ a.model }}</span></template>
-                <template v-if="a.max_running"> · at most {{ a.max_running }} at once</template>
-                <span v-if="a.runtime_error" class="error"> · can't start: {{ a.runtime_error }}</span>
-              </p>
-              <CollapsibleRoot v-if="a.used_by.length" class="used-by faint" @click.stop>
+              <p v-if="a.max_running" class="meta">At most {{ a.max_running }} at once</p>
+              <p v-if="a.runtime_error" class="meta error">Can't start: {{ a.runtime_error }}</p>
+              <CollapsibleRoot v-if="a.used_by.length" class="used-by faint">
                 <CollapsibleTrigger class="trigger">
                   <span class="chev" aria-hidden="true">▸</span>
                   Used by {{ a.used_by.length }} workflow{{ a.used_by.length > 1 ? 's' : '' }}
@@ -134,10 +136,14 @@ onUnmounted(() => window.removeEventListener('focus', onFocus))
                 <li v-for="(p, i) in a.problems" :key="i" :class="p.Warning ? 'faint' : 'error'">{{ p.Field ? `${p.Field}: ` : '' }}{{ p.Message }}</li>
               </ul>
             </div>
+            <div class="runs-on">
+              <Tip :text="a.runtime ? 'Set on this agent' : 'The project\'s default runtime'"><span class="mono">{{ a.runs_on }}</span></Tip>
+              <div class="faint">Model: <span v-if="a.model" class="mono">{{ a.model }}</span><template v-else>default</template></div>
+            </div>
             <RowActions inline
               :label="a.name"
               :items="[
-                { label: 'Edit', icon: Pencil, onSelect: () => edit(a) },
+                { label: 'Edit', icon: Pencil, look: 'you', onSelect: () => edit(a) },
                 { label: 'Duplicate', icon: Copy, onSelect: () => duplicate(a) },
                 {
                   label: 'Delete',
@@ -202,8 +208,23 @@ onUnmounted(() => window.removeEventListener('focus', onFocus))
 }
 .agent {
   display: flex;
+  align-items: center;
   gap: var(--space-4);
   padding: var(--space-4) var(--space-5);
+}
+.with-runs-on {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) calc(6 * var(--control)) calc(3 * var(--control) + 2 * var(--space-2));
+}
+.header {
+  padding-block: var(--space-2);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.runs-on {
+  text-align: center;
+  overflow-wrap: anywhere;
 }
 .main {
   flex: 1;

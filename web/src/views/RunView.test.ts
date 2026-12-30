@@ -73,7 +73,7 @@ it('opens and highlights a History notification inside a folded round', async ()
   const w = mount(RouterView, { global: { plugins: [router], stubs: { StepDetails: true } } })
   try {
     await flushPromises()
-    await w.get('tbody button').trigger('click')
+    await w.get('tbody tr').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.fullPath).toBe('/runs/run1#inbox-12')
     expect(w.get('#step-2').element.closest('[data-state="open"]')).toBeTruthy()

@@ -137,7 +137,7 @@ it('shows run totals and expands the workflows that use a child', async () => {
 
   try {
     await flushPromises()
-    expect(w.get('.runs-header').text()).toContain('Runs')
+    expect(w.get('.runs-header').text()).toContain('Total runs')
     expect(w.get('.wf [aria-label="View 8 runs for fix"]').text()).toBe('8')
     await router.push('/workflows?project=app&tab=children')
     await flushPromises()

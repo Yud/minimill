@@ -35,11 +35,11 @@ over between entries in the same list.
 ```json
 [
   {
-    "title": "Import workflow",
-    "path": "/workflows?project=sandbox-1",
+    "title": "Import ticket-to-pr",
+    "path": "/workflows?project=sandbox-1&tab=import",
     "steps": [
-      { "action": "click", "target": { "role": "button", "name": "Import" } },
-      { "action": "wait", "target": { "role": "dialog", "name": "Import workflow" } }
+      { "action": "click", "target": { "role": "button", "name": "Import ticket-to-pr" } },
+      { "action": "wait", "target": { "role": "dialog", "name": "Import ticket-to-pr" } }
     ]
   }
 ]

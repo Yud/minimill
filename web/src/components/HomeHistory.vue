@@ -33,6 +33,7 @@ const past = computed(() => pastItems(runs.value, items.value, props.project))
 const shown = computed(() => pageOf(past.value, pageFrom(route.query.page)))
 const goToPage = (p: number) => router.replace({ query: { ...route.query, page: p > 1 ? String(p) : undefined } })
 watch(() => props.project, () => void goToPage(1))
+const to = (item: InboxItem) => `/runs/${encodeURIComponent(item.run)}#inbox-${item.id}`
 const words = (item: InboxItem) => item.body?.question ?? item.title
 </script>
 
@@ -43,19 +44,18 @@ const words = (item: InboxItem) => item.body?.question ?? item.title
       <p v-if="!past.length" class="empty">No past notifications</p>
       <table v-else class="history">
         <thead>
-          <tr><th>Time</th><th>Type</th><th class="what">Notification</th><th>Workflow · project</th><th>Result</th><th aria-label="Actions" /></tr>
+          <tr><th>Time</th><th>Type</th><th class="what">Notification</th><th>Workflow · project</th><th>Result</th></tr>
         </thead>
         <tbody>
-          <tr v-for="{ item, run } in shown.items" :key="item.id">
+          <tr v-for="{ item, run } in shown.items" :key="item.id" @click="router.push(to(item))">
             <td class="faint when"><When :at="item.created_at" /></td>
             <td><StatusBadge :status="item.kind === 'failed' ? 'failed' : 'closed'" :label="kindLabel[item.kind]" /></td>
             <td class="what">
-              <Tip :text="words(item)"><span class="clamp">{{ words(item) }}</span></Tip>
+              <Tip :text="words(item)"><RouterLink class="run-title-link clamp" :to="to(item)" @click.stop>{{ words(item) }}</RouterLink></Tip>
               <div class="faint"><CutText mono :text="run ? runLabel(run) : item.run" /></div>
             </td>
             <td>{{ run ? `${run.workflow} · ${run.project_name || run.project}` : '' }}</td>
             <td class="result"><Tip :text="closedWords(item)"><span class="clamp">{{ closedWords(item) }}</span></Tip></td>
-            <td><button class="you" @click="router.push(`/runs/${encodeURIComponent(item.run)}#inbox-${item.id}`)">Open</button></td>
           </tr>
         </tbody>
       </table>
@@ -83,6 +83,7 @@ const words = (item: InboxItem) => item.body?.question ?? item.title
 .history tbody tr:hover,
 .history tbody tr:focus-within {
   background: var(--hover);
+  cursor: pointer;
 }
 .when {
   white-space: nowrap;
