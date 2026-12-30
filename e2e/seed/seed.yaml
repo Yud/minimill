@@ -1,6 +1,7 @@
 # What `make preview` loads into a fresh Minimill, so every screen has
 # data. e2e/lib/seed.ts applies it through the API, in this order:
-# projects, settings, workflows, runs. Extend it when a changed screen
+# projects, settings, workflows, runs. Then `live` keeps runs going, except
+# with STILL=1 and in `make screenshots`. Extend it when a changed screen
 # needs more data.
 #
 # Nothing here reaches a real service. Tokens are fake env:// values,
@@ -49,17 +50,18 @@ workflows:
     files:
       workflow.yaml: |
         name: preview-checks
-        description: "Timed preview of a workflow moving through three steps."
+        description: "Preview seed: a run that stays on its second step."
         workspace: { source: new_branch }
         inputs:
           title: { type: string, required: true }
         steps:
           - id: preparing_checks
-            shell: sleep 30
+            shell: echo ready
           - id: running_tests
-            shell: sleep 120
+            shell: sleep 86400
+            timeout: 24h
           - id: checking_results
-            shell: sleep 300
+            shell: echo passed
 
   - name: seed-child
     files:
@@ -121,6 +123,46 @@ workflows:
           }
         }
 
+  # What the live loop runs: a step changes every 5 to 10 seconds.
+  - name: live-task
+    files:
+      workflow.yaml: |
+        name: live-task
+        description: "Preview seed: a ticket's work in five short steps, for the live loop."
+        inputs:
+          title: { type: string, required: true }
+          script: { type: string, required: true, description: "Commands for the fake agent, one per line" }
+          check: { type: string, default: "sleep 8", description: "The test command; failing fails the run" }
+        workspace: { source: new_branch }
+        steps:
+          - id: read_ticket
+            shell: sleep 5
+          - id: implement
+            agent: implementer
+            prompt: "{{ data(inputs.script) }}"
+            output_schema: schemas/work.json
+            creates: "{{ steps.implement.output.created }}"
+          - id: run_tests
+            shell: sh -c "$CHECK"
+            env: { CHECK: "{{ inputs.check }}" }
+          - id: review_changes
+            agent: implementer
+            prompt: |
+              say Reading the diff.
+              silent 4s
+              say The change is small and has a test.
+              silent 3s
+              call set_output {"summary": "Nothing to fix.", "created": []}
+            output_schema: schemas/work.json
+          - id: publish_preview
+            shell: sleep 5
+      schemas/work.json: |
+        {
+          "type": "object",
+          "required": ["created"],
+          "properties": { "created": { "type": "array", "items": { "type": "object" } } }
+        }
+
   # Ends with a notice (notify:), so Home and the run page show one.
   - name: seed-notice
     files:
@@ -135,6 +177,35 @@ workflows:
               title: "The design note is ready to read"
               body: "It covers the **main button** and the counter. One check failed:\n\n```\nstyle.css: contrast 3.9:1 is below 4.5:1\n```\n\nStill open:\n\n- Should the counter reset when the page reloads?\n- Does `style.css` need a dark theme?"
               link: "https://example.com/notes/main-button"
+
+  - name: seed-merged
+    files:
+      workflow.yaml: |
+        name: seed-merged
+        description: "Preview seed: ends seed-follow's wait."
+        outcomes: { merged: succeeded }
+        steps:
+          - id: done
+            end: merged
+
+  # Waits for events on its work item, as ticket-to-pr does for its PR. The
+  # work item has no link, so nothing is polled and the wait stays.
+  - name: seed-follow
+    files:
+      workflow.yaml: |
+        name: seed-follow
+        description: "Preview seed: waits for a review or a merge that never comes."
+        workspace: { source: new_branch }
+        outcomes: { merged: succeeded }
+        steps:
+          - id: follow_pr
+            route:
+              on:
+                - event: code_host.review.submitted
+                  run: seed-child
+                - event: code_host.pr.merged
+                  run: seed-merged
+              done_when: [merged]
 
 # Runs, started one at a time through the API. `script` is the fake agent's
 # prompt: each line is a command. The loader waits for `expect`; with `answer`, it first answers the
@@ -190,6 +261,27 @@ runs:
     expect: succeeded
     inputs: {}
 
+  # The agent paused with wait_for. It waits for a time, not a ticket:
+  # looking up a ticket would reach a real service.
+  - name: agent waiting for a ticket
+    project: sandbox-1
+    workflow: seed-task
+    expect: waiting_for_events
+    inputs:
+      ticket: Remember the counter
+      script: |
+        say Checking what this ticket depends on.
+        first: call wait_for {"reason": "Waiting for [SEED-12: Add a settings page](https://example.com/tickets/SEED-12)", "after": "14d"}
+        then: call set_output {"summary": "Went on without SEED-12.", "created": []}
+        remind: call set_output {"summary": "Went on without SEED-12.", "created": []}
+
+  - name: following a PR
+    project: sandbox-2
+    workflow: seed-follow
+    work_item: SEED-9
+    expect: waiting_for_events
+    inputs: {}
+
   - name: live checks
     project: sandbox-1
     workflow: preview-checks
@@ -210,3 +302,77 @@ runs:
         first: call ask_human {"title": "Should the counter reset when the page reloads?", "question": "Should the counter reset when the page reloads? The ticket doesn't say, and the test expects neither:\n\n```\nexpected 0 or 5, got undefined\n```\n\n- **Reset** is what it does now.\n- **Keep the count** needs `localStorage`.", "choices": ["Reset", "Keep the count"], "handoff": {"goal": "Decide how the counter resets", "done": "Read counter.js", "plans": "Reset: nothing to change. Keep: store the count in localStorage."}}
         then: call set_output {"summary": "Followed the answer.", "created": []}
         remind: call set_output {"summary": "Followed the answer.", "created": []}
+
+# The live loop (e2e/lib/live.ts). Each lane has one run at a time and goes
+# through its list again and again. You can answer, cancel and dismiss
+# meanwhile. Times are in seconds.
+live:
+  agents: 6
+  answer_after: 60
+  pause: 8
+  max_runs: 100 # then it waits for Enter: Home loads the newest 200 runs
+  lanes:
+    # Succeeds, and creates a resource on the way.
+    - - project: sandbox-1
+        workflow: live-task
+        inputs:
+          title: Make the main button green
+          script: |
+            say Looking at the button's styles.
+            silent 4s
+            write style.css .main-button { background: #2e7d32; color: white; }
+            say Changed the colour. Publishing a preview.
+            silent 4s
+            call set_output {"summary": "Made the main button green.", "created": [{"title": "Preview of the button", "url": "https://example.com/previews/button"}]}
+      - project: sandbox-2
+        workflow: live-task
+        inputs:
+          title: Show the counter's last change
+          script: |
+            say Adding the time of the last change.
+            silent 7s
+            call set_output {"summary": "The counter shows when it last changed.", "created": [{"title": "Design note", "url": "https://example.com/notes/last-change"}]}
+
+    # Asks a question.
+    - - project: sandbox-1
+        workflow: live-task
+        answer: Top right
+        inputs:
+          title: Add a dark mode switch
+          script: |
+            say Looking for a place for the switch.
+            silent 5s
+            first: call ask_human {"title": "Where should the dark mode switch go?", "question": "The ticket doesn't say where the switch goes.\n\n- **Top right** is easy to find.\n- **Footer** keeps the header clean.", "choices": ["Top right", "Footer"], "handoff": {"goal": "Add a dark mode switch"}}
+            silent 6s
+            call set_output {"summary": "Added the switch.", "created": []}
+
+    # Fails its tests.
+    - - project: sandbox-2
+        workflow: live-task
+        inputs:
+          title: Start the counter at one
+          script: |
+            say Changing the first value.
+            silent 6s
+            call set_output {"summary": "Started the counter at one.", "created": []}
+          check: 'sleep 7; echo "1 of 3 tests failed: the counter should start at 0" >&2; exit 1'
+
+    # Two lanes on one work item: one runs, the other is queued behind it.
+    - - project: sandbox-1
+        workflow: live-task
+        work_item: SEED-7
+        inputs:
+          title: Fix the page title
+          script: |
+            say Fixing the title.
+            silent 8s
+            call set_output {"summary": "Fixed the page title.", "created": []}
+    - - project: sandbox-1
+        workflow: live-task
+        work_item: SEED-7
+        inputs:
+          title: Fix the page description
+          script: |
+            say Fixing the description.
+            silent 8s
+            call set_output {"summary": "Fixed the page description.", "created": []}

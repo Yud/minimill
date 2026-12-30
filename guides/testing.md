@@ -15,6 +15,15 @@
   - Output goes to `e2e/out/` (git-ignored): the report, traces, screenshots of a failed stage, Minimill's log and a copy of its home.
   - `make ci` only typechecks `e2e/` and runs its unit tests.
 
+## Reviewing the GUI
+
+`make preview` starts a separate Minimill with data on every screen, and prints its address.
+
+- Runs keep starting: steps change every few seconds, one run asks a question, one fails and one is queued. A question you leave open is answered after a minute. After 100 runs it waits for Enter in the terminal.
+- `make preview STILL=1` leaves those runs out, so nothing moves by itself. `make screenshots` works this way too.
+- It shows changes in `web/src` at once. After a Go change, start it again.
+- The data is in `e2e/seed/seed.yaml`; the moving runs are under `live`.
+
 ## Taking screenshots
 
 Run `make screenshots LIST=path/to/list.json` with Playwright's Chromium installed

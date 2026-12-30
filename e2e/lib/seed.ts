@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parse } from 'yaml'
 import { localApp } from './apps.ts'
+import type { Live } from './live.ts'
 
 export const seedDir = new URL('../seed/', import.meta.url).pathname
 
@@ -18,18 +19,21 @@ export type Seed = {
     project: string
     workflow: string
     inputs?: Record<string, unknown>
+    work_item?: string
     answer?: string
-    expect: 'succeeded' | 'failed' | 'waiting' | 'running'
+    expect: 'succeeded' | 'failed' | 'waiting' | 'waiting_for_events' | 'running'
   }[]
+  /** The runs `make preview` keeps starting (live.ts). */
+  live?: Live
 }
 
 export function readSeed(file = join(seedDir, 'seed.yaml')): Seed {
   return parse(readFileSync(file, 'utf8')) as Seed
 }
 
-type API = <T>(method: string, path: string, body?: unknown) => Promise<T>
+export type API = <T>(method: string, path: string, body?: unknown) => Promise<T>
 
-function client(url: string, token: string): API {
+export function client(url: string, token: string): API {
   return async (method, path, body) => {
     const r = await fetch(url + path, {
       method,
@@ -63,9 +67,10 @@ const ended = ['succeeded', 'failed', 'aborted', 'cancelled']
  * Applies seed to the Minimill at url: puts each project's checkout in
  * workDir and adds it, imports the settings, saves the workflows in each
  * project, then starts the runs one at a time and waits for each to reach
- * its expected state. log gets a line per thing done.
+ * its expected state. log gets a line per thing done. Returns the
+ * projects' ids by name.
  */
-export async function loadSeed(seed: Seed, d: { url: string; token: string }, workDir: string, log: (s: string) => void) {
+export async function loadSeed(seed: Seed, d: { url: string; token: string }, workDir: string, log: (s: string) => void): Promise<Record<string, string>> {
   const api = client(d.url, d.token)
   const ids: Record<string, string> = {}
   for (const p of seed.projects) {
@@ -99,7 +104,7 @@ export async function loadSeed(seed: Seed, d: { url: string; token: string }, wo
   for (const r of seed.runs ?? []) {
     const project = ids[r.project]
     if (!project) throw new Error(`run "${r.name}": no project ${r.project} in the seed`)
-    const { id } = await api<{ id: string }>('POST', '/api/runs', { project, workflow: r.workflow, inputs: r.inputs })
+    const { id } = await api<{ id: string }>('POST', '/api/runs', { project, workflow: r.workflow, inputs: r.inputs, work_item: r.work_item })
     const openItem = () =>
       until(`run "${r.name}" to ask`, 60_000, async () => {
         const items = await api<Item[]>('GET', `/api/inbox?run=${id}&status=open`)
@@ -113,6 +118,12 @@ export async function loadSeed(seed: Seed, d: { url: string; token: string }, wo
     }
     if (r.expect === 'waiting') {
       await openItem()
+    } else if (r.expect === 'waiting_for_events') {
+      await until(`run "${r.name}" to wait for events`, 60_000, async () => {
+        const run = (await api<(Run & { id: string; route_wait?: unknown })[]>('GET', '/api/runs?limit=200')).find((x) => x.id === id)
+        if (run && ended.includes(run.status)) throw new Error(`run "${r.name}" ended ${run.status} before waiting: ${run.error ?? ''}`)
+        return run?.route_wait ? run : undefined
+      })
     } else if (r.expect === 'running') {
       await until(`run "${r.name}" to start`, 60_000, async () => {
         const { run } = await api<{ run: Run }>('GET', `/api/runs/${id}`)
@@ -128,4 +139,5 @@ export async function loadSeed(seed: Seed, d: { url: string; token: string }, wo
     }
     log(`run ${r.name}: ${id}`)
   }
+  return ids
 }

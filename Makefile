@@ -63,7 +63,9 @@ e2e-deps:
 # fake agent as claude-agent-acp, and runs with its own HOME (a fresh temp
 # folder, or DIR=<empty folder>) on a free port. It never touches your
 # ~/.minimill or the daemon on port 7745, and refuses your real home.
-# Prints the URL and the folder; runs until Ctrl-C or
+# Runs keep starting, so Home always has steps that change, a question, a
+# failure and a queued run; STILL=1 leaves that out. GUI changes show at
+# once. Prints the URL and the folder; runs until Ctrl-C or
 # `make preview-stop DIR=<folder>`, which also removes the folder.
 preview:
 	@node e2e/preview.ts check $(DIR)

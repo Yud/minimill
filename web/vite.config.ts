@@ -9,9 +9,14 @@ import { defineConfig } from 'vitest/config'
 // request: `make dev` restarts the daemon when Go code changes, and each
 // start makes a new token. The browser's Origin is Vite's, so it's
 // dropped: the daemon refuses commands from other origins.
+// `make preview` sets MINIMILL_DAEMON_FILE to its own daemon's file. Then
+// nothing here falls back to your real daemon.
+const previewDaemon = process.env.MINIMILL_DAEMON_FILE
+const daemonFile = previewDaemon ?? join(homedir(), '.minimill', 'daemon.json')
+
 function daemon(): { url: string; token: string } | undefined {
   try {
-    return JSON.parse(readFileSync(join(homedir(), '.minimill', 'daemon.json'), 'utf8'))
+    return JSON.parse(readFileSync(daemonFile, 'utf8'))
   } catch {
     return undefined
   }
@@ -22,8 +27,11 @@ const defaultDaemon = 'http://127.0.0.1:7745'
 
 export default defineConfig(({ command }) => {
   const serving = command === 'serve'
+  if (serving && previewDaemon && !daemon()) throw new Error(`No daemon in ${previewDaemon}`)
   return {
     plugins: [vue()],
+    // Vite allows one dev server per cache folder: each preview has its own.
+    cacheDir: process.env.MINIMILL_VITE_CACHE,
     build: { outDir: 'dist', emptyOutDir: true, sourcemap: false },
     server: {
       port: 5173,
