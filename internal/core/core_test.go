@@ -52,6 +52,12 @@ type fakeWorkspaces struct {
 	strict []bool
 	// remote is your checkout's origin remote.
 	remote string
+	// slowStop is how long a cancelled command takes to stop.
+	slowStop time.Duration
+	// running counts the commands running now; resetWhileRunning says a
+	// workspace was reset under one.
+	running           int
+	resetWhileRunning bool
 	// released are the workspaces Release deleted; releaseErr makes one
 	// fail; unpushed says what Unpushed finds, by workspace.
 	released   []string
@@ -86,7 +92,13 @@ func (w *fakeWorkspaces) Exec(ctx context.Context, ws workspace.Workspace, c wor
 	w.mu.Lock()
 	w.runs = append(w.runs, c.Script)
 	w.strict = append(w.strict, c.Strict)
+	w.running++
 	w.mu.Unlock()
+	defer func() {
+		w.mu.Lock()
+		w.running--
+		w.mu.Unlock()
+	}()
 	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", c.Script)
 	// Like the real supervisor, stop the whole process group: on Linux
 	// the shell's children would otherwise keep the output pipe open.
@@ -102,6 +114,9 @@ func (w *fakeWorkspaces) Exec(ctx context.Context, ws workspace.Workspace, c wor
 	cmd.Stdout = io.MultiWriter(&out, c.Log)
 	cmd.Stderr = cmd.Stdout
 	err := cmd.Run()
+	if ctx.Err() != nil {
+		time.Sleep(w.slowStop)
+	}
 	var ee *exec.ExitError
 	if errors.As(err, &ee) && ctx.Err() == nil {
 		res := workspace.Result{ExitCode: ee.ExitCode(), Tail: out.String()}
@@ -119,9 +134,14 @@ func (w *fakeWorkspaces) Exec(ctx context.Context, ws workspace.Workspace, c wor
 func (w *fakeWorkspaces) Commit(context.Context, workspace.Workspace, string) (string, error) {
 	return "", nil
 }
-func (w *fakeWorkspaces) Reset(context.Context, workspace.Workspace, string) error { return nil }
-func (w *fakeWorkspaces) Check(context.Context, workspace.Spec) error              { return w.checkErr }
-func (w *fakeWorkspaces) Remote(context.Context, string) (string, error)           { return w.remote, nil }
+func (w *fakeWorkspaces) Reset(context.Context, workspace.Workspace, string) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.resetWhileRunning = w.resetWhileRunning || w.running > 0
+	return nil
+}
+func (w *fakeWorkspaces) Check(context.Context, workspace.Spec) error    { return w.checkErr }
+func (w *fakeWorkspaces) Remote(context.Context, string) (string, error) { return w.remote, nil }
 func (w *fakeWorkspaces) Diff(context.Context, workspace.Workspace, string, string) (string, error) {
 	return "", nil
 }
@@ -1156,6 +1176,67 @@ func (e *env) retry(run, stepID string) {
 	e.t.Helper()
 	if err := e.core.RetryFrom(context.Background(), run, int64(e.step(run, stepID).ID)); err != nil {
 		e.t.Fatalf("retry from %s: %v\n%s", stepID, err, e.dump(run))
+	}
+}
+
+// TestRetryRightAfterCancel: a cancelled run's old execution is still
+// stopping when the run is retried. The retry waits for it: it could still
+// change the workspace, or end the run that was just reopened.
+func TestRetryRightAfterCancel(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, retryFiles)
+	e.ws.slowStop = 300 * time.Millisecond
+	run := e.startRun("ship", nil)
+	e.wait(run, store.RunFailed)
+	e.touch(run, "fixed")
+	e.retry(run, "check")
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline) && !strings.Contains(e.steps(run), "deep:running"); {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if err := e.core.CancelRun(context.Background(), run, ""); err != nil {
+		t.Fatal(err)
+	}
+	e.touch(run, "deep-fixed")
+	e.retry(run, "deep")
+	e.ws.mu.Lock()
+	early := e.ws.resetWhileRunning
+	e.ws.mu.Unlock()
+	if early {
+		t.Error("the workspace was reset while the cancelled command still ran in it")
+	}
+	if r := e.wait(run, store.RunSucceeded, store.RunFailed, store.RunCancelled); r.Status != store.RunSucceeded {
+		t.Fatalf("run: %+v\n%s", r, e.dump(run))
+	}
+}
+
+// TestRetryAfterCancelWhileWaiting: a run cancelled while it waits for your
+// answer stops waiting at once, and asks again when retried.
+func TestRetryAfterCancelWhileWaiting(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, map[string]string{"work/app/.minimill/workflows/ask/workflow.yaml": `
+name: ask
+workspace: { source: new_branch }
+steps:
+  - id: ok
+    ask_human: { message: "Go on?", choices: [yes] }
+`})
+	run := e.startRun("ask", nil)
+	first := e.openItem(run)
+	if err := e.core.CancelRun(context.Background(), run, ""); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	e.retry(run, "ok")
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("the retry took %s", d)
+	}
+	second := e.openItem(run)
+	if second.ID == first.ID {
+		t.Fatalf("the retried run shows the old question: %+v", second)
+	}
+	e.answer(second, corec.Answer{Choice: "yes"})
+	if r := e.wait(run, store.RunSucceeded, store.RunFailed, store.RunCancelled); r.Status != store.RunSucceeded {
+		t.Fatalf("run: %+v\n%s", r, e.dump(run))
 	}
 }
 

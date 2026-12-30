@@ -98,6 +98,8 @@ func (e *stepFailed) Error() string { return e.msg }
 func (e *aborted) Error() string    { return "aborted by you" }
 
 func (c *Core) runWorkflow(ctx dbos.Context, run string) (string, error) {
+	ctx, cancel := dbos.WithCancel(ctx)
+	defer c.setExecuting(run, cancel)()
 	r := &runState{c: c, ctx: ctx, run: store.RunID(run)}
 	err := r.runAll()
 	if err != nil {

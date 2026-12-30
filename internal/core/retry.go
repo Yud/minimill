@@ -79,8 +79,22 @@ func (c *Core) RetryFrom(ctx context.Context, run string, step int64) error {
 // awaitSettled waits until the engine has finished the run's workflow. The
 // Store marks a run ended from inside the workflow, a moment before the
 // engine records the workflow itself as ended, and the engine only rewinds
-// an ended workflow.
+// an ended workflow. A cancelled workflow is marked ended at once, so this
+// waits for its execution too: it could still change the workspace, or
+// record its own end on the reopened run.
 func (c *Core) awaitSettled(ctx context.Context, run string) error {
+	c.mu.Lock()
+	x := c.executing[run]
+	c.mu.Unlock()
+	if x != nil {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-x.done:
+		case <-time.After(10 * time.Second):
+			return fmt.Errorf("%w: run %s is still stopping: try again in a moment", corec.ErrInvalid, run)
+		}
+	}
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		ws, err := dbos.ListWorkflows(c.dbos, dbos.WithFilterWorkflowIDs(run))
