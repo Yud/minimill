@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 import { api, type InboxItem, type Project, type RouteWait, type Run, type WorkflowNotice, type WorkItem } from '../api'
 import { askAboutWorkflow, fixWorkflowMessage } from '../chief'
-import { ArrowRight, CircleCheck, CirclePlay, ExternalLink, History, Inbox, SkipForward, X } from 'lucide-vue-next'
+import { ArrowRight, Bell, CirclePlay, ExternalLink, History, Inbox, SkipForward, X } from 'lucide-vue-next'
 import CutText from '../components/CutText.vue'
 import Created from '../components/ResourcesCreated.vue'
 import EmptyState from '../components/EmptyState.vue'
@@ -180,7 +180,7 @@ onUnmounted(() => {
     </TabsContent>
     <TabsContent value="now" class="tab-body">
     <div v-if="loaded && allEmpty" class="card">
-      <EmptyState :icon="Inbox" :text="runs.length ? 'Nothing needs you, and nothing ran today' : 'No runs yet'" big>
+      <EmptyState :icon="Inbox" :text="runs.length ? 'No notifications, and nothing ran today' : 'No runs yet'" big>
         <RouterLink class="button positive" :to="{ path: '/start', query: projectQuery }">Start a run</RouterLink>
         <RouterLink v-if="runs.length" class="button quiet" :to="{ path: '/runs', query: projectQuery }">All runs</RouterLink>
       </EmptyState>
@@ -201,7 +201,7 @@ onUnmounted(() => {
         </div>
       </div>
     </template>
-    <h2 class="you-title">Needs you <span v-if="groups.needsYou.length" class="count">{{ groups.needsYou.length }}</span></h2>
+    <h2 class="you-title">Notifications <span v-if="groups.needsYou.length" class="count">{{ groups.needsYou.length }}</span></h2>
     <div v-if="groups.needsYou.length" class="card you">
       <div v-for="{ item, run } in groups.needsYou" :key="item.id" class="row item activity-row">
         <Tip :text="`Run ID: ${item.run}`">
@@ -233,7 +233,7 @@ onUnmounted(() => {
       </div>
     </div>
     <div v-else class="card">
-      <EmptyState :icon="CircleCheck" text="Nothing needs you" />
+      <EmptyState :icon="Bell" text="No notifications" />
     </div>
 
     <template v-if="groups.waiting.length">

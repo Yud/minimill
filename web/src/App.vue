@@ -28,7 +28,7 @@ async function checkSetup() {
   }
 }
 
-// The Needs you count in the sidebar, kept live; and how many files wait
+// The Notifications count in the sidebar, kept live; and how many files wait
 // to be accepted in the chosen project, looked at again when you come back.
 const needsYou = ref(0)
 useLive(async () => {

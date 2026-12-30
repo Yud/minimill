@@ -85,7 +85,7 @@ export async function runLive(live: Live, api: API, o: LiveOptions): Promise<voi
       try {
         await allowed()
         if (o.signal.aborted) return
-        // The lane's last failure goes, or failures would fill Needs you.
+        // The lane's last failure goes, or failures would fill Notifications.
         if (last) {
           for (const item of await openItems(last)) await api('POST', `/api/inbox/${item.id}/dismiss`).catch(() => {})
         }
