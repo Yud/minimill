@@ -43,6 +43,8 @@ One hue, one meaning:
 | Danger | `--bad`, `--negative` | Failed, errors, destructive buttons |
 | Needs you | `--you` (amber) | Needs-you badge, questions, `ask_human` |
 | Running | `--live` (teal) | Running badge, live dot, the current step |
+| Queued | `--queued` (purple) | Queued badge, Home's Queued section |
+| Waiting for events | `--waiting` (slate blue) | Waiting for events badge, Home's section of that name |
 | Highlight in muted text | `--project` (gold) | The project name in Home's Running rows, an event's trigger count on a connector's page |
 | Neutral status | `--muted` | Not reached, cancelled, skipped |
 
@@ -69,7 +71,6 @@ Use the shared component when there is one; build new widgets on Reka UI (Dialog
 | Default or your own value | `DefaultChoice`, showing the default the backend reports |
 | Confirm | `ConfirmDialog` |
 | Code and long Markdown fields | `CodeEditor` |
-| Keyboard hint | `Kbd` |
 | Markdown from tickets | `MarkdownText` |
 | Payload and Response tables | `FieldTable` |
 | A notification's title and details | `ItemText` |
@@ -104,7 +105,7 @@ Underlined tabs for page sections. A segmented control (Reka ToggleGroup) only f
 
 ### List rows
 
-- The whole row links to the item's page, with a hover background and a pointer cursor. Except Home's Running rows: only their Open button does.
+- The whole row links to the item's page, with a hover background and a pointer cursor. Except Home's Waiting for events, Running and Queued rows: only their Open button does.
 - Line 1: title (sans, `--text-base`, 500) and chips. Line 2: description. Line 3: path or meta (mono, `--text-sm`).
 - On Projects, Workflows and Agents, show row actions as icons on the right with `RowActions` in inline mode. Give each icon a tooltip and an accessible label. Ask for confirmation before removing or deleting an item. Other lists can use the More actions menu.
 
@@ -120,7 +121,7 @@ Sticky header in `--muted`, `--text-xs`, not uppercase. 40 px rows. Numbers and 
 
 ### Badges, banners, empty states
 
-- **Status badge:** `StatusBadge`, `--text-xs`, pill, icon and text: ✓ Succeeded, ✕ Failed, ● Running (pulsing), ◆ Needs you, ○ Not reached / Cancelled.
+- **Status badge:** `StatusBadge`, `--text-xs`, pill, icon and text: ✓ Succeeded, ✕ Failed, ● Running (pulsing), ◆ Needs you, ◷ Queued / Waiting for events, ○ Not reached / Cancelled.
 - **Banner:** at most one per page, at the top, with an icon, a title and an action ("Retry step", "Open settings").
 - **Notification** (a question, a failure or a notice): its title is one short, plain line. Details go in the body, which opens on click (`ItemText`): Markdown, and raw errors word for word in a code block. No details, no arrow.
 - **Empty state:** icon, one line saying what goes here, one primary action. If every section of a page is empty, show one empty state for the page.

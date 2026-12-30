@@ -116,3 +116,47 @@ it('shows the runs done in the last 24 hours 25 at a time', async () => {
   expect(w.findAll('table.done tbody tr')).toHaveLength(5)
   expect(router.currentRoute.value.query).toEqual({ page: '2' })
 })
+
+it('shows what a queued run waits for, and opens it only from Open run', async () => {
+  vi.stubGlobal('fetch', async (url: string) => Response.json(url.startsWith('/api/runs')
+    ? [{ id: 'r3', project: 'p1', workflow: 'fix-ci', status: 'queued', inputs: { title: 'Fix the title' }, waiting_for: { run: 'r2', workflow: 'ticket-to-pr', status: 'running' } }]
+    : []))
+  const { w, router } = await home()
+  const row = w.get('.card.queued .item')
+  expect(row.get('.badge').text()).toBe('Queued')
+  expect(row.text()).toContain('Waits for ticket-to-pr (running) on the same work item')
+  await row.trigger('click')
+  await flushPromises()
+  expect(router.currentRoute.value.path).toBe('/')
+  await row.get('a.queued-action').trigger('click')
+  await flushPromises()
+  expect(router.currentRoute.value.path).toBe('/runs/r3')
+})
+
+it('shows a run waiting for events, with Continue anyway only for an agent\'s wait', async () => {
+  const wait = { step: 4, work_item: '', events: [], since: '2026-12-02T10:00:00Z' }
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    if (init?.method === 'POST') {
+      posted.push(url)
+      return new Response(null, { status: 204 })
+    }
+    return Response.json(url.startsWith('/api/runs')
+      ? [
+          { id: 'r4', project: 'p1', workflow: 'ticket-to-pr', status: 'waiting', inputs: { ticket: 'APP-1' }, route_wait: { ...wait, reason: 'Waiting for APP-2: Add a login page' } },
+          { id: 'r5', project: 'p1', workflow: 'ticket-to-pr', status: 'waiting', inputs: { ticket: 'APP-3' }, route_wait: { ...wait, since: '2026-12-01T10:00:00Z', events: ['code_host.pr.merged'] } },
+        ]
+      : [])
+  })
+  const { w, router } = await home()
+  const [agent, route] = w.findAll('.card.waiting .item')
+  expect(agent!.text()).toContain('Waiting for APP-2: Add a login page')
+  expect(route!.text()).toContain('Waits for: PR merged')
+  expect(route!.find('button').exists()).toBe(false)
+  await agent!.get('button').trigger('click')
+  await flushPromises()
+  expect(posted).toEqual(['/api/runs/r4/mark-done'])
+  expect(router.currentRoute.value.path).toBe('/')
+  await route!.get('a.waiting-action').trigger('click')
+  await flushPromises()
+  expect(router.currentRoute.value.path).toBe('/runs/r5')
+})

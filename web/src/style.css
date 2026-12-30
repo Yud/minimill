@@ -38,6 +38,12 @@
   --live: #0f7a6e;
   --live-bg: #e3f3f0;
   --live-border: #b7d9d3;
+  --queued: #7b3a9e;
+  --queued-bg: #f5ebf9;
+  --queued-border: #dcc3e8;
+  --waiting: #3f5f82;
+  --waiting-bg: #e9eff6;
+  --waiting-border: #bfcfe0;
   --project: #8a6500;
   --info: #1d3f80;
   --info-bg: #eef3fc;
@@ -164,6 +170,12 @@
   --live: #5cc8b8;
   --live-bg: #14302c;
   --live-border: #29554e;
+  --queued: #d0a0ee;
+  --queued-bg: #2d1d38;
+  --queued-border: #55396a;
+  --waiting: #a5bfdd;
+  --waiting-bg: #1c2836;
+  --waiting-border: #3a5069;
   --project: #f0cf65;
   --info: #b9cdf5;
   --info-bg: #19223a;
@@ -441,11 +453,14 @@ textarea::placeholder {
 .card.live {
   border-color: var(--live-border);
 }
+.card.queued {
+  border-color: var(--queued-border);
+}
+.card.waiting {
+  border-color: var(--waiting-border);
+}
 .card.you {
   border-color: var(--you-border);
-}
-.card.dashed {
-  border-style: dashed;
 }
 .row + .row {
   border-top: 1px solid var(--border);
@@ -547,7 +562,6 @@ textarea::placeholder {
 }
 
 /* A count next to a heading or tab: a small grey pill. */
-.count-chip,
 h2 .count,
 .tab .count {
   display: inline-block;

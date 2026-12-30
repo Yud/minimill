@@ -4,14 +4,12 @@ import { useRoute, useRouter } from 'vue-router'
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 import { api, type InboxItem, type Project, type RouteWait, type Run, type WorkflowNotice, type WorkItem } from '../api'
 import { askAboutWorkflow, fixWorkflowMessage } from '../chief'
-import { Clock, Inbox, XCircle } from 'lucide-vue-next'
+import { Inbox } from 'lucide-vue-next'
 import CutText from '../components/CutText.vue'
 import Created from '../components/ResourcesCreated.vue'
 import EmptyState from '../components/EmptyState.vue'
 import HomeHistory from '../components/HomeHistory.vue'
 import ItemText from '../components/ItemText.vue'
-import Kbd from '../components/Kbd.vue'
-import RowActions from '../components/RowActions.vue'
 import Tip from '../components/Tip.vue'
 import When from '../components/When.vue'
 import PageHeader from '../components/PageHeader.vue'
@@ -28,11 +26,6 @@ import { projectID } from '../project'
 import { uniqueResources } from '../resources'
 import { useLive } from '../live'
 import { toast } from '../toast'
-
-// A link in the agent's sentence opens its page, not the run.
-const keepLinkClick = (e: MouseEvent) => {
-  if ((e.target as HTMLElement).closest('a')) e.stopPropagation()
-}
 
 const route = useRoute()
 const router = useRouter()
@@ -155,27 +148,13 @@ const goTo = (run: string) => router.push(`/runs/${encodeURIComponent(run)}`)
 function openItem(item: InboxItem) {
   return router.push({ path: `/runs/${encodeURIComponent(item.run)}`, hash: `#inbox-${item.id}` })
 }
-function next() {
-  const first = groups.value.needsYou[0]
-  if (first) openItem(first.item)
-}
-
-// ⌥N (Alt+N) jumps to the next thing that needs you, from anywhere on Home.
-function onKey(e: KeyboardEvent) {
-  if (e.altKey && e.code === 'KeyN') {
-    e.preventDefault()
-    next()
-  }
-}
 let tick: ReturnType<typeof setInterval>
 onMounted(async () => {
-  window.addEventListener('keydown', onKey)
   tick = setInterval(() => (now.value = new Date()), 30_000)
   projects.value = (await api.projects()).data
   await loadWorkItems()
 })
 onUnmounted(() => {
-  window.removeEventListener('keydown', onKey)
   clearInterval(tick)
 })
 </script>
@@ -185,9 +164,6 @@ onUnmounted(() => {
     <PageHeader title="Home">
       <template #actions>
         <SelectBox v-model="project" aria-label="Project" :options="[{ value: '', label: 'All projects' }, ...projects.map((p) => ({ value: p.id, label: p.name }))]" />
-        <button v-if="groups.needsYou.length" class="you" aria-keyshortcuts="Alt+N" @click="next">
-          Next that needs you <span class="count-chip">{{ groups.needsYou.length }}</span> <Kbd>⌥N</Kbd>
-        </button>
         <RouterLink v-if="!(loaded && allEmpty && tab === 'now')" class="button positive" :to="{ path: '/start', query: projectQuery }">Start a run</RouterLink>
       </template>
     </PageHeader>
@@ -259,26 +235,26 @@ onUnmounted(() => {
     </div>
 
     <template v-if="groups.waiting.length">
-      <h2>Waiting for events <span class="count">{{ groups.waiting.length }}</span></h2>
-      <div class="card">
-        <div v-for="r in groups.waiting" :key="r.id" class="row item row-link" @click="goTo(r.id)">
-          <Clock :size="14" class="clock" aria-hidden="true" />
+      <h2 class="waiting-title">Waiting for events <span class="count">{{ groups.waiting.length }}</span></h2>
+      <div class="card waiting">
+        <div v-for="r in groups.waiting" :key="r.id" class="row item activity-row">
+          <StatusBadge status="waiting_for_events" label="Waiting" />
           <div class="main">
             <div class="title"><CutText :text="runLabel(r)" /></div>
-            <div class="what" @click="keepLinkClick">
+            <div>
               <MarkdownText v-if="homeWaitText(r.route_wait).markdown" :text="homeWaitText(r.route_wait).text" inline />
               <template v-else>{{ homeWaitText(r.route_wait).text }}</template>
             </div>
-            <div class="faint">{{ r.workflow }} · {{ r.project_name || r.project }}<template v-if="r.current_step"> · step {{ r.current_step }}</template></div>
+            <div class="faint">
+              {{ r.workflow }} · {{ r.project_name || r.project }}<template v-if="r.current_step"> · step {{ r.current_step }}</template> ·
+              <Tip :text="fullDate(r.route_wait?.since)"><span class="tnum">waiting since {{ stamp(r.route_wait?.since, now) }}</span></Tip>
+            </div>
             <Created :resources="r.resources" :files="r.files" />
           </div>
-          <Tip :text="fullDate(r.route_wait?.since)">
-            <span class="faint tnum">Waiting since {{ stamp(r.route_wait?.since, now) }}</span>
-          </Tip>
           <Tip v-if="r.route_wait?.reason" :text="continueTip(r.route_wait)">
-            <button @click.stop="continueAnyway(r.id, r.route_wait!)">Continue anyway</button>
+            <button class="waiting-action" @click="continueAnyway(r.id, r.route_wait!)">Continue anyway</button>
           </Tip>
-          <button v-else @click.stop="goTo(r.id)">Open</button>
+          <RouterLink class="button waiting-action" :to="`/runs/${encodeURIComponent(r.id)}`">Open run</RouterLink>
         </div>
       </div>
     </template>
@@ -305,19 +281,16 @@ onUnmounted(() => {
     </div>
 
     <template v-if="groups.queued.length">
-      <h2>Queued <span class="count">{{ groups.queued.length }}</span></h2>
-      <div class="card dashed">
-        <div v-for="r in groups.queued" :key="r.id" class="row item row-link" @click="goTo(r.id)">
-          <Clock :size="14" class="clock" aria-hidden="true" />
+      <h2 class="queued-title">Queued <span class="count">{{ groups.queued.length }}</span></h2>
+      <div class="card queued">
+        <div v-for="r in groups.queued" :key="r.id" class="row item activity-row">
+          <StatusBadge status="queued" />
           <div class="main">
             <div class="title"><CutText :text="runLabel(r)" /></div>
-            <div class="faint">
-              {{ r.workflow }} · {{ r.project_name || r.project }} · queued <When :at="r.created_at" :now="now" /><template v-if="r.waiting_for">
-                · waits for {{ r.waiting_for.workflow }} ({{ readable(r.waiting_for.status).toLowerCase() }}) on the same work item</template
-              >
-            </div>
+            <div v-if="r.waiting_for">Waits for {{ r.waiting_for.workflow }} ({{ readable(r.waiting_for.status).toLowerCase() }}) on the same work item</div>
+            <div class="faint">{{ r.workflow }} · {{ r.project_name || r.project }} · queued <When :at="r.created_at" :now="now" /></div>
           </div>
-          <RowActions :label="runLabel(r)" :items="[{ label: 'Cancel run', icon: XCircle, danger: true, onSelect: () => api.cancel(r.id, 'cancelled from Home') }]" />
+          <RouterLink class="button queued-action" :to="`/runs/${encodeURIComponent(r.id)}`">Open run</RouterLink>
         </div>
       </div>
     </template>
@@ -400,6 +373,12 @@ onUnmounted(() => {
 .live-title {
   color: var(--live);
 }
+.queued-title {
+  color: var(--queued);
+}
+.waiting-title {
+  color: var(--waiting);
+}
 .item {
   display: flex;
   align-items: center;
@@ -414,11 +393,6 @@ onUnmounted(() => {
   flex: 0 0 auto;
   min-width: 92px;
   text-align: center;
-}
-.item > .live-dot,
-.item > .clock {
-  min-width: 0;
-  margin: 0 var(--space-1);
 }
 .work-item {
   display: flex;
@@ -442,6 +416,24 @@ onUnmounted(() => {
   color: var(--live);
   background: color-mix(in srgb, var(--live) 15%, var(--live-bg));
 }
+.queued-action {
+  color: var(--queued);
+  background: var(--queued-bg);
+  border-color: color-mix(in srgb, var(--queued) 45%, var(--queued-bg));
+}
+.queued-action:hover {
+  color: var(--queued);
+  background: color-mix(in srgb, var(--queued) 15%, var(--queued-bg));
+}
+.waiting-action {
+  color: var(--waiting);
+  background: var(--waiting-bg);
+  border-color: color-mix(in srgb, var(--waiting) 45%, var(--waiting-bg));
+}
+.waiting-action:hover {
+  color: var(--waiting);
+  background: color-mix(in srgb, var(--waiting) 15%, var(--waiting-bg));
+}
 .activity-row:hover,
 .activity-row:focus-within {
   background: var(--hover);
@@ -458,6 +450,7 @@ onUnmounted(() => {
 }
 /* A new step slides in, in the running colour, and settles to plain text. */
 .step {
+  width: fit-content;
   margin: 0 -2px;
   padding: 0 2px;
   border-radius: var(--radius-sm);
@@ -496,9 +489,6 @@ onUnmounted(() => {
   .step-leave-active {
     transition: none;
   }
-}
-.clock {
-  color: var(--muted);
 }
 .done {
   width: 100%;
