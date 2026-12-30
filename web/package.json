@@ -40,6 +40,7 @@
     "vue-tsc": "3.4.3"
   },
   "overrides": {
+    "@isaacs/nonrecursive-glob-match": "1.1.13",
     "glob": "15.0.12",
     "minimatch": "11.0.25"
   }
