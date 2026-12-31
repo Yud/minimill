@@ -1,4 +1,4 @@
-import { computed, ref, watch, type Ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch, type Ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, type ImportPreview, type Project } from './api'
 
@@ -28,22 +28,34 @@ export function useImportCatalog(
   const catalog = ref<ImportPreview>()
   const catalogError = ref('')
   const listing = ref(false)
-  const refreshCatalog = ref(0)
-  watch([activeTab, project, source, refreshCatalog, ready], async ([tab, destination, origin, , loaded], _, onCleanup) => {
+  let latest = 0
+  async function loadCatalog() {
+    const request = ++latest // an older answer that comes late is dropped
+    if (activeTab.value !== 'import' || !project.value || !ready.value) return
+    try {
+      const { data } = await api.previewImport(project.value, { source: source.value, kind, name: '' })
+      if (request !== latest) return
+      catalog.value = data
+      catalogError.value = ''
+    } catch (e) {
+      if (request === latest) catalogError.value = e instanceof Error ? e.message : String(e)
+    } finally {
+      if (request === latest) listing.value = false
+    }
+  }
+  watch([activeTab, project, source, ready], () => {
     catalog.value = undefined
     catalogError.value = ''
-    listing.value = tab === 'import' && !!destination
-    if (!listing.value || !loaded) return
-    let active = true
-    onCleanup(() => { active = false })
-    try {
-      const { data } = await api.previewImport(destination, { source: origin, kind, name: '' })
-      if (active) catalog.value = data
-    } catch (e) {
-      if (active) catalogError.value = e instanceof Error ? e.message : String(e)
-    } finally {
-      if (active) listing.value = false
-    }
+    listing.value = activeTab.value === 'import' && !!project.value
+    void loadCatalog()
   }, { immediate: true })
-  return { sources, source, navigateTab, catalog, catalogError, listing, refreshCatalog }
+  // Files change outside Minimill: look again when you come back. The list
+  // stays on screen meanwhile, and so does an import dialog you have open.
+  const onFocus = () => void loadCatalog()
+  onMounted(() => window.addEventListener('focus', onFocus))
+  onUnmounted(() => {
+    latest++
+    window.removeEventListener('focus', onFocus)
+  })
+  return { sources, source, navigateTab, catalog, catalogError, listing }
 }

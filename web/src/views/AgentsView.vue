@@ -113,7 +113,7 @@ onUnmounted(() => window.removeEventListener('focus', onFocus))
         <div v-if="loaded || (projectsLoaded && !project)" class="card list">
           <EmptyState v-if="!agents.length" :icon="Bot" text="No agents for this project">
             <div v-if="project" class="actions">
-              <button @click="navigateTab('import')">Import</button>
+              <button class="positive" @click="navigateTab('import')">Import agent</button>
               <RouterLink class="button positive" :to="{ path: '/agents/new', query: { project } }">New agent</RouterLink>
             </div>
           </EmptyState>
