@@ -390,7 +390,7 @@ func (s *Server) canPickFolder(w http.ResponseWriter, r *http.Request) {
 // pickFolder shows the folder dialog on your screen, for adding a project.
 func (s *Server) pickFolder(w http.ResponseWriter, r *http.Request) {
 	if s.o.PickFolder == nil {
-		writeError(w, http.StatusNotImplemented, "this Minimill can't show a folder dialog: type the path")
+		writeError(w, http.StatusNotImplemented, "Sorry, no folder picker available. Please type the path instead.")
 		return
 	}
 	path, err := s.o.PickFolder(r.Context())
