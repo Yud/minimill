@@ -999,6 +999,8 @@ export const api = {
     }),
   addProject: (path: string, name?: string) => call<Project>('POST', '/api/projects', { path, name: name || undefined }),
   removeProject: (project: string) => call<void>('DELETE', p(project)),
+  /** Whether pickFolder can show a dialog where Minimill runs. */
+  canPickFolder: () => call<{ available: boolean }>('GET', '/api/pick-folder'),
   /** Shows the folder dialog on your screen; path is empty if you cancel. */
   pickFolder: () => call<{ path: string; cancelled: boolean }>('POST', '/api/pick-folder', {}),
   projectSettings: (project: string) => call<ProjectSettings>('GET', `${p(project)}/settings`),

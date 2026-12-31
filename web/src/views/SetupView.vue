@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { projectName } from '../project'
+import { projectName, setCurrentProject } from '../project'
 // Setup: a project, the agent runtime it runs,
 // who its commits come from and how its tests run, and optionally the
 // connectors its workflows use. Everything here is also on the Settings
@@ -61,8 +61,8 @@ const connectorsSaved = ref(false)
 const offerImport = ref(false)
 
 const steps = [
-  { step: 1, title: 'Project', description: 'A checkout to work on' },
-  { step: 2, title: 'Agent', description: 'Which runtime runs agents' },
+  { step: 1, title: 'Project', description: 'The repo to work on' },
+  { step: 2, title: 'Agent', description: 'The coding agent to use' },
   { step: 3, title: 'Repo', description: 'Commits and tests' },
   { step: 4, title: 'Connectors', description: 'Optional: tickets and PRs' },
 ]
@@ -178,9 +178,22 @@ function skip() {
   void router.push('/')
 }
 
+/** The project added during this setup. Choosing a different one replaces it. */
+const addedHere = ref('')
+
 async function added(p: Project) {
-  projects.value = (await api.projects()).data
+  const before = addedHere.value
+  addedHere.value = p.id
+  error.value = undefined
+  try {
+    if (before && before !== p.id) await api.removeProject(before)
+    projects.value = (await api.projects()).data
+  } catch (e) {
+    fail(e)
+    return
+  }
   project.value = p.id
+  setCurrentProject(p.id)
   await toAgent()
 }
 
@@ -219,11 +232,7 @@ async function init() {
 
 <template>
   <div class="page narrow">
-    <PageHeader :title="route.query.project ? `Set up ${projectName(String(route.query.project), projects)}` : 'Set up Minimill'">
-      <template #actions>
-        <button class="quiet" @click="skip">Skip for now</button>
-      </template>
-    </PageHeader>
+    <PageHeader :title="route.query.project ? `Set up ${projectName(project || String(route.query.project), projects)}` : 'Set up Minimill'" />
 
     <StepperRoot v-model="step" linear class="stepper">
       <StepperItem v-for="(s, i) in steps" :key="s.step" :step="s.step" class="item" :class="{ last: i === steps.length - 1 }" :disabled="s.step > step">
@@ -239,9 +248,13 @@ async function init() {
     </StepperRoot>
 
     <section v-if="step === 1" class="card pad">
-      <h2 class="first">Which checkout should Minimill work on?</h2>
-      <p class="muted">A git checkout of a repo. Minimill never changes it: runs work in clones of it, and push branches for you to review.</p>
-      <RadioGroupRoot v-if="usable.length" v-model="project" class="choices">
+      <h2 class="first">Which project should Minimill work on?</h2>
+      <p class="muted">Add the folder of a git repo. Minimill works in its own copy of it, so your code stays as it is.</p>
+      <p v-if="usable.length === 1" class="picked">
+        <strong>{{ usable[0]!.name }}</strong>
+        <span class="faint mono path">{{ usable[0]!.path }}</span>
+      </p>
+      <RadioGroupRoot v-else-if="usable.length" v-model="project" class="choices">
         <RadioGroupItem v-for="p in usable" :key="p.id" :value="p.id" class="choice">
           <span class="radio"><RadioGroupIndicator class="dot" /></span>
           <span>
@@ -251,8 +264,9 @@ async function init() {
         </RadioGroupItem>
       </RadioGroupRoot>
       <div class="actions">
-        <button :class="usable.length ? '' : 'positive'" @click="adding = true">{{ usable.length ? 'Add another project' : 'Add a project' }}</button>
+        <button :class="usable.length ? '' : 'positive'" @click="adding = true">{{ usable.length ? 'Choose a different project' : 'Add a project' }}</button>
         <span class="spacer" />
+        <button @click="skip">Skip for now</button>
         <button v-if="usable.length" class="positive" :disabled="!project || busy" @click="toAgent">Next</button>
       </div>
     </section>
@@ -275,6 +289,7 @@ async function init() {
       <div class="actions">
         <button @click="step = 1">Back</button>
         <span class="spacer" />
+        <button @click="skip">Skip for now</button>
         <button class="positive" :disabled="!runtime || !!chosen?.error || busy" @click="toRepo">Next</button>
       </div>
     </section>
@@ -318,6 +333,7 @@ async function init() {
       <div class="actions">
         <button @click="step = 2">Back</button>
         <span class="spacer" />
+        <button @click="skip">Skip for now</button>
         <button class="positive" :disabled="identityMissing || !!invalid.gitEmail || busy" @click="toConnectors">Next</button>
       </div>
     </section>
@@ -369,7 +385,7 @@ async function init() {
       <li v-for="(p, i) in problems" :key="i" class="error">{{ p.Field ? `${p.Field}: ` : '' }}{{ p.Message }}</li>
     </ul>
 
-    <AddProjectDialog v-model:open="adding" @added="added" />
+    <AddProjectDialog v-model:open="adding" :different="usable.length > 0" skippable @added="added" @skip="skip" />
   </div>
 </template>
 
@@ -459,6 +475,9 @@ h2.first {
   letter-spacing: normal;
   font-size: var(--text-md);
   color: var(--text);
+}
+.picked {
+  margin: var(--space-4) 0;
 }
 .choices {
   display: flex;

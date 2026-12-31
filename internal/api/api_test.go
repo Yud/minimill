@@ -363,7 +363,7 @@ func (fakeConfig) AddProject(name, path string) (configc.Project, error) {
 	case path == "/work/app":
 		return configc.Project{}, fmt.Errorf("%s: %w as project app", path, configc.ErrExists)
 	case path == "/work/notrepo":
-		return configc.Project{}, configc.Problems{{Field: "path", Message: "/work/notrepo isn't a git checkout"}}
+		return configc.Project{}, configc.Problems{{Field: "path", Message: "/work/notrepo isn't a git repo"}}
 	}
 	if name == "" {
 		name = filepath.Base(path)
@@ -1095,7 +1095,7 @@ func TestProjectsAndSetup(t *testing.T) {
 		t.Errorf("add an existing one: %d", res.StatusCode)
 	}
 	res = e.do("POST", "/api/projects", `{"path":"/work/notrepo"}`)
-	if b := readBody(t, res); res.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(b, "git checkout") {
+	if b := readBody(t, res); res.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(b, "git repo") {
 		t.Errorf("add a folder that isn't a checkout: %d %s", res.StatusCode, b)
 	}
 	if res := e.do("POST", "/api/projects", `{}`); res.StatusCode != http.StatusBadRequest {
@@ -1204,6 +1204,26 @@ func TestSecretsAndTests(t *testing.T) {
 	}
 	if b := readBody(t, e.do("POST", "/api/pick-folder", "{}")); strings.TrimSpace(b) != `{"cancelled":false,"path":"/work/picked"}` {
 		t.Errorf("pick folder: %s", b)
+	}
+	if b := readBody(t, e.do("GET", "/api/pick-folder", "")); strings.TrimSpace(b) != `{"available":true}` {
+		t.Errorf("can pick a folder: %s", b)
+	}
+}
+
+// Where there's no folder dialog, such as on Linux, the GUI is told before
+// it offers one.
+func TestNoFolderDialog(t *testing.T) {
+	s, err := api.New(api.Options{Core: &fakeCore{}, Read: &fakeRead{}, Artifacts: dirArtifacts{root: t.TempDir()}, Config: fakeConfig{}, Token: token})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest("GET", "/api/pick-folder", nil)
+	r.Host = "127.0.0.1"
+	r.Header.Set("Authorization", "Bearer "+token)
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, r)
+	if strings.TrimSpace(w.Body.String()) != `{"available":false}` {
+		t.Errorf("can pick a folder: %d %s", w.Code, w.Body)
 	}
 }
 

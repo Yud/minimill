@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -152,6 +153,9 @@ func (r *Registry) addProject(name, path string) (contract.Project, error) {
 	}
 	if err := checkProjectName(name); err != nil {
 		return contract.Project{}, err
+	}
+	if _, err := os.Stat(clean); errors.Is(err, os.ErrNotExist) {
+		return contract.Project{}, bad("path", "%s doesn't exist", clean)
 	}
 	if why := r.broken(clean); why != "" {
 		return contract.Project{}, bad("path", "%s", why)
