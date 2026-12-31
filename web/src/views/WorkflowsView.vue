@@ -46,7 +46,7 @@ const activeTab = computed(() => {
   const tab = route.query.tab
   return tab === 'main' || tab === 'children' || tab === 'import' ? tab : fallbackTab
 })
-const { sources, source, navigateTab, catalog, catalogError, listing, refreshCatalog } =
+const { sources, source, navigateTab, catalog, catalogError, listing } =
   useImportCatalog('workflow', project, projects, projectsLoaded, activeTab)
 function selectTab(tab: string | number) {
   if (tab === 'main' || tab === 'children') view.value.tab = tab
@@ -166,7 +166,6 @@ onUnmounted(() => window.removeEventListener('focus', onFocus))
   <div class="page">
     <PageHeader title="Workflows" :project="project ? projectName(project) : undefined">
       <template #actions>
-        <button @click="activeTab === 'import' ? refreshCatalog++ : load()">Refresh</button>
         <RouterLink v-if="project && !empty && activeTab !== 'import'" class="button positive" :to="{ path: '/workflows/new', query: { project } }">New workflow</RouterLink>
       </template>
     </PageHeader>
@@ -196,7 +195,7 @@ onUnmounted(() => window.removeEventListener('focus', onFocus))
       </TabsList>
       <EmptyState v-if="empty && activeTab !== 'import'" class="card" :icon="Workflow" text="No workflows for this project.">
         <div v-if="project" class="actions">
-          <button @click="selectTab('import')">Import</button>
+          <button class="positive" @click="selectTab('import')">Import workflow</button>
           <RouterLink class="button positive" :to="{ path: '/workflows/new', query: { project } }">New workflow</RouterLink>
         </div>
       </EmptyState>

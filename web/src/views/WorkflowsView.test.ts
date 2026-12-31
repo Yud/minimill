@@ -12,6 +12,7 @@ afterEach(() => {
 
 it('browses one source at a time and reconfirms an import after a conflict', async () => {
   const applies: ImportRequest[] = []
+  let description = 'Fix a ticket'
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     if (url === '/api/projects') return Response.json([
       { id: 'z', name: 'Zebra' }, { id: 'app', name: 'Current project' }, { id: 'a', name: 'Apple' },
@@ -24,7 +25,7 @@ it('browses one source at a time and reconfirms an import after a conflict', asy
     }
     const source = { origin: req.source === 'builtin' ? 'builtin' : 'project', path: 'workflows' }
     if (!req.name) return Response.json({ workflows: req.source === 'builtin' ? [
-      { name: 'fix', description: 'Fix a ticket', startable: true, source, problems: [{ Message: 'Needs an agent' }] },
+      { name: 'fix', description, startable: true, source, problems: [{ Message: 'Needs an agent' }] },
       { name: 'check', description: 'Check the result', startable: false, source },
     ] : [{ name: 'review', startable: true, source }] })
     return Response.json({
@@ -91,6 +92,13 @@ it('browses one source at a time and reconfirms an import after a conflict', asy
     expect(w.find('.dialog pre').exists()).toBe(false)
     const confirm = () => w.get('.dialog .actions button:last-child')
     expect(confirm().text()).toBe('Import')
+
+    // Coming back to the window updates the list, and keeps the dialog open.
+    description = 'Changed in an editor'
+    window.dispatchEvent(new Event('focus'))
+    expect(w.text()).not.toContain('Loading…')
+    await vi.waitFor(() => expect(w.get('.wf').text()).toContain('Changed in an editor'))
+    expect(w.find('.dialog').exists()).toBe(true)
 
     await w.get('.dialog input').setValue('fix')
     await vi.waitFor(() => expect(w.get('.dialog').text()).toContain('already in this project'))
