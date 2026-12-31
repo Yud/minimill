@@ -10,6 +10,10 @@
 # installs with install.sh. Ctrl-C stops it and removes the container or the
 # temporary home folder. The GUI link holds a login token: it is only printed.
 #
+# The container gets this checkout at /projects/minimill, to add as a project.
+# It is the real folder, except .minimill: that starts empty, as in a new
+# project, and what Minimill writes there is gone when the container stops.
+#
 # REPO overrides the repository (default Yud/minimill).
 set -euo pipefail
 
@@ -90,11 +94,13 @@ else
     'RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git socat && rm -rf /var/lib/apt/lists/*' |
     docker build -q -t "$image" - >/dev/null
   # Minimill only accepts localhost, so socat forwards the container's port to it.
-  # The port is published on 127.0.0.1 only. No env, tokens or folders go in.
+  # The port is published on 127.0.0.1 only. No environment variables or logins
+  # go in. The only folder of yours is this checkout, as a project to try.
   container=1
   docker run -d --name "$name" --cap-drop ALL --security-opt no-new-privileges \
     -p 127.0.0.1::7746 \
-    -v "$work:/rel:ro" -v "$here/install.sh:/install.sh:ro" \
+    -v "$work:/rel:ro" -v "$here/install.sh:/install.sh:ro" -v "$here:/projects/minimill" \
+    --tmpfs /projects/minimill/.minimill \
     -e MINIMILL_BASE_URL=file:///rel -e MINIMILL_INSTALL_DIR=/usr/local/bin \
     "$image" sh -c 'sh /install.sh "$0" && { socat TCP-LISTEN:7746,fork,reuseaddr TCP:127.0.0.1:7745 & exec minimill start --no-ui; }' "$version" >/dev/null
   token=
@@ -109,6 +115,7 @@ else
   port=$(docker port "$name" 7746/tcp | sed -n 's/.*:\([0-9]*\)$/\1/p' | head -n 1)
   echo
   echo "Open: http://127.0.0.1:$port/?token=$token"
+  echo "Project to add: /projects/minimill (this checkout, with an empty .minimill)"
 fi
 
 echo "Stop it with Ctrl-C."

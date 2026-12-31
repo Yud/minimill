@@ -216,6 +216,7 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/projects/{project}/base-rule/test", s.testBaseRule)
 	m.HandleFunc("POST /api/runtimes/{runtime}/test", s.testRuntime)
 	m.HandleFunc("GET /api/runtimes/{runtime}/models", s.runtimeModels)
+	m.HandleFunc("GET /api/pick-folder", s.canPickFolder)
 	m.HandleFunc("POST /api/pick-folder", s.pickFolder)
 	m.HandleFunc("POST /api/projects/{project}/settings/import", s.importProjectSettings)
 	m.HandleFunc("GET /api/projects/{project}/workflows", s.workflows)

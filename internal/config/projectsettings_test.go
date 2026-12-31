@@ -183,6 +183,12 @@ func TestAddAndRemoveProjects(t *testing.T) {
 	if _, err := f.reg.AddProject("", string(f.path("work/notrepo"))); !errors.As(err, &ps) || ps[0].Field != "path" {
 		t.Errorf("not a checkout: %v", err)
 	}
+	if !strings.Contains(ps.Error(), "isn't a git repo") {
+		t.Errorf("not a repo: %v", ps)
+	}
+	if _, err := f.reg.AddProject("", string(f.path("work/nowhere"))); !errors.As(err, &ps) || !strings.HasSuffix(ps[0].Message, "nowhere doesn't exist") {
+		t.Errorf("a folder that doesn't exist: %v", err)
+	}
 	if _, err := f.reg.AddProject("bad name", string(f.path("work/b"))); !errors.As(err, &ps) || ps[0].Field != "name" {
 		t.Errorf("bad name: %v", err)
 	}

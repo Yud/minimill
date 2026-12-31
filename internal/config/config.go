@@ -610,7 +610,7 @@ func (r *Registry) broken(repo string) string {
 	case !info.IsDir():
 		return fmt.Sprintf("%s isn't a folder", repo)
 	case !r.opts.IsRepo(repo):
-		return fmt.Sprintf("%s isn't a git checkout", repo)
+		return fmt.Sprintf("%s isn't a git repo: it has no .git folder", repo)
 	}
 	return ""
 }

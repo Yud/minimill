@@ -61,7 +61,7 @@ The command tries the remaining entries and exits with an error if any failed.
 - `make try-release VERSION=0.1.0` starts that release, draft or published, in a fresh Linux container (needs Docker and a `gh` login) and prints the address to open. Run it before you approve a release. Don't run it in a Minimill run.
 - `MAC=1` starts the Mac binary on your Mac instead, with a new empty home folder and a free port. The Mac version isn't a sandbox: it runs as you and can read your files. It starts without your environment variables.
 - It stops if a checksum or an attestation is wrong. Ctrl-C stops it and removes the container or the temporary folder.
-- The GUI is only reachable from `127.0.0.1`. The container gets no tokens or folders; your `gh` login is used only outside it, to download. The link holds a login token, so it's only printed, never saved.
+- The GUI is only reachable from `127.0.0.1`. The container gets this checkout at `/projects/minimill`, to add as a project. It is the real folder, with its untracked files, except `.minimill`: that starts empty, as in a new project, and what Minimill writes there is gone when the container stops. It gets none of your environment variables or logins; your `gh` login is used only outside it, to download. The link holds a login token, so it's only printed, never saved.
 
 ## Writing tests
 

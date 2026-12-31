@@ -89,8 +89,9 @@ if [ "$got" != "$want" ]; then
 fi
 
 # Unpack, then replace the old install in one step.
+# -o: as root, tar would otherwise keep the owner from the build machine.
 mkdir "$tmp/unpacked"
-tar -xzf "$tmp/$asset" -C "$tmp/unpacked" minimill ||
+tar -xzof "$tmp/$asset" -C "$tmp/unpacked" minimill ||
   fail "could not unpack $asset"
 chmod 755 "$tmp/unpacked/minimill"
 mkdir -p "$install_dir" || fail "could not create $install_dir"

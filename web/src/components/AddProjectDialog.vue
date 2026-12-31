@@ -1,18 +1,32 @@
 <script setup lang="ts">
-// Adding a project: your checkout's folder, chosen in the macOS folder
-// dialog or typed, and a name. On Reka UI's Dialog.
+// Adding a project: your repo's folder, typed or, where Minimill can show
+// one, chosen in a folder dialog, and a name. On Reka UI's Dialog.
 import { DialogClose, DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
-import { ref, watch } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import { api, ApiError, type Project } from '../api'
 
 const open = defineModel<boolean>('open', { required: true })
-const emit = defineEmits<{ added: [project: Project] }>()
+const props = defineProps<{
+  /** It chooses another project than the one you have. */
+  different?: boolean
+  /** Offers Skip for now, during setup. */
+  skippable?: boolean
+}>()
+const emit = defineEmits<{ added: [project: Project]; skip: [] }>()
 
 const path = ref('')
 const name = ref('')
 const error = ref<string>()
 const busy = ref(false)
-const canPick = ref(true)
+const canPick = ref(false)
+
+onMounted(async () => {
+  try {
+    canPick.value = (await api.canPickFolder()).data.available
+  } catch {
+    // no Choose button: you can still type the path
+  }
+})
 
 watch(open, (o) => {
   if (!o) return
@@ -26,7 +40,6 @@ async function pick() {
     const r = (await api.pickFolder()).data
     if (!r.cancelled) path.value = r.path
   } catch (e) {
-    if (e instanceof ApiError && e.status === 501) canPick.value = false
     error.value = e instanceof Error ? e.message : String(e)
   }
 }
@@ -53,15 +66,16 @@ const folderName = (p: string) => p.replace(/\/+$/, '').split('/').pop() ?? ''
     <DialogPortal>
       <DialogOverlay class="overlay" />
       <DialogContent class="dialog">
-        <DialogTitle class="title">Add a project</DialogTitle>
+        <DialogTitle class="title">{{ props.different ? 'Choose a different project' : 'Add a project' }}</DialogTitle>
         <DialogDescription as="div" class="body">
-          <p class="faint">A git checkout Minimill works on. Minimill never changes your checkout: runs work in clones of it.</p>
+          <p class="faint">Minimill works in its own copy of your repo, so your code stays as it is.</p>
           <label class="field">
             <span>Folder</span>
             <span class="pathrow">
               <input v-model="path" class="mono" aria-label="Folder" @keydown.enter="add" />
               <button v-if="canPick" type="button" @click="pick">Choose…</button>
             </span>
+            <small class="faint">The full path of a git repo, e.g. /home/you/code/my-app</small>
           </label>
           <label class="field">
             <span>Name <small class="faint">optional</small></span>
@@ -74,7 +88,8 @@ const folderName = (p: string) => p.replace(/\/+$/, '').split('/').pop() ?? ''
           <DialogClose as-child>
             <button :disabled="busy">Cancel</button>
           </DialogClose>
-          <button class="positive" :disabled="busy || !path.trim()" @click="add">{{ busy ? 'Adding…' : 'Add project' }}</button>
+          <button v-if="props.skippable" :disabled="busy" @click="emit('skip')">Skip for now</button>
+          <button class="positive" :disabled="busy || !path.trim()" @click="add">{{ busy ? 'Adding…' : props.different ? 'Use this project' : 'Add project' }}</button>
         </div>
       </DialogContent>
     </DialogPortal>
