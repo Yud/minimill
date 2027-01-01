@@ -75,7 +75,7 @@ const warningsOf = (w: WorkflowInfo) => (w.problems ?? []).filter((p) => p.Warni
 .with-runs,
 .runs-header {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) calc(4 * var(--control)) calc(3 * var(--control) + 2 * var(--space-2));
+  grid-template-columns: minmax(0, 1fr) calc(4 * var(--control)) calc(4 * var(--control) + 3 * var(--space-2));
 }
 .runs-header {
   padding-block: var(--space-2);

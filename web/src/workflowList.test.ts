@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Origin, WorkflowInfo } from './api'
-import { defaultView, loadView, saveView, tabItems } from './workflowList'
+import { childrenOf, defaultView, loadView, saveView, tabItems } from './workflowList'
 
 const wf = (name: string, origin: Origin, startable: boolean): WorkflowInfo => ({ name, startable, source: { origin, path: `/x/${name}` } })
 
@@ -46,5 +46,23 @@ describe('loadView and saveView', () => {
     const s = store()
     s.setItem('minimill.workflows.view', '{"tab":"nope","builtin":"no"')
     expect(loadView(s)).toEqual(defaultView())
+  })
+})
+
+describe('childrenOf', () => {
+  const wf = (name: string, used_by: string[] = [], startable = false): WorkflowInfo => ({ name, startable, used_by, source: { origin: 'project', path: name } })
+  it('finds children at every level, apart from those something else uses', () => {
+    const all = [
+      wf('ship', [], true), wf('review', [], true),
+      wf('build', ['ship']), wf('test', ['build']),
+      // review uses lint, so lint stays, and so does what lint runs.
+      wf('lint', ['ship', 'review']), wf('format', ['lint', 'build']),
+      wf('other', ['review']),
+    ]
+    expect(childrenOf(all, 'ship')).toEqual({ own: ['build', 'test'], shared: ['format', 'lint'] })
+    expect(childrenOf(all, 'test')).toEqual({ own: [], shared: [] })
+  })
+  it('leaves out workflows you can start yourself', () => {
+    expect(childrenOf([wf('ship', [], true), wf('deploy', ['ship'], true)], 'ship').own).toEqual([])
   })
 })

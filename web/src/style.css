@@ -502,6 +502,35 @@ textarea::placeholder {
 .card.you {
   border-color: var(--you-border);
 }
+/* A list's filters, and the search box in them. */
+.filters {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+.search {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  padding: 0 var(--space-2);
+  background: var(--surface);
+  flex: 0 1 280px;
+}
+.search input {
+  border: none;
+  box-shadow: none;
+  padding: var(--space-2) 0;
+  flex: 1;
+  min-width: 0;
+  outline: none;
+}
+.search:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-ring);
+}
 .row + .row {
   border-top: 1px solid var(--border);
 }
