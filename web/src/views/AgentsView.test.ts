@@ -12,14 +12,17 @@ afterEach(() => {
 
 it('lists agents by source and only overwrites when confirmed', async () => {
   const applies: ImportRequest[] = []
+  const agents: object[] = []
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     if (url === '/api/projects') return Response.json([
       { id: 'z', name: 'Zebra' }, { id: 'app', name: 'Current project' }, { id: 'a', name: 'Apple' },
     ])
+    if (url.endsWith('/agents')) return Response.json(agents)
     if (!init?.body) return Response.json([])
     const req: ImportRequest = JSON.parse(String(init.body))
     if (url.endsWith('/imports')) {
       applies.push(req)
+      agents.splice(0, 1, { name: req.targets!['agent:reviewer'], used_by: [], source: { origin: 'project', path: 'agents' } })
       return Response.json({})
     }
     if (!req.name) return Response.json({ agents: req.source === 'builtin' ? [
@@ -56,8 +59,7 @@ it('lists agents by source and only overwrites when confirmed', async () => {
 
   try {
     await flushPromises()
-    expect(w.findAll('[role="tab"]').map((tab) => tab.text())).toEqual(['Agents', 'Import'])
-    await w.get('.tabs-root .actions button').trigger('click')
+    await w.get('.list .actions button').trigger('click')
     await vi.waitFor(() => expect(w.get('.import-list').text()).toContain('developer'))
     expect(w.findAll('option').map((o) => o.text())).toEqual(['Built-in', 'Apple', 'Zebra'])
     expect(w.get('.import-list').text()).toContain('Makes changes')
@@ -68,14 +70,13 @@ it('lists agents by source and only overwrites when confirmed', async () => {
     await w.get('select[aria-label="Source"]').setValue('a')
     await vi.waitFor(() => expect(w.get('.import-list').text()).toContain('reviewer'))
     expect(w.get('.import-list').text()).not.toContain('developer')
-    expect(router.currentRoute.value.query).toMatchObject({ tab: 'import', source: 'a' })
 
-    const confirm = () => w.get('.dialog .actions button:last-child')
+    const confirm = () => w.get('.import-dialog .actions button:last-child')
     await w.get('.import-list button').trigger('click')
     await vi.waitFor(() => expect(confirm().text()).toBe('Overwrite'))
-    expect(w.get('.dialog').text()).toContain('Used by review, triage.')
+    expect(w.get('.import-dialog').text()).toContain('Used by review, triage.')
     expect(applies).toHaveLength(0)
-    await w.get('.dialog input').setValue('reviewer-copy')
+    await w.get('.import-dialog input').setValue('reviewer-copy')
     await vi.waitFor(() => expect(confirm().attributes('disabled')).toBeUndefined())
     expect(confirm().text()).toBe('Import')
     await confirm().trigger('click')
@@ -85,14 +86,21 @@ it('lists agents by source and only overwrites when confirmed', async () => {
       targets: { 'agent:reviewer': 'reviewer-copy' }, source_hashes: { 'agent:reviewer': 'source-v1' },
     })
     expect(toasts.value.at(-1)?.text).toBe('Imported reviewer-copy')
+    // Back on the project's own list, with the import closed.
+    expect(w.find('.import-list').exists()).toBe(false)
+    expect(w.findAll('.row-actions button').map((b) => b.attributes('aria-label')))
+      .toEqual(['Edit reviewer-copy', 'Duplicate reviewer-copy', 'Delete reviewer-copy'])
 
+    await w.findAll('button').find((b) => b.text() === 'Import agent')!.trigger('click')
+    await vi.waitFor(() => expect(w.get('.import-list').text()).toContain('developer'))
+    await w.get('select[aria-label="Source"]').setValue('a')
+    await vi.waitFor(() => expect(w.get('.import-list').text()).toContain('reviewer'))
     await w.get('.import-list button').trigger('click')
     await vi.waitFor(() => expect(confirm().text()).toBe('Overwrite'))
     await confirm().trigger('click')
     await flushPromises()
     expect(applies[1]?.overwrite).toEqual({ 'agent:reviewer': 'taken' })
     expect(toasts.value.at(-1)?.text).toBe('Imported reviewer')
-    expect(router.currentRoute.value.query).toMatchObject({ tab: 'import', source: 'a' })
   } finally {
     w.unmount()
   }
