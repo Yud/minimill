@@ -52,8 +52,8 @@ async function doDelete() {
 </script>
 
 <template>
-  <ConfirmDialog v-model:open="open" :title="`Are you sure you want to delete ${doc?.name}?`" confirm-label="Delete" cancel-label="Cancel" danger :action="doDelete">
-    <p v-if="users.length">It can't be deleted while other workflows use it: {{ users.join(', ') }}.</p>
+  <ConfirmDialog v-model:open="open" :title="users.length ? `${doc?.name} can't be deleted` : `Are you sure you want to delete ${doc?.name}?`" :blocked="users.length > 0" confirm-label="Delete" cancel-label="Cancel" danger :action="doDelete">
+    <p v-if="users.length">Used by {{ users.join(', ') }}. Change {{ users.length > 1 ? 'those workflows' : 'that workflow' }} first.</p>
     <ChoiceGroup v-else-if="children.length" v-model="choice" aria-label="Child workflows">
       <CollapsibleRoot class="option">
         <div class="line">

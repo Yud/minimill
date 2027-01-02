@@ -124,3 +124,22 @@ it('lists agents by source and only overwrites when confirmed', async () => {
     w.unmount()
   }
 })
+
+it("links to the workflows that use an agent, and says it can't be deleted", async () => {
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => Response.json(
+    url === '/api/projects' ? [{ id: 'app', name: 'App' }]
+      : url.endsWith('/agents') ? [{ name: 'dev', used_by: ['fix'], source: { origin: 'project', path: 'agents' } }] : [])))
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/:rest(.*)', component: AgentsView }],
+  })
+  await router.push('/agents?project=app')
+  const w = mount(AgentsView, { global: { plugins: [router], stubs: { AlertDialogPortal: { template: '<slot />' } } } })
+  await flushPromises()
+  await w.get('.used-by button').trigger('click')
+  expect(w.get('.used-by a').attributes('href')).toBe('/workflows/edit?project=app&name=fix')
+  await w.get('[aria-label="Delete dev"]').trigger('click')
+  await vi.waitFor(() => expect(w.find('[role="alertdialog"]').exists()).toBe(true))
+  expect(w.get('[role="alertdialog"]').text()).toBe("dev can't be deletedUsed by fix. Change that workflow first.Close")
+  w.unmount()
+})

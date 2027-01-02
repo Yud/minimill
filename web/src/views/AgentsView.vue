@@ -136,7 +136,7 @@ onUnmounted(() => window.removeEventListener('focus', onFocus))
             <CollapsibleContent>
               <ul class="workflows">
                 <li v-for="w in a.used_by" :key="w">
-                  <RouterLink :to="{ path: '/workflows', query: { project } }">{{ w }}</RouterLink>
+                  <RouterLink :to="{ path: '/workflows/edit', query: { project, name: w } }">{{ w }}</RouterLink>
                 </li>
               </ul>
             </CollapsibleContent>
@@ -169,13 +169,14 @@ onUnmounted(() => window.removeEventListener('focus', onFocus))
     <ImportAgentsDialog v-model:open="importing" :project="project" :projects="projects" :ready="projectsLoaded" @imported="imported" />
     <ConfirmDialog
       v-model:open="deleteOpen"
-      :title="`Are you sure you want to delete ${deleting?.name}?`"
+      :title="deleting?.used_by.length ? `${deleting.name} can't be deleted` : `Are you sure you want to delete ${deleting?.name}?`"
+      :blocked="!!deleting?.used_by.length"
       confirm-label="Delete"
       cancel-label="Cancel"
       danger
       :action="doDelete"
     >
-      <p v-if="deleting?.used_by.length">It can't be deleted while workflows use it: {{ deleting.used_by.join(', ') }}.</p>
+      <p v-if="deleting?.used_by.length">Used by {{ deleting.used_by.join(', ') }}. Change {{ deleting.used_by.length > 1 ? 'those workflows' : 'that workflow' }} first.</p>
     </ConfirmDialog>
   </div>
 </template>
