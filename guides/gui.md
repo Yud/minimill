@@ -45,7 +45,7 @@ One hue, one meaning:
 | Running | `--live` (teal) | Running badge, live dot, the current step |
 | Queued | `--queued` (purple) | Queued badge, Home's Queued section |
 | Waiting for events | `--waiting` (slate blue) | Waiting for events badge, Home's section of that name |
-| Highlight in muted text | `--project` (gold) | The project name in Home's Running rows, an event's trigger count on a connector's page |
+| Highlight | `--project` (gold) | The project name in Home's Running rows, an event's trigger count on a connector's page, workflow and agent names in their lists and in changes waiting for you |
 | Neutral status | `--muted` | Not reached, cancelled, skipped |
 
 - **Step kinds** use `--kind-*`, never a status hue.
@@ -89,7 +89,7 @@ Use the shared component when there is one; build new widgets on Reka UI (Dialog
 | Row action | `icon-only` with a colour class (see below) | Square icon with its role's tint and border, never plain grey (it looks disabled), a `Tip` and an `aria-label` | Actions in list rows: open, edit, duplicate, start, delete, dismiss |
 | Icon | `icon` | Square and quiet, with a `Tip` and an `aria-label` | Toolbars, close, copy, the More actions menu |
 
-- **Row action colours:** Start and Add trigger are green (`tint tint-ok`), Edit, Rename and Import amber (`you`), Duplicate slate blue (`tint tint-waiting`), Test purple (`tint tint-queued`), Delete, Remove and Dismiss red (`negative`). On Home, an arrow has its section's colour, Retry is teal (`tint tint-live`), and Keep and Close are slate blue. Here a hue names the action, not a status.
+- **Row action colours:** Start, Add trigger and Accept are green (`tint tint-ok`), Edit, Rename and Import amber (`you`), Duplicate slate blue (`tint tint-waiting`), Test purple (`tint tint-queued`), Delete, Remove, Dismiss and Decline red (`negative`). On Home, an arrow has its section's colour, Retry is teal (`tint tint-live`), and Keep and Close are slate blue. Here a hue names the action, not a status.
 - **Cancel is secondary, never red.** Red is for losing something saved. Leaving a form with unsaved changes asks first (`ConfirmDialog`).
 - **Disabled** keeps its shape and turns neutral grey, with a tooltip saying why ("Choose a workflow first").
 - **Buttons never wrap.**
@@ -109,7 +109,7 @@ Underlined tabs for page sections. A segmented control (Reka ToggleGroup) only f
 ### List rows
 
 - When a row's only action is opening its page (History, Done, Connectors), the whole row is clickable, with a hover background and a pointer cursor, and has no Open button. Its title is a real link, for the keyboard. When a row has other actions (Workflows, Agents), or is live on Home, only its buttons act.
-- Line 1: title (sans, `--text-base`, 500) and chips. Line 2: description. Line 3: path or meta (mono, `--text-sm`).
+- Line 1: title (sans, `--text-base`, 500; on Workflows and Agents 600 in `--project`) and chips. Line 2: description. Line 3: path or meta (mono, `--text-sm`). Workflows and Agents show no file path: the workflow editor has it.
 - On Projects, Workflows and Agents, show row actions as icons on the right with `RowActions` in inline mode. Give each icon a tooltip and an accessible label. Ask for confirmation before removing or deleting an item. Other lists can use the More actions menu.
 
 ### Tables

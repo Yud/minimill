@@ -27,20 +27,35 @@ describe('ChangeItem', () => {
   it('loads the diff when opened, and accepts the version you saw', async () => {
     const w = mount(ChangeItem, { props: { project: 'app', change } })
     expect(calls).toEqual([])
+    expect(w.get('.trigger').text()).toBe('Agent dev changed')
+    expect(w.text()).not.toContain(change.path)
     await w.find('.trigger').trigger('click')
     await flush()
     expect(calls[0]).toMatchObject({ method: 'GET', url: '/api/projects/app/changes/agent/dev/diff' })
     expect(w.html()).toContain('dev.md')
-    await w.find('button.positive').trigger('click')
+    await w.get('[aria-label="Accept dev"]').trigger('click')
     await flush()
     expect(calls[1]).toEqual({ method: 'POST', url: '/api/projects/app/accept', body: { kind: 'agent', name: 'dev', hash: 'sha256:new' } })
-    expect(w.emitted('accepted')).toHaveLength(1)
+    expect(w.emitted('changed')).toHaveLength(1)
+  })
+
+  it('declines only once you confirm', async () => {
+    const w = mount(ChangeItem, { props: { project: 'app', change }, global: { stubs: { AlertDialogPortal: { template: '<slot />' } } } })
+    await w.get('[aria-label="Decline dev"]').trigger('click')
+    await flush()
+    expect(calls).toEqual([])
+    expect(w.get('.dialog').text()).toContain('The version you accepted is put back')
+    await w.get('.dialog .negative').trigger('click')
+    await flush()
+    expect(calls).toEqual([{ method: 'POST', url: '/api/projects/app/decline', body: { kind: 'agent', name: 'dev', hash: 'sha256:new' } }])
+    expect(w.emitted('changed')).toHaveLength(1)
   })
 
   it("can't accept a version with problems", () => {
     const broken = { ...change, problems: [{ Field: 'runtime', Message: 'unknown runtime' }, { Message: 'just a warning', Warning: true }] }
     const w = mount(ChangeItem, { props: { project: 'app', change: broken } })
-    expect(w.find('button.positive').attributes('disabled')).toBeDefined()
+    expect(w.get('[aria-label="Accept dev"]').attributes('disabled')).toBeDefined()
+    expect(w.get('[aria-label="Decline dev"]').attributes('disabled')).toBeUndefined()
     expect(w.text()).toContain('runtime: unknown runtime')
     expect(w.text()).toContain('1 warning')
   })

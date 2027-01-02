@@ -37,6 +37,7 @@ type Config interface {
 	Changes(project string) ([]configc.Change, error)
 	ChangeDiff(project, kind, name string) (string, error)
 	Accept(project, kind, name, hash string) error
+	Decline(project, kind, name, hash string) error
 	Agents(project string) ([]configc.AgentInfo, error)
 	SaveAgent(project string, edit configc.AgentEdit) (configc.AgentInfo, error)
 	DeleteAgent(project string, origin configc.Origin, name, hash string) error
@@ -232,6 +233,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/projects/{project}/changes", s.changes)
 	m.HandleFunc("GET /api/projects/{project}/changes/{kind}/{name}/diff", s.changeDiff)
 	m.HandleFunc("POST /api/projects/{project}/accept", s.accept)
+	m.HandleFunc("POST /api/projects/{project}/decline", s.decline)
 	m.HandleFunc("GET /api/projects/{project}/agents", s.agents)
 	m.HandleFunc("PUT /api/projects/{project}/agents/{name}", s.saveAgent)
 	m.HandleFunc("DELETE /api/projects/{project}/agents/{name}", s.deleteAgent)

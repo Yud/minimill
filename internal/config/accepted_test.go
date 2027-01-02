@@ -222,3 +222,68 @@ func TestChangeDiff(t *testing.T) {
 		t.Errorf("a stale version: %v", err)
 	}
 }
+
+// TestDecline: a changed or deleted unit goes back to the accepted version,
+// and a new one is deleted.
+func TestDecline(t *testing.T) {
+	f := accepted(t, runFiles, "fix")
+	const agentFile = "work/a/backend/.minimill/agents/dev.md"
+	decline := func(kind, name string) {
+		t.Helper()
+		if err := f.reg.Decline("backend", kind, name, change(t, f, kind, name).Current); err != nil {
+			t.Fatal(err)
+		}
+		cs, err := f.reg.Changes("backend")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range cs {
+			if c.Kind == kind && c.Name == name {
+				t.Errorf("%s %s still has a change: %+v", kind, name, c)
+			}
+		}
+	}
+	holds := func(file string) {
+		t.Helper()
+		if b, err := os.ReadFile(filepath.Join(f.home, file)); err != nil || string(b) != runFiles[file] {
+			t.Errorf("%s = %q, %v", file, b, err)
+		}
+	}
+
+	// Changed: one file. A stale hash touches nothing.
+	f.write(t, agentFile, "---\nname: dev\n---\nNew.\n")
+	stale := change(t, f, "agent", "dev").Accepted
+	if err := f.reg.Decline("backend", "agent", "dev", stale); !errors.Is(err, contract.ErrChanged) {
+		t.Errorf("a stale version: %v", err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(f.home, agentFile)); !strings.Contains(string(b), "New.") {
+		t.Errorf("a stale decline changed the file: %q", b)
+	}
+	decline("agent", "dev")
+	holds(agentFile)
+
+	// Changed: a folder, with problems, and with files added to it.
+	f.write(t, fixFile, "not a workflow")
+	f.write(t, "work/a/backend/.minimill/workflows/fix/prompts/extra.md", "More\n")
+	f.write(t, "work/a/backend/.minimill/workflows/fix/.DS_Store", "\x00\x01")
+	decline("workflow", "fix")
+	holds(fixFile)
+	if _, err := os.Stat(filepath.Join(f.home, "work/a/backend/.minimill/workflows/fix/prompts")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("an added folder is still there: %v", err)
+	}
+
+	// Deleted.
+	if err := os.RemoveAll(filepath.Join(f.home, filepath.Dir(fixFile))); err != nil {
+		t.Fatal(err)
+	}
+	decline("workflow", "fix")
+	holds(fixFile)
+
+	// New.
+	f.write(t, "work/a/backend/.minimill/agents/extra.md", "---\nname: extra\n---\nHi.\n")
+	decline("agent", "extra")
+	if _, err := os.Stat(filepath.Join(f.home, "work/a/backend/.minimill/agents/extra.md")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a declined new agent is still there: %v", err)
+	}
+	holds(agentFile)
+}

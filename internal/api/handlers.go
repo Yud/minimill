@@ -615,6 +615,16 @@ func (s *Server) changeDiff(w http.ResponseWriter, r *http.Request) {
 // accept accepts one changed file at the version you looked at (its
 // hash): if it changed again since, nothing is accepted (409).
 func (s *Server) accept(w http.ResponseWriter, r *http.Request) {
+	s.decideChange(w, r, s.o.Config.Accept)
+}
+
+// decline puts one changed file back to the version you accepted, or
+// deletes it if it's new, with the same check.
+func (s *Server) decline(w http.ResponseWriter, r *http.Request) {
+	s.decideChange(w, r, s.o.Config.Decline)
+}
+
+func (s *Server) decideChange(w http.ResponseWriter, r *http.Request, decide func(project, kind, name, hash string) error) {
 	var req struct {
 		Kind string `json:"kind"`
 		Name string `json:"name"`
@@ -623,7 +633,7 @@ func (s *Server) accept(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	s.done(w, s.o.Config.Accept(r.PathValue("project"), req.Kind, req.Name, req.Hash))
+	s.done(w, decide(r.PathValue("project"), req.Kind, req.Name, req.Hash))
 }
 
 type agentJSON struct {

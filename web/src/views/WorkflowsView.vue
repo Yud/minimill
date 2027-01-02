@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Workflows: what a project can run, where each comes from,
-// and the files that changed since you accepted them, to review and
-// accept. Files change outside Minimill (your editor, git pull), so the
+// and the files that changed since you accepted them, to accept or decline
+// (agents' are on the Agents page). Files change outside Minimill (your editor, git pull), so the
 // page looks again when you come back to it.
 import { currentProject, knownProjects, pickProject, setCurrentProject, projectName, startProject } from '../project'
 import { useKept } from '../kept'
@@ -10,9 +10,9 @@ import { Copy, Pencil, Play, Search, Trash2, Workflow } from 'lucide-vue-next'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { applied } from '../chief'
-import { setChangeCount, visibleChanges } from '../changes'
+import { changesOn, setChanges } from '../changes'
 import { api, type Change, type Project, type WorkflowInfo } from '../api'
-import ChangeItem from '../components/ChangeItem.vue'
+import ChangeList from '../components/ChangeList.vue'
 import DeleteWorkflowDialog from '../components/DeleteWorkflowDialog.vue'
 import EmptyState from '../components/EmptyState.vue'
 import ImportWorkflowsDialog from '../components/ImportWorkflowsDialog.vue'
@@ -34,9 +34,7 @@ const changes = useKept<Change[]>('changes', [], () => project.value)
 /** The project's workflows are known: before that, the page doesn't say there are none. */
 const loaded = useKept('workflows.loaded', false, () => project.value)
 const error = ref<string>()
-const accepting = ref(false)
 
-const acceptable = computed(() => changes.value.filter((c) => !(c.problems ?? []).some((p) => !p.Warning)))
 const view = ref(loadView())
 const fallbackTab = view.value.tab
 watch(view, (v) => saveView(v), { deep: true })
@@ -89,23 +87,11 @@ async function load() {
     if (p !== project.value) return
     workflows.value = w.data
     loaded.value = true
-    changes.value = visibleChanges(c.data)
-    setChangeCount(p, changes.value.length)
+    changes.value = changesOn('workflows', c.data)
+    setChanges(p, c.data)
     error.value = undefined
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
-  }
-}
-
-async function acceptAll() {
-  accepting.value = true
-  try {
-    for (const c of acceptable.value) await api.accept(project.value, c)
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : String(e)
-  } finally {
-    accepting.value = false
-    await load()
   }
 }
 
@@ -147,19 +133,7 @@ onUnmounted(() => window.removeEventListener('focus', onFocus))
 
     <p v-if="error" class="banner bad">{{ error }}</p>
 
-    <template v-if="changes.length">
-      <h2 class="you-title">
-        Changes waiting for you <span class="count">{{ changes.length }}</span>
-      </h2>
-      <div class="card you list">
-        <ChangeItem v-for="c in changes" :key="`${c.kind}:${c.name}:${c.current}`" class="row" :project="project" :change="c" @accepted="load" />
-      </div>
-      <div class="all">
-        <button class="positive" :disabled="accepting || !acceptable.length" @click="acceptAll">
-          Accept all {{ acceptable.length }} without problems
-        </button>
-      </div>
-    </template>
+    <ChangeList :project="project" :changes="changes" @changed="load" />
 
     <TabsRoot :model-value="activeTab" activation-mode="manual" class="tabs-root" @update:model-value="selectTab">
       <TabsList class="tabs" aria-label="Workflows">
@@ -225,13 +199,5 @@ onUnmounted(() => window.removeEventListener('focus', onFocus))
 }
 .filters {
   margin-bottom: var(--space-4);
-}
-.you-title {
-  color: var(--you-strong);
-}
-.all {
-  margin-top: var(--space-3);
-  display: flex;
-  justify-content: flex-end;
 }
 </style>

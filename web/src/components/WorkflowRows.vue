@@ -42,7 +42,6 @@ const warningsOf = (w: WorkflowInfo) => (w.problems ?? []).filter((p) => p.Warni
           <p v-if="w.description" class="desc">{{ w.description }}</p>
           <ProblemList :problems="errorsOf(w).map((p) => (p.Field ? `${p.Field}: ${p.Message}` : p.Message))" />
           <WarningList :scope="`${scope}/${w.name}`" :warnings="warningsOf(w)" />
-          <p class="faint mono path">{{ w.source.path }}</p>
           <CollapsibleRoot v-if="showUsers" class="used-by faint">
             <CollapsibleTrigger v-if="w.used_by?.length" class="quiet used-by-trigger">
               <span class="chev" aria-hidden="true">▸</span>
@@ -120,7 +119,8 @@ const warningsOf = (w: WorkflowInfo) => (w.problems ?? []).filter((p) => p.Warni
   flex-wrap: wrap;
 }
 .name {
-  font-weight: 500;
+  color: var(--project);
+  font-weight: 600;
 }
 .changed {
   font-size: var(--text-sm);
@@ -128,10 +128,5 @@ const warningsOf = (w: WorkflowInfo) => (w.problems ?? []).filter((p) => p.Warni
 }
 .desc {
   margin: var(--space-1) 0 0;
-}
-.path {
-  margin: var(--space-1) 0 0;
-  font-size: var(--text-sm);
-  overflow-wrap: anywhere;
 }
 </style>

@@ -489,6 +489,13 @@ func (f fakeConfig) Accept(_, kind, name, hash string) error {
 	return nil
 }
 
+func (fakeConfig) Decline(_, kind, name, hash string) error {
+	if hash != "sha256:new" {
+		return fmt.Errorf("%s %s: %w", kind, name, configc.ErrChanged)
+	}
+	return nil
+}
+
 func (fakeConfig) Projects() []configc.Project {
 	return []configc.Project{{ID: "prj_aaaaaaaaaaaaaaaa", Name: "app", Path: "/work/app"}}
 }
@@ -1076,6 +1083,16 @@ func TestChangesAndAccept(t *testing.T) {
 		t.Errorf("accept: %d", res.StatusCode)
 	}
 	if res := e.do("POST", "/api/projects/app/accept", `{"kind":"workflow","name":"ticket-to-pr","hash":"sha256:old"}`); res.StatusCode != http.StatusConflict {
+		t.Errorf("a stale version: %d", res.StatusCode)
+	}
+}
+
+func TestDecline(t *testing.T) {
+	e := newEnv(t, nil)
+	if res := e.do("POST", "/api/projects/app/decline", `{"kind":"agent","name":"dev","hash":"sha256:new"}`); res.StatusCode != http.StatusNoContent {
+		t.Errorf("decline: %d", res.StatusCode)
+	}
+	if res := e.do("POST", "/api/projects/app/decline", `{"kind":"agent","name":"dev","hash":"sha256:old"}`); res.StatusCode != http.StatusConflict {
 		t.Errorf("a stale version: %d", res.StatusCode)
 	}
 }

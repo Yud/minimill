@@ -41,7 +41,7 @@ const shown = computed(() => {
   const fromPage = isProjectPage(route.path) ? String(route.query.project ?? '') : ''
   return pickProject(fromPage, currentProject.value, knownProjects.value, true)
 })
-const changes = computed(() => changeCounts.value[shown.value] ?? 0)
+const changes = computed(() => changeCounts.value[shown.value])
 async function countChanges() {
   try {
     await refreshChangeCounts((await api.projects()).data)
@@ -139,9 +139,11 @@ const pageKey = computed(() => {
         <ProjectSwitcher />
         <nav aria-label="This project">
           <RouterLink :to="projectLink('/workflows')" class="nav">
-            Workflows <Tip v-if="changes" text="Changes waiting for you in this project"><span class="pill">{{ changes }}</span></Tip>
+            Workflows <Tip v-if="changes?.workflows" text="Changes waiting for you in this project"><span class="pill">{{ changes.workflows }}</span></Tip>
           </RouterLink>
-          <RouterLink :to="projectLink('/agents')" class="nav">Agents</RouterLink>
+          <RouterLink :to="projectLink('/agents')" class="nav">
+            Agents <Tip v-if="changes?.agents" text="Changes waiting for you in this project"><span class="pill">{{ changes.agents }}</span></Tip>
+          </RouterLink>
           <RouterLink :to="projectLink('/connectors')" class="nav" :class="{ 'router-link-exact-active': route.path.startsWith('/connectors/') }">Connectors</RouterLink>
           <RouterLink :to="projectLink('/start')" class="nav">Start a run</RouterLink>
           <RouterLink :to="projectLink('/settings')" class="nav">Project settings</RouterLink>
