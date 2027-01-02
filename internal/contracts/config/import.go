@@ -4,6 +4,9 @@ package config
 // An empty Name lists available definitions in preview mode.
 // Targets maps kind:name to an explicit destination name.
 // Overwrite maps kind:name to the destination token shown in the preview.
+// ProjectNames names what has no target after the destination project:
+// implementer, imported into citadel, becomes implementer-citadel. A
+// dependency the project already has, unchanged, is used as it is.
 // SourceHashes maps every previewed kind:name to its source hash for apply.
 type ImportRequest struct {
 	Source       string            `json:"source"`
@@ -11,6 +14,7 @@ type ImportRequest struct {
 	Name         string            `json:"name"`
 	Targets      map[string]string `json:"targets,omitempty"`
 	Overwrite    map[string]string `json:"overwrite,omitempty"`
+	ProjectNames bool              `json:"project_names,omitempty"`
 	SourceHashes map[string]string `json:"source_hashes,omitempty"`
 }
 

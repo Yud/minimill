@@ -28,12 +28,16 @@ type importPlan struct {
 	before                   map[unit]importVersions
 	source                   []Tier
 	dest                     Tier
-	suffix                   string
-	overwrite, sourceHashes  map[string]string
-	targets, requested       map[string]string
-	preview                  bool
-	reserved                 map[string]bool
-	files                    map[string][]contract.WorkflowFile
+	// suffix ends a name that had to change, or with projectNames every
+	// new name. trim is the source project's own suffix. root is the
+	// kind:name that was asked for; the other items are its dependencies.
+	suffix, trim, root      string
+	projectNames            bool
+	overwrite, sourceHashes map[string]string
+	targets, requested      map[string]string
+	preview                 bool
+	reserved                map[string]bool
+	files                   map[string][]contract.WorkflowFile
 }
 
 // inherited is the version the project uses from the shared folder or the
@@ -180,10 +184,8 @@ func (r *Registry) Import(project string, req contract.ImportRequest, preview bo
 			return plan.ImportPreview, invalidImport("choose another project")
 		}
 		source = src.ID
-		plan.suffix = strings.ReplaceAll(strings.ToLower(src.Name), ".", "-")
-		if !agentName.MatchString("a-" + plan.suffix) {
-			plan.suffix = src.ID
-		}
+		plan.suffix = projectSuffix(src)
+		plan.trim = "-" + plan.suffix
 		plan.source, err = r.tiers(src)
 		if err != nil {
 			return plan.ImportPreview, err
@@ -192,6 +194,11 @@ func (r *Registry) Import(project string, req contract.ImportRequest, preview bo
 		if err != nil {
 			return plan.ImportPreview, err
 		}
+	}
+	plan.root = req.Kind + ":" + req.Name
+	if req.ProjectNames {
+		plan.projectNames = true
+		plan.suffix = projectSuffix(p)
 	}
 	if req.Kind != "workflow" && req.Kind != "agent" && req.Kind != "step" {
 		return plan.ImportPreview, invalidImport("choose a workflow, agent or step")
@@ -210,6 +217,9 @@ func (r *Registry) Import(project string, req contract.ImportRequest, preview bo
 			}
 		}
 		return plan.ImportPreview, err
+	}
+	if problems := targetProblems(req.Targets); len(problems) > 0 {
+		return plan.ImportPreview, problems
 	}
 	if err := plan.visit(req.Kind, req.Name); err != nil {
 		return plan.ImportPreview, err
@@ -264,6 +274,18 @@ func (r *Registry) importWorkflowInfo(tiers []Tier, name string, settings *contr
 		}
 	}
 	return info
+}
+
+var notInName = regexp.MustCompile(`[^a-z0-9_-]+`)
+
+// projectSuffix is a project's name as the end of a definition's name, or
+// its id when nothing of the name can be used.
+func projectSuffix(p contract.Project) string {
+	s := strings.Trim(notInName.ReplaceAllString(strings.ToLower(p.Name), "-"), "-")
+	if s == "" {
+		return p.ID
+	}
+	return s
 }
 
 func invalidImport(msg string) error { return contract.Problems{{Field: "import", Message: msg}} }
@@ -380,6 +402,33 @@ func importFiles(t Tier, u unit) ([]contract.WorkflowFile, error) {
 // parent into a clash.
 func validImportName(kind, name string) bool {
 	return fs.ValidPath(name) && name != "." && !strings.Contains(name, "\\") && (kind == "prompt" || agentName.MatchString(name))
+}
+
+// maxImportName keeps a name well under what file systems allow.
+const maxImportName = 100
+
+// targetProblems checks the names chosen for an import. Each problem's field
+// is the kind:name it's for.
+func targetProblems(targets map[string]string) contract.Problems {
+	var out contract.Problems
+	for _, k := range slices.Sorted(maps.Keys(targets)) {
+		kind, _, _ := strings.Cut(k, ":")
+		target, msg := targets[k], ""
+		switch {
+		case len(target) > maxImportName:
+			msg = fmt.Sprintf("Use at most %d characters", maxImportName)
+		case !validImportName(kind, target) && kind == "prompt":
+			msg = "Use a file name, such as help.md"
+		case !validImportName(kind, target):
+			msg = "Use lowercase letters, digits, - and _, starting with a letter"
+		case reservedDefinition(kind + ":" + target):
+			msg = "Minimill uses this name. Choose another."
+		}
+		if msg != "" {
+			out = append(out, contract.Problem{Field: k, Message: msg})
+		}
+	}
+	return out
 }
 
 func reservedDefinition(k string) bool {
@@ -499,9 +548,6 @@ func (p *importPlan) choose(item contract.ImportItem, files []contract.WorkflowF
 	delete(p.overwrite, k)
 	requested, explicit := p.requested[k]
 	delete(p.requested, k)
-	if explicit && (!validImportName(kind, requested) || reservedDefinition(kind+":"+requested)) {
-		return invalidImport("invalid name for " + name)
-	}
 	for n := 0; ; n++ {
 		target := name
 		if explicit {
@@ -515,7 +561,16 @@ func (p *importPlan) choose(item contract.ImportItem, files []contract.WorkflowF
 			if kind == "prompt" {
 				ext = path.Ext(name)
 			}
-			target = strings.TrimSuffix(name, ext) + suffix + ext
+			base := strings.TrimSuffix(name, ext)
+			if p.projectNames {
+				// implementer-acme, from acme, becomes implementer-citadel.
+				for _, old := range []string{p.trim, "-" + p.suffix} {
+					if b := strings.TrimSuffix(base, old); b != "" {
+						base = b
+					}
+				}
+			}
+			target = base + suffix + ext
 		}
 		dst, _ := unitFor(kind, target)
 		hash, err := unitHash(p.dest.FS, dst)
@@ -533,7 +588,7 @@ func (p *importPlan) choose(item contract.ImportItem, files []contract.WorkflowF
 		}
 		if p.reserved[dst.rel] {
 			if explicit {
-				return invalidImport("more than one " + kind + " would be imported as " + target)
+				return contract.Problems{{Field: k, Message: "Another " + kind + " in this import has this name. Choose another."}}
 			}
 			continue
 		}
@@ -595,6 +650,10 @@ func (p *importPlan) choose(item contract.ImportItem, files []contract.WorkflowF
 					return contract.ErrChanged
 				}
 			}
+		}
+		// The plain name is only for a dependency that's already there.
+		if p.projectNames && n == 0 && !explicit && !overwrite && (k == p.root || !item.Reuse) {
+			continue
 		}
 		p.before[dst] = versions
 		item.Target = target

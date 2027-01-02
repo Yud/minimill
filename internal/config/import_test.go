@@ -629,3 +629,108 @@ func TestImportRenamedOverwriteBreaksUser(t *testing.T) {
 		}
 	}
 }
+
+func TestImportProjectNames(t *testing.T) {
+	const citadel = "work/citadel/.minimill/"
+	files := map[string]string{
+		".minimill/projects.yaml": "- { path: ~/work/citadel, name: My.Citadel }\n- { path: ~/work/acme }\n",
+		"work/citadel/.git/":      "", "work/acme/.git/": "",
+		"work/acme/.minimill/agents/dev-acme.md":          "---\nname: dev-acme\n---\nAcme\n",
+		"work/acme/.minimill/workflows/own/workflow.yaml": "name: own\nsteps: [{ id: work, agent: dev-acme, prompt: hi }]\n",
+	}
+	f := newFixtureWith(t, files, fstest.MapFS{
+		"workflows/fix/workflow.yaml": {Data: []byte("name: fix\nsteps: [{ id: work, agent: dev, prompt_file: shared/help.md }]\n")},
+		"agents/dev.md":               {Data: []byte("---\nname: dev\n---\nHi\n")},
+		"prompts/help.md":             {Data: []byte("help")},
+	})
+	if _, err := f.reg.AcceptWorkflow("acme", "own"); err != nil {
+		t.Fatal(err)
+	}
+	project := f.reg.Projects()[0].ID
+	targets := func(req contract.ImportRequest, apply bool) string {
+		t.Helper()
+		req.ProjectNames = true
+		preview, err := f.reg.Import(project, req, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if apply {
+			req.SourceHashes = sourceHashes(preview)
+			if _, err := f.reg.Import(project, req, false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var out []string
+		for _, i := range preview.Items {
+			out = append(out, i.Target)
+		}
+		return strings.Join(out, " ")
+	}
+	fix := contract.ImportRequest{Source: "builtin", Kind: "workflow", Name: "fix"}
+	dev := contract.ImportRequest{Source: "builtin", Kind: "agent", Name: "dev"}
+	if got := targets(fix, true); got != "dev-my-citadel help-my-citadel.md fix-my-citadel" {
+		t.Errorf("new: %s", got)
+	}
+	b, err := os.ReadFile(filepath.Join(f.home, citadel, "workflows/fix-my-citadel/workflow.yaml"))
+	if err != nil || !strings.Contains(string(b), "name: fix-my-citadel") || !strings.Contains(string(b), "agent: dev-my-citadel") || !strings.Contains(string(b), "shared/help-my-citadel.md") {
+		t.Errorf("references: %s %v", b, err)
+	}
+	// A changed copy is never replaced without asking.
+	f.write(t, citadel+"agents/dev-my-citadel.md", "---\nname: dev-my-citadel\n---\nMine\n")
+	if got := targets(dev, false); got != "dev-my-citadel-2" {
+		t.Errorf("a taken name: %s", got)
+	}
+	// The source project's suffix makes way for this one's.
+	if got := targets(contract.ImportRequest{Source: "acme", Kind: "agent", Name: "dev-acme"}, false); got != "dev-my-citadel-2" {
+		t.Errorf("from another project: %s", got)
+	}
+	// A dependency that's there under its own name is used, not copied.
+	plain := dev
+	plain.Targets = map[string]string{"agent:dev": "dev"}
+	if got := targets(plain, true); got != "dev" {
+		t.Errorf("a name you chose: %s", got)
+	}
+	if got := targets(fix, false); !strings.HasPrefix(got, "dev help-my-citadel.md ") {
+		t.Errorf("a dependency already there: %s", got)
+	}
+	if got := targets(dev, false); got != "dev-my-citadel-2" {
+		t.Errorf("the one you import always gets the project's name: %s", got)
+	}
+}
+
+func TestImportInvalidNames(t *testing.T) {
+	f := newFixtureWith(t, map[string]string{
+		".minimill/projects.yaml": "- { path: ~/work/app }\n", "work/app/.git/": "",
+	}, fstest.MapFS{
+		"workflows/fix/workflow.yaml": {Data: []byte("name: fix\nsteps: [{ id: a, agent: dev, prompt_file: shared/help.md }, { id: b, agent: qa, prompt: hi }]\n")},
+		"agents/dev.md":               {Data: []byte("---\nname: dev\n---\nHi\n")},
+		"agents/qa.md":                {Data: []byte("---\nname: qa\n---\nHi\n")},
+		"prompts/help.md":             {Data: []byte("help")},
+	})
+	const chars = "Use lowercase letters, digits, - and _, starting with a letter"
+	for _, c := range []struct {
+		targets, want map[string]string
+	}{
+		{map[string]string{"workflow:fix": "My Fix", "agent:dev": ""}, map[string]string{"workflow:fix": chars, "agent:dev": chars}},
+		{map[string]string{"workflow:fix": "1fix", "agent:dev": "../dev"}, map[string]string{"workflow:fix": chars, "agent:dev": chars}},
+		{map[string]string{"prompt:help.md": "../help.md"}, map[string]string{"prompt:help.md": "Use a file name, such as help.md"}},
+		{map[string]string{"agent:dev": "chief-of-staff"}, map[string]string{"agent:dev": "Minimill uses this name. Choose another."}},
+		{map[string]string{"agent:dev": strings.Repeat("a", 101)}, map[string]string{"agent:dev": "Use at most 100 characters"}},
+		{map[string]string{"agent:dev": "same", "agent:qa": "same"}, map[string]string{"agent:qa": "Another agent in this import has this name. Choose another."}},
+		{map[string]string{"agent:dev": strings.Repeat("a", 100), "prompt:help.md": "My help.md"}, map[string]string{}},
+	} {
+		_, err := f.reg.Import("app", contract.ImportRequest{Source: "builtin", Kind: "workflow", Name: "fix", Targets: c.targets}, true)
+		got := map[string]string{}
+		var problems contract.Problems
+		if errors.As(err, &problems) {
+			for _, p := range problems {
+				got[p.Field] = p.Message
+			}
+		} else if err != nil {
+			t.Errorf("%v: %v", c.targets, err)
+		}
+		if !maps.Equal(got, c.want) {
+			t.Errorf("%v: %v", c.targets, got)
+		}
+	}
+}

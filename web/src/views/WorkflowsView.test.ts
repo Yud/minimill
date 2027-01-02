@@ -32,7 +32,7 @@ it('browses one source at a time and reconfirms an import after a conflict', asy
       files: [{ path: 'workflow.yaml', content: 'name: fix' }],
       problems: [{ Message: 'A dependency has a problem' }],
       items: [
-        { kind: 'workflow', name: 'fix', target: req.targets?.['workflow:fix'] ?? 'fix-builtin',
+        { kind: 'workflow', name: 'fix', target: req.targets?.['workflow:fix'] ?? 'fix-current-project',
           clash_hash: 'taken', source_hash: applies.length ? 'v2' : 'v1' },
         { kind: 'agent', name: 'dev', target: 'dev', source_hash: 'agent-v1' },
       ],
@@ -85,7 +85,7 @@ it('browses one source at a time and reconfirms an import after a conflict', asy
     await vi.waitFor(() => expect(w.get('.wf').text()).toContain('fix'))
 
     await w.get('.wf button').trigger('click')
-    await vi.waitFor(() => expect(w.get('.import-dialog input').element).toHaveProperty('value', 'fix-builtin'))
+    await vi.waitFor(() => expect(w.get('.import-dialog input').element).toHaveProperty('value', 'fix-current-project'))
     expect(w.get('.import-dialog summary').text()).toBe('Also imports 1 agent')
     expect(w.get('.import-dialog').text()).toContain('A dependency has a problem')
     expect(w.find('.import-dialog pre').exists()).toBe(false)
@@ -103,21 +103,21 @@ it('browses one source at a time and reconfirms an import after a conflict', asy
     await vi.waitFor(() => expect(w.get('.import-dialog').text()).toContain('already in this project'))
     expect(confirm().text()).toBe('Overwrite')
     await confirm().trigger('click')
-    await vi.waitFor(() => expect(w.get('.import-dialog input').element).toHaveProperty('value', 'fix-builtin'))
+    await vi.waitFor(() => expect(w.get('.import-dialog input').element).toHaveProperty('value', 'fix-current-project'))
     expect(w.get('[role="alert"]').text()).toContain('confirm again')
     expect(applies).toHaveLength(1)
     expect(applies[0]?.overwrite).toEqual({ 'workflow:fix': 'taken' })
     await confirm().trigger('click')
     await flushPromises()
     expect(applies[1]).toMatchObject({
-      targets: { 'workflow:fix': 'fix-builtin', 'agent:dev': 'dev' },
+      targets: { 'workflow:fix': 'fix-current-project', 'agent:dev': 'dev' },
       source_hashes: { 'workflow:fix': 'v2', 'agent:dev': 'agent-v1' },
     })
     expect(applies[1]?.overwrite).toBeUndefined()
     // Back on the project's own list, with the import closed.
     expect(w.find('.browser').exists()).toBe(false)
     expect(router.currentRoute.value.query.tab).toBe('main')
-    expect(toasts.value.at(-1)?.text).toBe('Imported fix-builtin')
+    expect(toasts.value.at(-1)?.text).toBe('Imported fix-current-project')
   } finally {
     w.unmount()
   }
