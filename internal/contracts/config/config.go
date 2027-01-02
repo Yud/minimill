@@ -54,6 +54,10 @@ type Registry interface {
 	// version you looked at; if the file changed since, nothing is
 	// accepted.
 	Accept(project, kind, name, hash string) error
+	// Decline undoes one of them on disk: its files go back to the version
+	// you accepted, and a new one, never accepted, is deleted. hash is the
+	// version you looked at, as for Accept.
+	Decline(project, kind, name, hash string) error
 	// ChangeDiff returns one of Changes as a unified diff, from the
 	// accepted version to the current one; ErrNoChange if it has none.
 	ChangeDiff(project, kind, name string) (string, error)

@@ -632,6 +632,37 @@ func (r *Registry) Accept(project, kind, name, hash string) error {
 	return fmt.Errorf("%s %s has no change with version %s to accept; it may have changed since you looked: %w", kind, name, hash, contract.ErrChanged)
 }
 
+// Decline implements contracts/config.Registry.
+func (r *Registry) Decline(project, kind, name, hash string) error {
+	p, err := r.usableProject(project)
+	if err != nil {
+		return err
+	}
+	u, err := unitFor(kind, name)
+	if err != nil {
+		return err
+	}
+	changes, err := r.Changes(project)
+	if err != nil {
+		return err
+	}
+	for _, c := range changes {
+		if c.Kind != kind || c.Name != name || c.Current != hash {
+			continue
+		}
+		tiers := r.liveTiers(p)
+		if kind == "connector" {
+			tiers = r.connectorTiers(&p)
+		}
+		for _, t := range tiers {
+			if filepath.Join(t.Root, filepath.FromSlash(u.rel)) == c.Path {
+				return r.accepted.restore(t, u, hash)
+			}
+		}
+	}
+	return fmt.Errorf("%s %s has no change with version %s to decline; it may have changed since you looked: %w", kind, name, hash, contract.ErrChanged)
+}
+
 // AcceptWorkflow accepts a workflow and every changed file it uses: child
 // workflows, shared steps, agents and shared prompts, as they are now. It
 // returns what it accepted. Nothing is accepted if any of it has errors.

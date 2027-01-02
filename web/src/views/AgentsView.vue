@@ -1,13 +1,16 @@
 <script setup lang="ts">
-// Agents in this project, the workflows that use them, and whether their runtimes can start.
+// Agents in this project, the workflows that use them, whether their runtimes can start,
+// and the agents that changed since you accepted them.
 import { currentProject, knownProjects, pickProject, setCurrentProject, projectName, startProject } from '../project'
 import { useKept } from '../kept'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { applied } from '../chief'
-import { api, ApiError, type AgentInfo, type Project } from '../api'
+import { changesOn, setChanges } from '../changes'
+import { api, ApiError, type AgentInfo, type Change, type Project } from '../api'
 import { Bot, Copy, Pencil, Trash2 } from 'lucide-vue-next'
 import { CollapsibleContent, CollapsibleRoot, CollapsibleTrigger } from 'reka-ui'
+import ChangeList from '../components/ChangeList.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import EmptyState from '../components/EmptyState.vue'
 import ImportAgentsDialog from '../components/ImportAgentsDialog.vue'
@@ -22,6 +25,7 @@ const projects = ref<Project[]>(knownProjects.value)
 const projectsLoaded = ref(projects.value.length > 0)
 const project = ref(startProject(route.query.project))
 const agents = useKept<AgentInfo[]>('agents', [], () => project.value)
+const changes = useKept<Change[]>('agents.changes', [], () => project.value)
 /** The project's agents are known: before that, the page doesn't say there are none. */
 const loaded = useKept('agents.loaded', false, () => project.value)
 const error = ref<string>()
@@ -38,10 +42,12 @@ async function load() {
   const p = project.value
   if (!p) return
   try {
-    const { data } = await api.agents(p)
+    const [{ data }, c] = await Promise.all([api.agents(p), api.changes(p)])
     if (p !== project.value) return
     agents.value = data.filter((a) => a.source.origin === 'project')
     loaded.value = true
+    changes.value = changesOn('agents', c.data)
+    setChanges(p, c.data)
     error.value = undefined
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
@@ -100,6 +106,8 @@ onUnmounted(() => window.removeEventListener('focus', onFocus))
     </PageHeader>
 
     <p v-if="error" class="banner bad">{{ error }}</p>
+
+    <ChangeList :project="project" :changes="changes" @changed="load" />
 
     <div v-if="loaded || (projectsLoaded && !project)" class="card list">
       <EmptyState v-if="!agents.length" :icon="Bot" text="No agents for this project">
@@ -211,7 +219,8 @@ onUnmounted(() => window.removeEventListener('focus', onFocus))
   flex-wrap: wrap;
 }
 .name {
-  font-weight: 500;
+  color: var(--project);
+  font-weight: 600;
 }
 .used-by {
   margin-top: var(--space-1);

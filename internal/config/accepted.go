@@ -433,3 +433,104 @@ func (s *acceptedStore) accept(t Tier, u unit, hash string) error {
 		return nil
 	})
 }
+
+// restore puts a unit's files back to the accepted version, after checking
+// they are the version you looked at (hash). A unit that was never accepted
+// is deleted.
+func (s *acceptedStore) restore(t Tier, u unit, hash string) error {
+	cur, err := unitHash(t.FS, u)
+	if err != nil {
+		return err
+	}
+	if cur != hash {
+		return fmt.Errorf("%s %s changed since you looked at it; look again: %w", u.kind, u.name, contract.ErrChanged)
+	}
+	idx, err := s.read()
+	if err != nil {
+		return err
+	}
+	target := filepath.Join(t.Root, filepath.FromSlash(u.rel))
+	e, ok := idx[key(t.Root, u)]
+	if !ok {
+		return os.RemoveAll(target)
+	}
+	src := s.copyDir(e.Hash)
+	if !u.dir {
+		b, err := os.ReadFile(filepath.Join(src, path.Base(u.rel)))
+		if err != nil {
+			return fmt.Errorf("the accepted version of %s %s can't be read: %w", u.kind, u.name, err)
+		}
+		return replaceFile(target, b)
+	}
+	// Read every file before the first write: a missing copy changes nothing.
+	files := map[string][]byte{}
+	err = filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		rel, err := filepath.Rel(src, p)
+		if err != nil {
+			return err
+		}
+		files[rel], err = os.ReadFile(p)
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("the accepted version of %s %s can't be read: %w", u.kind, u.name, err)
+	}
+	// Files added since go first: one may be where a folder has to be.
+	var dirs []string
+	err = filepath.WalkDir(target, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			return err
+		}
+		if d.IsDir() {
+			dirs = append(dirs, p)
+			return nil
+		}
+		rel, err := filepath.Rel(target, p)
+		if err != nil {
+			return err
+		}
+		if _, keep := files[rel]; keep {
+			return nil
+		}
+		return os.Remove(p)
+	})
+	if err != nil {
+		return err
+	}
+	// Deepest first; a folder that still holds files stays.
+	for i := len(dirs) - 1; i >= 0; i-- {
+		_ = os.Remove(dirs[i])
+	}
+	for rel, b := range files {
+		if err := replaceFile(filepath.Join(target, rel), b); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// replaceFile writes a file through a temporary one, keeping its mode. A
+// file that already has this content is left alone.
+func replaceFile(file string, b []byte) error {
+	mode := fs.FileMode(0o644)
+	if st, err := os.Stat(file); err == nil {
+		mode = st.Mode().Perm()
+		if old, err := os.ReadFile(file); err == nil && string(old) == string(b) {
+			return nil
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		return err
+	}
+	tmp := file + ".tmp"
+	if err := os.WriteFile(tmp, b, mode); err != nil {
+		return err
+	}
+	return os.Rename(tmp, file)
+}

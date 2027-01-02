@@ -1042,6 +1042,9 @@ export const api = {
   /** Accepts a change at the version you looked at; 409 if it changed again since. */
   accept: (project: string, c: Pick<Change, 'kind' | 'name' | 'current'>) =>
     call<void>('POST', `/api/projects/${encodeURIComponent(project)}/accept`, { kind: c.kind, name: c.name, hash: c.current ?? '' }),
+  /** Puts a change's files back to the accepted version, or deletes a new one; 409 if it changed again since. */
+  decline: (project: string, c: Pick<Change, 'kind' | 'name' | 'current'>) =>
+    call<void>('POST', `/api/projects/${encodeURIComponent(project)}/decline`, { kind: c.kind, name: c.name, hash: c.current ?? '' }),
   run: (id: string) => call<RunDetail>('GET', `/api/runs/${encodeURIComponent(id)}`),
   attempts: (run: string, step: number) =>
     call<Attempt[]>('GET', `/api/runs/${encodeURIComponent(run)}/steps/${step}/attempts`),
