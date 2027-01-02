@@ -8,6 +8,8 @@ export function useImportCatalog(
   projects: Ref<Project[]>,
   ready: Ref<boolean>,
   activeTab: Ref<string>,
+  /** Keeps the chosen source; without it, the page's address does. */
+  picked?: Ref<string>,
 ) {
   const route = useRoute()
   const router = useRouter()
@@ -17,8 +19,11 @@ export function useImportCatalog(
       .sort((a, b) => a.name.localeCompare(b.name)).map((p) => ({ label: p.name, value: p.id })),
   ])
   const source = computed({
-    get: () => sources.value.find((s) => s.value === route.query.source)?.value ?? 'builtin',
-    set: (value) => void router.push({ query: { ...route.query, source: value } }),
+    get: () => sources.value.find((s) => s.value === (picked ? picked.value : route.query.source))?.value ?? 'builtin',
+    set: (value) => {
+      if (picked) picked.value = value
+      else void router.push({ query: { ...route.query, source: value } })
+    },
   })
   function navigateTab(tab: string | number) {
     void router.push({ query: { ...route.query, project: project.value, tab: String(tab),

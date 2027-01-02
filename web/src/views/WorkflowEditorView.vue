@@ -20,6 +20,7 @@ import WorkflowStrict from '../components/WorkflowStrict.vue'
 import { workflowAgents } from '../workflowAgents'
 import { childWorkflows } from '../childWorkflows'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
+import DeleteWorkflowDialog from '../components/DeleteWorkflowDialog.vue'
 import Field from '../components/Field.vue'
 import PageHeader from '../components/PageHeader.vue'
 import RowActions from '../components/RowActions.vue'
@@ -62,7 +63,7 @@ const error = ref<string>()
 const saveProblems = ref<Problem[]>([])
 const staleSave = ref(false)
 const saved = ref(false)
-const deleteOpen = ref(false)
+const deleteDialog = ref<InstanceType<typeof DeleteWorkflowDialog>>()
 const editor = ref<InstanceType<typeof CodeEditor>>()
 // What's open is the chief of staff's proposal, not yet saved.
 const fromChief = ref(false)
@@ -231,8 +232,15 @@ function goto(path: string, line?: number) {
   if (line) setTimeout(() => editor.value?.goto(line))
 }
 
-async function doDelete() {
-  await api.deleteWorkflow(project, doc.value!)
+async function askDelete() {
+  try {
+    await deleteDialog.value!.ask(editing.value, doc.value!.hash)
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e)
+  }
+}
+
+async function deleted() {
   opened.value = files.value
   await router.push({ path: '/workflows', query: { project } })
 }
@@ -510,7 +518,7 @@ onBeforeUnmount(() => {
           :items="[
             { label: 'Rename', icon: Pencil, disabled: dirty, reason: 'Save first', onSelect: openRename },
             { label: 'Duplicate', icon: Copy, onSelect: () => router.push({ path: '/workflows/new', query: { project, from: editing } }) },
-            { label: 'Delete', icon: Trash2, danger: true, onSelect: () => (deleteOpen = true) },
+            { label: 'Delete', icon: Trash2, danger: true, onSelect: askDelete },
           ]"
         />
       </template>
@@ -687,9 +695,7 @@ onBeforeUnmount(() => {
       <p v-if="doc?.used_by.length" class="faint">{{ doc.used_by.join(', ') }} {{ doc.used_by.length === 1 ? 'uses' : 'use' }} it, and will use the new name.</p>
     </ConfirmDialog>
 
-    <ConfirmDialog v-model:open="deleteOpen" :title="`Delete workflow ${editing}?`" confirm-label="Delete" cancel-label="Keep it" danger :action="doDelete">
-      <p>Its folder goes: <span class="mono">{{ doc?.source.path }}</span>. Past runs keep their own copy.</p>
-    </ConfirmDialog>
+    <DeleteWorkflowDialog ref="deleteDialog" :project="project" @deleted="deleted" />
 
     <ConfirmDialog
       v-model:open="leaveOpen"

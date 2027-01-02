@@ -8,6 +8,11 @@ export const isNew = (w: WorkflowInfo) => (w.changes ?? []).some((c) => c.kind =
 
 export type Tab = 'main' | 'children'
 
+export const tabs: { key: Tab; title: string }[] = [
+  { key: 'main', title: 'Workflows' },
+  { key: 'children', title: 'Child workflows' },
+]
+
 export interface ListView {
   tab: Tab
   search: string
@@ -54,4 +59,28 @@ export function tabItems(all: WorkflowInfo[], tab: Tab, isNew: (w: WorkflowInfo)
     .filter((w) => includeBuiltins || w.source.origin === 'project')
     .filter((w) => !q || w.name.toLowerCase().includes(q))
     .sort((a, b) => a.name.localeCompare(b.name))
+}
+
+/**
+ * The child workflows name runs, and the ones those run, by name: own are
+ * used by nothing else, so they can go with it; shared have other users.
+ */
+export function childrenOf(all: WorkflowInfo[], name: string): { own: string[]; shared: string[] } {
+  const children = all.filter((w) => !w.startable && !isNew(w) && w.source.origin === 'project' && w.name !== name)
+  const users = (w: WorkflowInfo) => (w.used_by ?? []).filter((u) => u !== w.name)
+  // Everything below it, then drop what something outside still uses,
+  // until nothing more drops: a dropped one keeps its own children too.
+  const below = new Set([name])
+  for (let size = 0; size !== below.size; ) {
+    size = below.size
+    for (const w of children) if (users(w).some((u) => below.has(u))) below.add(w.name)
+  }
+  const own = new Set(below)
+  for (let size = -1; size !== own.size; ) {
+    size = own.size
+    for (const w of children) if (own.has(w.name) && !users(w).every((u) => own.has(u))) own.delete(w.name)
+  }
+  own.delete(name)
+  below.delete(name)
+  return { own: [...own].sort(), shared: [...below].filter((c) => !own.has(c)).sort() }
 }

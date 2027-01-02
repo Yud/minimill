@@ -36,8 +36,9 @@ over between entries in the same list.
 [
   {
     "title": "Import ticket-to-pr",
-    "path": "/workflows?project=sandbox-1&tab=import",
+    "path": "/workflows?project=sandbox-1",
     "steps": [
+      { "action": "click", "target": { "role": "button", "name": "Import workflow" } },
       { "action": "click", "target": { "role": "button", "name": "Import ticket-to-pr" } },
       { "action": "wait", "target": { "role": "dialog", "name": "Import ticket-to-pr" } }
     ]
