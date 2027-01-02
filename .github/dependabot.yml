@@ -1,40 +1,33 @@
-# Update PRs. A cooldown skips versions released in the last 7 days, so a
-# brand-new (possibly hijacked) release isn't proposed right away. Minor and
-# patch updates share one PR per ecosystem and folder. Major updates get
-# their own PR.
+# Update PRs. npm and Go get PRs for security fixes only: a limit of 0 turns
+# off routine update PRs. This needs "Dependabot security updates" to be on in
+# the repo's settings. Update the rest by hand, for example before a release.
+#
+# GitHub Actions get routine PRs every month, because Dependabot sends no
+# alerts for actions pinned to a commit hash. A cooldown skips versions
+# released in the last 7 days, so a brand-new (possibly hijacked) release
+# isn't proposed right away. Minor and patch updates share one PR. Major
+# updates get their own PR.
 version: 2
 updates:
   - package-ecosystem: npm
     directory: /web
     schedule:
-      interval: weekly
-    cooldown:
-      default-days: 7
-    groups:
-      minor-and-patch:
-        update-types: [minor, patch]
+      interval: monthly
+    open-pull-requests-limit: 0
   - package-ecosystem: npm
     directory: /e2e
     schedule:
-      interval: weekly
-    cooldown:
-      default-days: 7
-    groups:
-      minor-and-patch:
-        update-types: [minor, patch]
+      interval: monthly
+    open-pull-requests-limit: 0
   - package-ecosystem: gomod
     directory: /
     schedule:
-      interval: weekly
-    cooldown:
-      default-days: 7
-    groups:
-      minor-and-patch:
-        update-types: [minor, patch]
+      interval: monthly
+    open-pull-requests-limit: 0
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
     cooldown:
       default-days: 7
     groups:
