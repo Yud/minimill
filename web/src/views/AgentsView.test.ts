@@ -28,7 +28,10 @@ it('lists agents by source and only overwrites when confirmed', async () => {
     if (!req.name) return Response.json({ agents: req.source === 'builtin' ? [
       { name: 'developer', description: 'Makes changes', model: 'example-model', problems: [{ Message: 'Missing instructions' }] },
     ] : req.source === 'a' ? [{ name: 'reviewer' }] : [] })
-    const target = req.targets?.[`agent:${req.name}`]
+    const target = req.targets?.[`agent:${req.name}`] ?? `${req.name}-current-project`
+    if (target === 'My Agent') {
+      return Response.json({ error: 'agent:reviewer: Use letters', problems: [{ Field: 'agent:reviewer', Message: 'Use letters' }] }, { status: 422 })
+    }
     return Response.json({
       items: [{
         kind: 'agent', name: req.name, target, source_hash: 'source-v1',
@@ -73,17 +76,26 @@ it('lists agents by source and only overwrites when confirmed', async () => {
     expect(w.get('.import-list').text()).not.toContain('developer')
 
     const confirm = () => w.get('.import-dialog .actions button:last-child')
+    const saveAs = () => w.get<HTMLInputElement>('.import-dialog input')
     await w.get('.import-list button').trigger('click')
+    await vi.waitFor(() => expect(saveAs().element.value).toBe('reviewer-current-project'))
+    expect(confirm().text()).toBe('Import')
+    await saveAs().setValue('reviewer')
     await vi.waitFor(() => expect(confirm().text()).toBe('Overwrite'))
     expect(w.get('.import-dialog').text()).toContain('Used by review, triage.')
     expect(applies).toHaveLength(0)
+    await saveAs().setValue('My Agent')
+    await vi.waitFor(() => expect(w.find('.import-dialog .field-error').exists()).toBe(true))
+    expect(w.get('.import-dialog .field-error').text()).toBe('Use letters')
+    expect(w.find('.import-dialog [role="alert"]').exists()).toBe(false)
+    expect(confirm().attributes('disabled')).toBeDefined()
     await w.get('.import-dialog input').setValue('reviewer-copy')
     await vi.waitFor(() => expect(confirm().attributes('disabled')).toBeUndefined())
     expect(confirm().text()).toBe('Import')
     await confirm().trigger('click')
     await flushPromises()
     expect(applies[0]).toEqual({
-      name: 'reviewer', kind: 'agent', source: 'a',
+      name: 'reviewer', kind: 'agent', source: 'a', project_names: true,
       targets: { 'agent:reviewer': 'reviewer-copy' }, source_hashes: { 'agent:reviewer': 'source-v1' },
     })
     expect(toasts.value.at(-1)?.text).toBe('Imported reviewer-copy')
@@ -97,6 +109,8 @@ it('lists agents by source and only overwrites when confirmed', async () => {
     await w.get('select[aria-label="Source"]').setValue('a')
     await vi.waitFor(() => expect(w.get('.import-list').text()).toContain('reviewer'))
     await w.get('.import-list button').trigger('click')
+    await vi.waitFor(() => expect(saveAs().element.value).toBe('reviewer-current-project'))
+    await saveAs().setValue('reviewer')
     await vi.waitFor(() => expect(confirm().text()).toBe('Overwrite'))
     await confirm().trigger('click')
     await flushPromises()
@@ -109,4 +123,23 @@ it('lists agents by source and only overwrites when confirmed', async () => {
   } finally {
     w.unmount()
   }
+})
+
+it("links to the workflows that use an agent, and says it can't be deleted", async () => {
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => Response.json(
+    url === '/api/projects' ? [{ id: 'app', name: 'App' }]
+      : url.endsWith('/agents') ? [{ name: 'dev', used_by: ['fix'], source: { origin: 'project', path: 'agents' } }] : [])))
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/:rest(.*)', component: AgentsView }],
+  })
+  await router.push('/agents?project=app')
+  const w = mount(AgentsView, { global: { plugins: [router], stubs: { AlertDialogPortal: { template: '<slot />' } } } })
+  await flushPromises()
+  await w.get('.used-by button').trigger('click')
+  expect(w.get('.used-by a').attributes('href')).toBe('/workflows/edit?project=app&name=fix')
+  await w.get('[aria-label="Delete dev"]').trigger('click')
+  await vi.waitFor(() => expect(w.find('[role="alertdialog"]').exists()).toBe(true))
+  expect(w.get('[role="alertdialog"]').text()).toBe("dev can't be deletedUsed by fix. Change that workflow first.Close")
+  w.unmount()
 })

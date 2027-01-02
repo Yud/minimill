@@ -256,6 +256,8 @@ export interface ImportRequest {
   name: string
   targets?: Record<string, string>
   overwrite?: Record<string, string>
+  /** Ends names without a target with the project's: implementer-citadel. */
+  project_names?: boolean
   source_hashes?: Record<string, string>
 }
 

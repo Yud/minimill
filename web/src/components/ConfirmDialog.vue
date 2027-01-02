@@ -19,6 +19,8 @@ const props = defineProps<{
   confirmLabel: string
   cancelLabel?: string
   danger?: boolean
+  /** It can't be done now: the title and text say why, and there's only Close. */
+  blocked?: boolean
   /** Runs on confirm; the dialog closes when it resolves. */
   action: () => Promise<unknown>
 }>()
@@ -53,9 +55,9 @@ async function confirm() {
         <p v-if="error" class="error">{{ error }}</p>
         <div class="actions">
           <AlertDialogCancel as-child>
-            <button :disabled="busy">{{ cancelLabel ?? 'Keep going' }}</button>
+            <button :disabled="busy">{{ blocked ? 'Close' : (cancelLabel ?? 'Keep going') }}</button>
           </AlertDialogCancel>
-          <button :class="danger ? 'negative' : 'positive'" :disabled="busy" @click="confirm">{{ confirmLabel }}</button>
+          <button v-if="!blocked" :class="danger ? 'negative' : 'positive'" :disabled="busy" @click="confirm">{{ confirmLabel }}</button>
         </div>
       </AlertDialogContent>
     </AlertDialogPortal>

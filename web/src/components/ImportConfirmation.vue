@@ -20,7 +20,10 @@ const checking = ref(false)
 const importing = ref(false)
 const previewError = ref('')
 const importError = ref('')
-const request = () => ({ source: props.source, name: props.name, kind: props.kind })
+/** What's wrong with a name, by its kind:name; shown under its field. */
+const nameErrors = ref<Record<string, string>>({})
+const details = ref<HTMLDetailsElement>()
+const request = () => ({ source: props.source, name: props.name, kind: props.kind, project_names: true })
 const keyOf = (item: ImportItem) => `${item.kind}:${item.name}`
 const items = computed(() => preview.value?.items ?? [])
 const main = computed(() => items.value.find((item) => item.kind === props.kind && item.name === props.name))
@@ -37,25 +40,33 @@ const problems = computed(() => (preview.value?.problems ?? []).map((p) => {
   return [file, p.Field, p.Message].filter(Boolean).join(': ')
 }))
 const clash = (item: ImportItem) => item.clash_hash && keyOf(item) in targets.value
+/** The preview was refused, so what shows is from before the last edit. */
+const invalid = computed(() => !!previewError.value || Object.keys(nameErrors.value).length > 0)
 const overwrite = computed(() => items.value.some(clash))
-const message = (e: unknown) => e instanceof Error ? e.message : String(e)
+/** The error to show below the fields: empty when it's all about names, which show under theirs. */
+function message(e: unknown) {
+  const problems = e instanceof ApiError ? e.problems : []
+  const keys = new Set(items.value.map(keyOf))
+  nameErrors.value = Object.fromEntries(problems.filter((p) => keys.has(p.Field ?? '')).map((p) => [p.Field, p.Message]))
+  if (dependencies.value.some((item) => nameErrors.value[keyOf(item)]) && details.value) details.value.open = true
+  if (problems.length && problems.every((p) => keys.has(p.Field ?? ''))) return ''
+  return e instanceof Error ? e.message : String(e)
+}
 function status(item: ImportItem) {
-  if (item.reuse) return 'Already in this project'
-  if (item.clash_hash && !clash(item)) return 'Renamed because the original name is taken'
-  return item.target !== item.name ? 'Renamed' : 'New'
+  return item.reuse ? 'Already in this project' : 'New'
 }
 
-const initialTargets = computed<Record<string, string>>(() =>
-  props.kind === 'agent' ? { [`agent:${props.name}`]: props.name } : {},
-)
+/** The names you typed. Without one, the preview names it after the project. */
+const initialTargets: Record<string, string> = {}
 watch([open, () => props.source, () => props.name], () => {
   preview.value = undefined
-  targets.value = initialTargets.value
+  targets.value = initialTargets
   importError.value = ''
 })
 
 watch([open, () => props.source, () => props.name, targets, revision], ([isOpen, , , edits], _, onCleanup) => {
   previewError.value = ''
+  nameErrors.value = {}
   checking.value = isOpen
   if (!checking.value) return
   const req = { ...request(), targets: edits }
@@ -69,7 +80,7 @@ watch([open, () => props.source, () => props.name, targets, revision], ([isOpen,
     } finally {
       if (active) checking.value = false
     }
-  }, edits === initialTargets.value ? 0 : 250)
+  }, edits === initialTargets ? 0 : 250)
   onCleanup(() => {
     active = false
     clearTimeout(timer)
@@ -82,10 +93,11 @@ function rename(item: ImportItem, event: Event) {
 }
 
 async function submit() {
-  if (!main.value || checking.value || previewError.value || importing.value) return
+  if (!main.value || checking.value || invalid.value || importing.value) return
   const target = main.value.target
   importing.value = true
   importError.value = ''
+  nameErrors.value = {}
   try {
     await api.importDefinition(props.project, {
       ...request(),
@@ -99,7 +111,7 @@ async function submit() {
     importError.value = message(e)
     if (e instanceof ApiError && e.status === 409) {
       preview.value = undefined
-      targets.value = initialTargets.value
+      targets.value = initialTargets
       revision.value++
       importError.value = 'The import changed. Review the refreshed preview and confirm again.'
     }
@@ -128,21 +140,21 @@ async function submit() {
         <div class="import-fields">
           <ProblemList :problems="problems" />
           <template v-if="main">
-            <Field label="Save as">
+            <Field label="Save as" :error="nameErrors[keyOf(main)]">
               <input :value="targets[keyOf(main)] ?? main.target" :disabled="importing" @input="rename(main, $event)" />
             </Field>
-            <template v-if="!checking && !previewError && clash(main)">
+            <template v-if="!checking && !invalid && clash(main)">
               <p class="import-warning" role="status">That name is already in this project and will be overwritten.
                 <template v-if="main.users?.length">Used by {{ main.users.join(', ') }}.</template>
               </p>
             </template>
-            <details v-if="dependencies.length">
+            <details v-if="dependencies.length" ref="details">
               <summary>{{ dependencySummary }}</summary>
               <div v-for="item in dependencies" :key="keyOf(item)">
-                <Field :label="`${item.name} (${item.kind})`" :help="checking || previewError ? undefined : status(item)">
+                <Field :label="`${item.name} (${item.kind})`" :error="nameErrors[keyOf(item)]" :help="checking || invalid ? undefined : status(item)">
                   <input :value="targets[keyOf(item)] ?? item.target" :disabled="importing" @input="rename(item, $event)" />
                 </Field>
-                <p v-if="!checking && !previewError && clash(item)" class="import-warning" role="status">
+                <p v-if="!checking && !invalid && clash(item)" class="import-warning" role="status">
                   That name is already in this project and will be overwritten.
                   <template v-if="item.users?.length">Used by {{ item.users.join(', ') }}.</template>
                 </p>
@@ -159,7 +171,7 @@ async function submit() {
         </div>
         <div class="actions">
           <DialogClose as-child><button :disabled="importing">Cancel</button></DialogClose>
-          <button :class="overwrite ? 'negative' : 'positive'" :disabled="!main || checking || !!previewError || importing" @click="submit">
+          <button :class="overwrite ? 'negative' : 'positive'" :disabled="!main || checking || invalid || importing" @click="submit">
             {{ importing ? 'Importing…' : overwrite ? 'Overwrite' : 'Import' }}
           </button>
         </div>

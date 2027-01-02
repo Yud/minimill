@@ -123,10 +123,13 @@ async function agentAndRepo(app: string) {
   await next.click()
 }
 
-async function importStarterWorkflow() {
+/** What ticket-to-pr is called in an app's project: an import ends with the project's name. */
+const starter = (app: string) => `ticket-to-pr-${app}`
+
+async function importStarterWorkflow(app: string) {
   await page.getByRole('button', { name: 'Import ticket-to-pr', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Import ticket-to-pr' })
-  await expect(dialog.getByLabel('Save as')).toHaveValue('ticket-to-pr')
+  await expect(dialog.getByLabel('Save as')).toHaveValue(starter(app))
   await dialog.getByRole('button', { name: 'Import', exact: true }).click()
   await expect(dialog).toBeHidden()
   await expect(page.getByRole('button', { name: 'Import ticket-to-pr', exact: true })).toBeHidden()
@@ -148,7 +151,7 @@ test('4. setup: the first project, its agent, GitHub', async () => {
 
   // Step 4: connectors. GitHub only when there's a token to test it with.
   await expect(page.getByText('Connect your tools')).toBeVisible()
-  await importStarterWorkflow()
+  await importStarterWorkflow(basename(first))
   if (!process.env.E2E_GITHUB_TOKEN) {
     await page.getByRole('button', { name: 'Finish without connectors' }).click()
   } else {
@@ -187,7 +190,7 @@ test('5. the second project, from the Projects page', async () => {
   await page.waitForURL((u) => u.pathname === '/setup')
   await expect(page.getByRole('heading', { name: `Set up ${basename(second)}` })).toBeVisible()
   await agentAndRepo(basename(second))
-  await importStarterWorkflow()
+  await importStarterWorkflow(basename(second))
   await page.getByRole('button', { name: 'Finish without connectors' }).click()
   await page.waitForURL((u) => u.pathname === '/')
 
@@ -244,10 +247,10 @@ async function addTrigger(app: string) {
   const dialog = page.getByRole('dialog')
   await expect(dialog.locator('#t-project')).toHaveText(app)
   await dialog.getByRole('combobox', { name: 'Workflow', exact: true }).click()
-  await page.getByRole('option', { name: 'ticket-to-pr', exact: true }).click()
+  await page.getByRole('option', { name: starter(app), exact: true }).click()
   await dialog.getByRole('button', { name: 'Write an expression' }).click()
   await dialog.getByRole('textbox', { name: 'Filter expression' }).fill(`event.payload.project == '${app}'`)
-  await expect(dialog.getByText(/Would start ticket-to-pr|Wouldn't start a run/)).toBeVisible({ timeout: 10_000 })
+  await expect(dialog.getByText(new RegExp(`Would start ${starter(app)}|Wouldn't start a run`))).toBeVisible({ timeout: 10_000 })
   // A dry run before saving: Asana answers, as the token's account.
   await dialog.getByRole('button', { name: 'Test', exact: true }).click()
   const fetched = dialog.locator('.trigger-test .source')
@@ -299,7 +302,7 @@ test('7. two tickets at once', async () => {
   await page.goto(`${daemon!.url}/connectors/asana?project=${t.app}`)
   await page.getByText('asana.task.assigned', { exact: true }).click()
   const row = page.locator('.trigger', { hasText: `on ${t.app}` })
-  await row.getByRole('button', { name: 'Test ticket-to-pr' }).click()
+  await row.getByRole('button', { name: `Test ${starter(t.app)}` }).click()
   const dialog = page.getByRole('dialog')
   await expect(dialog.locator('.trigger-test .source')).toContainText(t.name, { timeout: 20_000 })
   await dialog.getByRole('button', { name: 'Cancel' }).click()
@@ -331,7 +334,7 @@ test('8. both runs, side by side, start to end', async () => {
     await expect(t.run.getByText(/Started at .* by trigger/)).toBeVisible()
     const crumbs = t.run.getByRole('navigation', { name: 'Breadcrumbs' })
     await expect(crumbs.getByRole('link', { name: t.app, exact: true })).toBeVisible()
-    await expect(crumbs.getByRole('link', { name: 'ticket-to-pr', exact: true })).toBeVisible()
+    await expect(crumbs.getByRole('link', { name: starter(t.app), exact: true })).toBeVisible()
   }
 
   // Both wait for approval before either is approved: they ran side by side.
