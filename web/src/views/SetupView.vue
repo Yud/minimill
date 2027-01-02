@@ -351,7 +351,6 @@ async function init() {
         <template v-for="k in g.kinds" :key="k.name">
           <ConnectorCard
             v-if="connectors[k.name]"
-            class="row"
             :project="project"
             :kind="k"
             :form="connectors[k.name]!"
