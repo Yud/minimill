@@ -161,17 +161,13 @@ onUnmounted(() => window.removeEventListener('focus', onFocus))
     <ImportAgentsDialog v-model:open="importing" :project="project" :projects="projects" :ready="projectsLoaded" @imported="imported" />
     <ConfirmDialog
       v-model:open="deleteOpen"
-      :title="`Delete agent ${deleting?.name}?`"
+      :title="`Are you sure you want to delete ${deleting?.name}?`"
       confirm-label="Delete"
-      cancel-label="Keep it"
+      cancel-label="Cancel"
       danger
       :action="doDelete"
     >
-      <ul>
-        <li>Its file is deleted: <code>{{ deleting?.source.path }}</code>.</li>
-        <li v-if="deleting?.used_by.length">It's used by {{ deleting.used_by.join(', ') }}, so it can't be deleted until they stop using it.</li>
-        <li>Past runs keep the copy they ran with, so their history stays readable.</li>
-      </ul>
+      <p v-if="deleting?.used_by.length">It can't be deleted while workflows use it: {{ deleting.used_by.join(', ') }}.</p>
     </ConfirmDialog>
   </div>
 </template>

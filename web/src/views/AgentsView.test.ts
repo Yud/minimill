@@ -46,6 +46,7 @@ it('lists agents by source and only overwrites when confirmed', async () => {
       plugins: [router],
       stubs: {
         DialogPortal: { template: '<slot />' },
+        AlertDialogPortal: { template: '<slot />' },
         SelectBox: {
           props: ['modelValue', 'options'],
           emits: ['update:modelValue'],
@@ -101,6 +102,10 @@ it('lists agents by source and only overwrites when confirmed', async () => {
     await flushPromises()
     expect(applies[1]?.overwrite).toEqual({ 'agent:reviewer': 'taken' })
     expect(toasts.value.at(-1)?.text).toBe('Imported reviewer')
+
+    await w.get('[aria-label="Delete reviewer"]').trigger('click')
+    await vi.waitFor(() => expect(w.find('[role="alertdialog"]').exists()).toBe(true))
+    expect(w.get('[role="alertdialog"]').text()).toBe('Are you sure you want to delete reviewer?CancelDelete')
   } finally {
     w.unmount()
   }
