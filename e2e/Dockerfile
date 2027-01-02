@@ -11,7 +11,7 @@ ARG MINIMILL=built
 
 FROM node:26-bookworm-slim AS web
 WORKDIR /src/web
-COPY web/package.json web/package-lock.json ./
+COPY web/package.json web/package-lock.json web/.npmrc ./
 RUN --mount=type=cache,target=/root/.npm npm ci
 COPY web/ ./
 RUN npm run build
@@ -45,7 +45,7 @@ COPY --from=minimill /out/minimill /usr/local/bin/minimill
 # The fake agent, under the name the claude-code runtime starts.
 COPY --from=go /out/claude-agent-acp /usr/local/bin/claude-agent-acp
 WORKDIR /e2e
-COPY e2e/package.json e2e/package-lock.json ./
+COPY e2e/package.json e2e/package-lock.json e2e/.npmrc ./
 RUN npm ci
 COPY e2e/ ./
 RUN mkdir -p /e2e/out && chown -R pwuser:pwuser /e2e
