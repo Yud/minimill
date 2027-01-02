@@ -83,7 +83,8 @@ preview-stop:
 	@node e2e/preview.ts stop $(DIR)
 
 # Starts release VERSION (draft or published) in a fresh Linux container, or
-# with MAC=1 the Mac binary on your Mac, and prints the address. Checks the
+# with MAC=1 the Mac binary on your Mac, and prints the address. Add
+# AGENTS=1 to MAC=1 to use your own coding agents in it. Checks the
 # checksums and attestations. Ctrl-C stops it. See guides/testing.md.
 try-release:
 	@e2e/try-release.sh $(VERSION)

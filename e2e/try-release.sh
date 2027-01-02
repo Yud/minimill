@@ -4,6 +4,7 @@
 #
 #   e2e/try-release.sh 0.1.0         in a fresh Linux container (needs Docker)
 #   MAC=1 e2e/try-release.sh 0.1.0   the Mac binary, on this Mac (not a sandbox)
+#   MAC=1 AGENTS=1 e2e/try-release.sh 0.1.0   the same, with your coding agents
 #
 # It downloads the release with your `gh` login, checks the checksums and the
 # attestations (GitHub's signed proof of where the files were built), then
@@ -13,6 +14,10 @@
 # The container gets this checkout at /projects/minimill, to add as a project.
 # It is the real folder, except .minimill: that starts empty, as in a new
 # project, and what Minimill writes there is gone when the container stops.
+#
+# Without AGENTS=1, Minimill finds no coding agents, as on a new machine. With
+# it, Minimill gets your PATH, and agents run with your real home folder: your
+# logins and settings. Minimill's own data stays in the temporary home folder.
 #
 # REPO overrides the repository (default Yud/minimill).
 set -euo pipefail
@@ -27,6 +32,7 @@ esac
 repo=${REPO:-Yud/minimill}
 here=$(cd "$(dirname "$0")/.." && pwd)
 
+[ -z "${AGENTS:-}" ] || [ -n "${MAC:-}" ] || fail "AGENTS=1 needs MAC=1: the container has none of your agents"
 command -v gh >/dev/null || fail "gh (the GitHub CLI) is required, logged in with gh auth login"
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/minimill-try-release.XXXXXX")
@@ -72,7 +78,25 @@ if [ -n "${MAC:-}" ]; then
     sh "$here/install.sh" "$version" || fail "install failed. Stopping."
   echo "Note: this runs as you and can read your files. It is not a sandbox."
   # No environment variables of yours: no tokens.
-  env -i HOME="$home" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+  vars=(HOME="$home" PATH=/usr/bin:/bin:/usr/sbin:/sbin)
+  if [ -n "${AGENTS:-}" ]; then
+    # A small script for each agent, first on PATH, gives it your real home.
+    agents="$work/agents"
+    mkdir -p "$agents"
+    for a in claude-agent-acp codex-acp grok; do
+      bin=$(command -v "$a") || { echo "Not installed: $a"; continue; }
+      printf '#!/bin/sh\nHOME=%q exec %q "$@"\n' "$HOME" "$bin" >"$agents/$a"
+      chmod +x "$agents/$a"
+      echo "Agent: $a ($bin)"
+    done
+    # An agent that runs minimill gets this one, not your real one.
+    printf '#!/bin/sh\nHOME=%q exec %q "$@"\n' "$home" "$work/bin/minimill" >"$agents/minimill"
+    chmod +x "$agents/minimill"
+    # Claude Code needs USER to find its login in the Mac's keychain.
+    vars=(HOME="$home" PATH="$agents:$PATH" USER="$(id -un)" LOGNAME="$(id -un)")
+    echo "Note: agents use your real logins and settings, and what they run counts toward your usage."
+  fi
+  env -i "${vars[@]}" \
     "$work/bin/minimill" start --no-ui --addr 127.0.0.1:0 >"$work/minimill.log" 2>&1 &
   daemon_pid=$!
   info="$home/.minimill/daemon.json"
